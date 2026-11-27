@@ -78,6 +78,9 @@ def main(argv=None) -> int:
     p_export = sub.add_parser("export", help="zip a whole run folder")
     p_export.add_argument("run_id")
     p_export.add_argument("--out", help="output zip path (default: wukala-export-<run_id>.zip)")
+    p_cleanup = sub.add_parser("cleanup", help="delete old failed/canceled runs (dry-run by default)")
+    p_cleanup.add_argument("--days", type=int, default=30, help="age threshold in days (default 30)")
+    p_cleanup.add_argument("--yes", action="store_true", help="actually delete (default: only show what would go)")
     sub.add_parser("stats", help="aggregate stats across all runs")
     p_digest = sub.add_parser("digest", help="markdown digest of recent runs")
     p_digest.add_argument("--days", type=int, default=7, help="window in days (default 7)")
@@ -113,6 +116,26 @@ def main(argv=None) -> int:
         from .web import serve
 
         serve(config, args.provider, args.host, args.port, Path("runs"))
+        return 0
+
+    if args.command == "cleanup":
+        from .cleanup import delete_runs, find_stale_runs
+
+        try:
+            stale = find_stale_runs(Path("runs"), days=args.days)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        if not stale:
+            print(f"no failed/canceled runs older than {args.days} days")
+            return 0
+        for r in stale:
+            print(f"{r['id']}  {r['status']:8s}  {r['idea'][:60]}")
+        if not args.yes:
+            print(f"\n{len(stale)} run(s) would be deleted. Re-run with --yes to delete.")
+            return 0
+        removed = delete_runs(Path("runs"), [r["id"] for r in stale])
+        print(f"deleted {removed} run(s)")
         return 0
 
     if args.command == "export":
