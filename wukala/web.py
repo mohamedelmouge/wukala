@@ -575,6 +575,13 @@ def _aggregate_stats(runs_root) -> dict:
     }
 
 
+def _run_note(run_dir: Path) -> str:
+    try:
+        return (run_dir / "note.txt").read_text(encoding="utf-8").strip()[:2000]
+    except OSError:
+        return ""
+
+
 def _read_text(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8", errors="replace")
@@ -592,6 +599,7 @@ def _run_summary(state: RunState) -> dict:
         "stages_done": done,
         "stages_total": len(STAGES),
         "client_name": state.client_name,
+        "note": _run_note(state.dir),
     }
     summary.update(_run_totals(state))
     return summary
@@ -773,7 +781,7 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 if status_filter and state.status != status_filter:
                     continue
-                if q and q not in state.idea.lower():
+                if q and q not in state.idea.lower() and q not in _run_note(state.dir).lower():
                     continue
                 runs.append(_run_summary(state))
             pins = set(self.server.list_pins())
@@ -986,6 +994,22 @@ class Handler(BaseHTTPRequestHandler):
                     {"error": "only a failed, inactive run can be resumed"}, code=409
                 )
             return self._json({"ok": True, "id": parts[2]})
+        if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "note":
+            state = self._load_state(parts[2])
+            if not state:
+                return self._not_found()
+            data = self._read_json_body()
+            if data is None:
+                return self._json({"error": "invalid JSON"}, code=400)
+            note = str(data.get("note", "")).strip()[:2000]
+            try:
+                if note:
+                    (state.dir / "note.txt").write_text(note, encoding="utf-8")
+                else:
+                    (state.dir / "note.txt").unlink(missing_ok=True)
+            except OSError:
+                return self._json({"error": "could not save the note"}, code=500)
+            return self._json({"ok": True, "note": note})
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "cancel":
             state = self._load_state(parts[2])
             if not state:

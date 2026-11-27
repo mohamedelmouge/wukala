@@ -504,3 +504,24 @@ body {
 }
 
 .pill-canceled { color: var(--muted); border-color: var(--muted); background: rgba(139, 155, 184, 0.08); }
+
+.note-editor {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+.note-input {
+  flex: 1;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: inherit;
+  padding: 8px 12px;
+  font: inherit;
+}
+.run-card-note {
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

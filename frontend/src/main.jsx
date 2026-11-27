@@ -353,6 +353,7 @@ function RunCard({ run, compareMode, picked, onPick }) {
         </span>
       </div>
       <div className="run-card-idea">{run.idea}</div>
+      {run.note && <div className="run-card-note muted small">📝 {run.note}</div>}
       <div className="run-card-bottom">
         <div className="mini-progress">
           <div
@@ -584,6 +585,35 @@ function ClientsStats({ runs }) {
         </tbody>
       </table>
     </section>
+  );
+}
+
+function NoteEditor({ runId, initial }) {
+  const [note, setNote] = useState(initial);
+  const [saved, setSaved] = useState(false);
+  const save = async () => {
+    await api(`/api/runs/${runId}/note`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note }),
+    }).catch(() => {});
+    setSaved(true);
+    setTimeout(() => setSaved(false), 1500);
+  };
+  return (
+    <div className="note-editor">
+      <input
+        type="text"
+        className="note-input"
+        placeholder="ملاحظة عن التشغيلة دي (ليك أنت)..."
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && save()}
+      />
+      <button type="button" className="btn" onClick={save} disabled={note === initial}>
+        {saved ? "✓ اتحفظت" : "احفظ الملاحظة"}
+      </button>
+    </div>
   );
 }
 
@@ -1354,6 +1384,7 @@ function RunPage({ id }) {
             </>
           )}
         </div>
+        <NoteEditor runId={run.id} initial={run.note || ""} />
         <div className="run-stats muted small">
           <span>{done} من {run.stages.length} مراحل ({pct}٪)</span>
           {run.duration != null && <span>⏱ {fmtDuration(run.duration)}</span>}
