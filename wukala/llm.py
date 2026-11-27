@@ -247,4 +247,11 @@ class MockLLM:
             )
         if tag == "reviewer":
             return "Review complete.\n\nVerdict: APPROVED"
+        if tag == "devops":
+            return (
+                "```path:README.md\n"
+                "# deliverable\n\n"
+                "Built by the wukala mock team. Run: `python main.py`\n"
+                "```\n"
+            )
         return f"[{tag}] mock deliverable based on the provided context."
