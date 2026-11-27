@@ -633,6 +633,58 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return RunState.load(run_dir)
 
+    def _doctor(self):
+        """Local pre-flight checks: endpoint, models, storage, workload."""
+        srv = self.server
+        health = {"provider": srv.provider, "endpoint": None, "reachable": True, "models": []}
+        if srv.provider != "mock":
+            client = OpenAICompatibleClient(
+                srv.config.base_url, api_key=srv.config.api_key, timeout=5
+            )
+            try:
+                models = client.list_models()
+                health = {
+                    "provider": "openai",
+                    "endpoint": srv.config.base_url,
+                    "reachable": True,
+                    "models": models,
+                }
+            except Exception:
+                health = {
+                    "provider": "openai",
+                    "endpoint": srv.config.base_url,
+                    "reachable": False,
+                    "models": [],
+                }
+        srv.runs_root.mkdir(parents=True, exist_ok=True)
+        writable = False
+        probe = srv.runs_root / ".doctor-probe"
+        try:
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+            writable = True
+        except OSError:
+            pass
+        try:
+            free_mb = int(shutil.disk_usage(srv.runs_root).free / (1024 * 1024))
+        except OSError:
+            free_mb = -1
+        queued = sum(1 for i in srv.list_queue() if i.get("status") == "queued")
+        active_schedules = sum(1 for s in srv.list_schedules() if s.get("enabled"))
+        return self._json(
+            {
+                "provider": health["provider"],
+                "endpoint": health["endpoint"],
+                "reachable": health["reachable"],
+                "models_count": len(health["models"]),
+                "runs_dir": str(srv.runs_root),
+                "runs_dir_writable": writable,
+                "disk_free_mb": free_mb,
+                "queued": queued,
+                "schedules_active": active_schedules,
+            }
+        )
+
     # -- static -----------------------------------------------------------
 
     def _static(self, name: str):
@@ -686,6 +738,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._health()
         if parts == ["api", "stats"]:
             return self._json(_aggregate_stats(self.server.runs_root))
+        if parts == ["api", "doctor"]:
+            return self._doctor()
         if parts == ["api", "queue"]:
             return self._json({"queue": self.server.list_queue()})
         if parts == ["api", "schedules"]:

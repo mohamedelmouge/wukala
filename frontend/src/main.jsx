@@ -883,6 +883,35 @@ function ClientsModal({ onClose }) {
   );
 }
 
+function DoctorPanel() {
+  const [doc, setDoc] = useState(null);
+  useEffect(() => {
+    api("/api/doctor").then(setDoc).catch(() => setDoc({ error: true }));
+  }, []);
+  if (!doc) return <div className="muted small"><Spinner /> بيفحص النظام...</div>;
+  if (doc.error) return <div className="error">الفحص مش متاح دلوقتي</div>;
+  const row = (ok, label, detail) => (
+    <div className="doctor-row" key={label}>
+      <span className={ok ? "doctor-ok" : "doctor-bad"}>{ok ? "✓" : "✗"}</span>
+      <span>{label}</span>
+      {detail && <span className="muted small ltr">{detail}</span>}
+    </div>
+  );
+  return (
+    <div className="doctor-panel">
+      <div className="field"><span>فحص النظام</span></div>
+      {doc.provider === "mock"
+        ? row(true, "وضع تجريبي (mock) - وصّل Ollama عشان تشتغل بجد", "")
+        : row(doc.reachable, doc.reachable ? "سيرفر الموديل متصل" : "سيرفر الموديل مش متصل - شغّل Ollama", doc.endpoint)}
+      {doc.provider !== "mock" && doc.reachable &&
+        row(doc.models_count > 0, `الموديلات المتاحة: ${doc.models_count}`, "")}
+      {row(doc.runs_dir_writable, "مجلد التشغيلات قابل للكتابة", doc.runs_dir)}
+      {row(doc.disk_free_mb > 500, `مساحة فاضية على القرص: ${doc.disk_free_mb} ميجا`, "")}
+      {row(true, `في الطابور: ${doc.queued} · تشغيلات مجدولة شغالة: ${doc.schedules_active}`, "")}
+    </div>
+  );
+}
+
 function SettingsModal({ onClose }) {
   const [cfg, setCfg] = useState(null);
   const [models, setModels] = useState([]);
@@ -906,6 +935,7 @@ function SettingsModal({ onClose }) {
   };
   return (
     <Modal title="الإعدادات" onClose={onClose}>
+      <DoctorPanel />
       {!cfg && <div className="muted"><Spinner /> بيحمّل...</div>}
       {cfg && cfg.error && <div className="error">مش قادر يقرا الإعدادات</div>}
       {cfg && !cfg.error && (

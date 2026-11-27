@@ -454,3 +454,20 @@ body {
   padding: 8px 10px;
   font: inherit;
 }
+
+.doctor-panel {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: var(--card-2);
+}
+.doctor-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 0.92rem;
+}
+.doctor-ok { color: #34d399; font-weight: 700; }
+.doctor-bad { color: #f87171; font-weight: 700; }
