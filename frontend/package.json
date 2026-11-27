@@ -1,0 +1,16 @@
+{
+  "name": "wukala-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "React SPA for wukala. Built output is committed to wukala/static/ so running the tool needs no node. Rebuild only if you edit these sources.",
+  "scripts": {
+    "build": "esbuild src/main.jsx --bundle --minify --outfile=../wukala/static/app.js && cp src/style.css ../wukala/static/style.css && cp index.html ../wukala/static/index.html"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

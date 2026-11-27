@@ -1,7 +1,7 @@
+import json
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 import pytest
@@ -31,67 +31,104 @@ def get(base, path):
         return resp.status, resp.read().decode("utf-8")
 
 
-def test_index_lists_runs(server):
+def get_json(base, path):
+    status, body = get(base, path)
+    return status, json.loads(body)
+
+
+def test_index_serves_the_spa(server):
     base, _ = server
     status, body = get(base, "/")
     assert status == 200
-    assert "فكرة تجريبية" in body
-    assert "وكالة" in body
+    assert 'id="root"' in body
+    assert "/static/app.js" in body
 
 
-def test_run_page_shows_stages_and_deliverable(server):
-    base, tmp_path = server
-    run_id = next((tmp_path / "runs").iterdir()).name
-    status, body = get(base, f"/run/{run_id}")
-    assert status == 200
-    assert "البحث" in body and "الاختبار" in body
-    assert "تقرير العميل" in body  # client report card
-    assert "main.py" in body
-    assert "refresh" not in body  # finished runs do not auto-refresh
-
-
-def test_file_view_and_traversal_blocked(server):
-    base, tmp_path = server
-    run_id = next((tmp_path / "runs").iterdir()).name
-    status, body = get(base, f"/run/{run_id}/file?p=deliverable/main.py")
-    assert status == 200
-    assert "hello from wukala" in body
-    for bad in ("../../etc/passwd", "..%2F..%2Fetc%2Fpasswd", "/etc/passwd"):
-        with pytest.raises(urllib.error.HTTPError) as exc:
-            get(base, f"/run/{run_id}/file?p={bad}")
-        assert exc.value.code == 404
-
-
-def test_unknown_run_is_404(server):
+def test_static_assets_served_and_traversal_blocked(server):
     base, _ = server
+    for asset in ("app.js", "style.css"):
+        status, body = get(base, f"/static/{asset}")
+        assert status == 200
+        assert len(body) > 100
     with pytest.raises(urllib.error.HTTPError) as exc:
-        get(base, "/run/nope")
+        get(base, "/static/../web.py")
     assert exc.value.code == 404
 
 
-def test_post_starts_a_run(server):
+def test_api_lists_runs(server):
+    base, _ = server
+    status, data = get_json(base, "/api/runs")
+    assert status == 200
+    assert len(data["runs"]) == 1
+    run = data["runs"][0]
+    assert run["idea"] == "فكرة تجريبية"
+    assert run["status"] == "done"
+    assert run["stages_done"] == run["stages_total"] == 9
+
+
+def test_api_run_detail(server):
     base, tmp_path = server
-    data = urllib.parse.urlencode({"idea": "مشروع جديد"}).encode()
-    req = urllib.request.Request(base + "/run", data=data, method="POST")
-    opener = urllib.request.build_opener(NoRedirect())
-    try:
-        opener.open(req, timeout=10)
-        raise AssertionError("expected a 303 redirect")
-    except urllib.error.HTTPError as exc:
-        assert exc.code == 303
-        location = exc.headers["Location"]
-    assert location.startswith("/run/")
-    run_id = location.rsplit("/", 1)[-1]
+    run_id = next((tmp_path / "runs").iterdir()).name
+    status, data = get_json(base, f"/api/runs/{run_id}")
+    assert status == 200
+    assert data["status"] == "done"
+    assert len(data["stages"]) == 9
+    titles = {s["title_ar"] for s in data["stages"]}
+    assert "البحث" in titles and "تقرير العميل" in titles
+    assert any(s["role_title_ar"] == "المطور" for s in data["stages"])
+    assert "main.py" in data["deliverable"]
+    assert data["report"] is True
+
+
+def test_api_file_view_and_traversal_blocked(server):
+    base, tmp_path = server
+    run_id = next((tmp_path / "runs").iterdir()).name
+    status, data = get_json(base, f"/api/runs/{run_id}/file?p=deliverable/main.py")
+    assert status == 200
+    assert "hello from wukala" in data["content"]
+    for bad in ("../../etc/passwd", "..%2F..%2Fetc%2Fpasswd", "/etc/passwd"):
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            get(base, f"/api/runs/{run_id}/file?p={bad}")
+        assert exc.value.code == 404
+
+
+def test_api_unknown_run_is_404(server):
+    base, _ = server
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        get(base, "/api/runs/nope")
+    assert exc.value.code == 404
+
+
+def test_api_post_starts_a_run(server):
+    base, tmp_path = server
+    body = json.dumps({"idea": "مشروع جديد"}).encode()
+    req = urllib.request.Request(
+        base + "/api/runs",
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        assert resp.status == 201
+        run_id = json.loads(resp.read().decode())["id"]
     # wait for the background run to finish (mock is instant)
     for _ in range(50):
-        _, body = get(base, f"/run/{run_id}")
-        if "خلصت" in body:
+        _, data = get_json(base, f"/api/runs/{run_id}")
+        if data["status"] == "done":
             break
         time.sleep(0.1)
     else:
         raise AssertionError("run did not finish in time")
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
+def test_api_post_requires_idea(server):
+    base, _ = server
+    req = urllib.request.Request(
+        base + "/api/runs",
+        data=json.dumps({"idea": "  "}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(req, timeout=10)
+    assert exc.value.code == 400

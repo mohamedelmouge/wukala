@@ -1,0 +1,443 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+
+/* ------------------------------------------------------------------ */
+/* API                                                                 */
+/* ------------------------------------------------------------------ */
+
+async function api(path, options) {
+  const resp = await fetch(path, options);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return resp.json();
+}
+
+const postRun = (idea) =>
+  api("/api/runs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ idea }),
+  });
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+const STATUS_AR = {
+  done: "خلصت",
+  failed: "فشلت",
+  running: "شغالة",
+  pending: "مستنية",
+};
+
+const STAGE_ICONS = {
+  research: "🔍",
+  product: "📝",
+  sprint: "🎯",
+  design: "📐",
+  build: "👨‍💻",
+  review: "🔎",
+  qa: "🧪",
+  delivery: "📦",
+  report: "📄",
+};
+
+function timeAgo(ts) {
+  const mins = Math.max(0, Math.floor((Date.now() / 1000 - ts) / 60));
+  if (mins < 1) return "دلوقتي";
+  if (mins === 1) return "من دقيقة";
+  if (mins === 2) return "من دقيقتين";
+  if (mins <= 10) return `من ${mins} دقايق`;
+  if (mins < 60) return `من ${mins} دقيقة`;
+  const hours = Math.floor(mins / 60);
+  if (hours === 1) return "من ساعة";
+  if (hours === 2) return "من ساعتين";
+  if (hours < 24) return `من ${hours} ساعات`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "من يوم" : `من ${days} أيام`;
+}
+
+function useHashRoute() {
+  const parse = () => {
+    const h = window.location.hash.replace(/^#\/?/, "");
+    const m = h.match(/^run\/([\w-]+)/);
+    return m ? { page: "run", id: m[1] } : { page: "home" };
+  };
+  const [route, setRoute] = useState(parse);
+  useEffect(() => {
+    const onChange = () => setRoute(parse());
+    window.addEventListener("hashchange", onChange);
+    return () => window.removeEventListener("hashchange", onChange);
+  }, []);
+  return route;
+}
+
+/* Tiny Python-ish syntax highlighter. Input is raw code; output is HTML.
+   Control characters are sentinels that never appear in real code. */
+function highlight(code) {
+  let h = code
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  const KEYWORDS =
+    "\\b(def|class|import|from|return|if|elif|else|for|while|try|except|finally|with|as|pass|raise|lambda|yield|async|await|in|is|not|and|or|None|True|False|self|print|assert)\\b";
+  h = h
+    .replace(/(#[^\n]*)/g, "\u0001$1\u0002")
+    .replace(/("[^"\n]*"|'[^'\n]*')/g, "\u0003$1\u0004")
+    .replace(new RegExp(KEYWORDS, "g"), "\u0005$1\u0006");
+  return h
+    .replace(/\u0001([\s\S]*?)\u0002/g, '<span class="tk-c">$1</span>')
+    .replace(/\u0003([\s\S]*?)\u0004/g, '<span class="tk-s">$1</span>')
+    .replace(/\u0005([\s\S]*?)\u0006/g, '<span class="tk-k">$1</span>');
+}
+
+/* ------------------------------------------------------------------ */
+/* Small pieces                                                        */
+/* ------------------------------------------------------------------ */
+
+function Pill({ status }) {
+  return <span className={`pill pill-${status}`}>{STATUS_AR[status] || status}</span>;
+}
+
+function Spinner() {
+  return <span className="spinner" aria-label="شغال" />;
+}
+
+function Modal({ title, path, onClose, children }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <div>
+            <div className="modal-title">{title}</div>
+            {path && <div className="modal-path ltr">{path}</div>}
+          </div>
+          <button type="button" className="modal-x" onClick={onClose}>✕</button>
+        </div>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function CodeView({ code }) {
+  return (
+    <pre
+      className="code ltr"
+      dangerouslySetInnerHTML={{ __html: highlight(code) }}
+    />
+  );
+}
+
+function ArtifactViewer({ runId, path, title, onClose }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    api(`/api/runs/${runId}/file?p=${encodeURIComponent(path)}`)
+      .then(setData)
+      .catch((e) => setError(e.message));
+  }, [runId, path]);
+  const isCode = /\.(py|js|jsx|ts|tsx|json|sh|sql|html|css)$/.test(path);
+  const isReport = path.includes("client-report");
+  return (
+    <Modal title={title} path={path} onClose={onClose}>
+      {error && <div className="error">مش قادر أفتح الملف: {error}</div>}
+      {!data && !error && <div className="muted"><Spinner /> بيفتح...</div>}
+      {data && isReport && <pre className="report-text">{data.content}</pre>}
+      {data && !isReport && isCode && <CodeView code={data.content} />}
+      {data && !isReport && !isCode && <pre className="plain-text">{data.content}</pre>}
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Home                                                                */
+/* ------------------------------------------------------------------ */
+
+function IdeaForm() {
+  const [idea, setIdea] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const submit = async () => {
+    if (!idea.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { id } = await postRun(idea.trim());
+      window.location.hash = `#/run/${id}`;
+    } catch (e) {
+      setError("حصلت مشكلة في بدء التشغيلة. جرب تاني.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="idea-form">
+      <textarea
+        value={idea}
+        rows={3}
+        placeholder="اكتب فكرة العميل هنا... مثلا: تطبيق يدير مواعيد عيادة أسنان"
+        onChange={(e) => setIdea(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submit();
+        }}
+      />
+      <div className="idea-actions">
+        <button type="button" className="cta" onClick={submit} disabled={busy || !idea.trim()}>
+          {busy ? <Spinner /> : "🚀"} ابدأ الشغل
+        </button>
+        <span className="hint">الشركة كلها هتشتغل على الفكرة: بحث، تخطيط، برمجة، مراجعة، اختبار، تسليم.</span>
+      </div>
+      {error && <div className="error">{error}</div>}
+    </div>
+  );
+}
+
+function RunCard({ run }) {
+  return (
+    <a className="run-card" href={`#/run/${run.id}`}>
+      <div className="run-card-top">
+        <Pill status={run.status} />
+        <span className="muted small">{timeAgo(run.created_at)}</span>
+      </div>
+      <div className="run-card-idea">{run.idea}</div>
+      <div className="run-card-bottom">
+        <div className="mini-progress">
+          <div
+            className="mini-progress-fill"
+            style={{ width: `${(100 * run.stages_done) / run.stages_total}%` }}
+          />
+        </div>
+        <span className="muted small">{run.stages_done}/{run.stages_total} مراحل</span>
+      </div>
+    </a>
+  );
+}
+
+function Home() {
+  const [runs, setRuns] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api("/api/runs").then((d) => alive && setRuns(d.runs)).catch(() => {});
+    load();
+    const t = setInterval(load, 4000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+
+  return (
+    <>
+      <section className="hero">
+        <h1>شركة برمجة كاملة، <span className="accent">في جهازك</span></h1>
+        <p>
+          تسع وكلاء بأدوار سكرم حقيقية: باحث، مالك منتج، قائد سبرينت، معماري،
+          مطورين، مراجع، مهندس جودة، وكاتب تقرير. اكتب الفكرة وسيبهم يشتغلوا.
+        </p>
+        <IdeaForm />
+      </section>
+      <section>
+        <h2 className="section-title">التشغيلات</h2>
+        {!runs && <div className="muted"><Spinner /> بيحمّل...</div>}
+        {runs && runs.length === 0 && (
+          <div className="empty">لسه مفيش تشغيلات. اكتب أول فكرة فوق 👆</div>
+        )}
+        <div className="runs-grid">
+          {runs && runs.map((r) => <RunCard key={r.id} run={r} />)}
+        </div>
+      </section>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Run page                                                            */
+/* ------------------------------------------------------------------ */
+
+function StageCard({ stage, onOpen }) {
+  const clickable = !!stage.artifact;
+  return (
+    <div
+      className={`stage stage-${stage.status} ${clickable ? "clickable" : ""}`}
+      onClick={() => clickable && onOpen(stage)}
+      role={clickable ? "button" : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onKeyDown={(e) => clickable && e.key === "Enter" && onOpen(stage)}
+    >
+      <div className="stage-icon">{STAGE_ICONS[stage.key] || "⚙️"}</div>
+      <div className="stage-main">
+        <div className="stage-title-row">
+          <span className="stage-title">{stage.title_ar}</span>
+          {stage.status === "running" && <Spinner />}
+          {stage.status === "done" && <span className="ok">✓</span>}
+          {stage.status === "failed" && <span className="bad">✕</span>}
+        </div>
+        <div className="stage-role">{stage.role_title_ar}</div>
+        {stage.attempts > 1 && (
+          <div className="stage-attempts">{stage.attempts} محاولات</div>
+        )}
+        {stage.summary && <div className="stage-summary">{stage.summary}</div>}
+      </div>
+    </div>
+  );
+}
+
+function Deliverable({ runId, files, onOpen }) {
+  const [selected, setSelected] = useState(files[0] || null);
+  useEffect(() => {
+    if (!selected && files.length) setSelected(files[0]);
+  }, [files, selected]);
+  if (!files.length) return null;
+  return (
+    <section className="panel">
+      <h2 className="panel-title">📦 التسليم <span className="muted small">({files.length} ملف)</span></h2>
+      <div className="deliverable">
+        <div className="file-list">
+          {files.map((f) => (
+            <button
+              type="button"
+              key={f}
+              className={`file-item ltr ${f === selected ? "active" : ""}`}
+              onClick={() => setSelected(f)}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+        {selected && (
+          <div className="file-view">
+            <DeliverableFile runId={runId} path={selected} />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function DeliverableFile({ runId, path }) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    setData(null);
+    api(`/api/runs/${runId}/file?p=${encodeURIComponent(`deliverable/${path}`)}`)
+      .then(setData)
+      .catch(() => setData({ content: "(مش قادر يفتح الملف)" }));
+  }, [runId, path]);
+  if (!data) return <div className="muted pad"><Spinner /> بيفتح...</div>;
+  return <CodeView code={data.content} />;
+}
+
+function Report({ runId }) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    api(`/api/runs/${runId}/file?p=${encodeURIComponent("09-client-report-ar.md")}`)
+      .then(setData)
+      .catch(() => {});
+  }, [runId]);
+  if (!data) return null;
+  return (
+    <section className="panel report-panel">
+      <h2 className="panel-title">📄 تقرير العميل</h2>
+      <pre className="report-text">{data.content}</pre>
+    </section>
+  );
+}
+
+function RunPage({ id }) {
+  const [run, setRun] = useState(null);
+  const [error, setError] = useState(null);
+  const [openStage, setOpenStage] = useState(null);
+  const runRef = useRef(run);
+  runRef.current = run;
+
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api(`/api/runs/${id}`)
+        .then((d) => alive && setRun(d))
+        .catch((e) => alive && setError(e.message));
+    load();
+    const t = setInterval(() => {
+      if (!runRef.current || runRef.current.status === "running") load();
+    }, 2000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [id]);
+
+  if (error) return <div className="error pad">التشغيلة دي مش موجودة ({error})</div>;
+  if (!run) return <div className="muted pad"><Spinner /> بيحمّل...</div>;
+
+  const done = run.stages.filter((s) => s.status === "done").length;
+  const pct = Math.round((100 * done) / run.stages.length);
+
+  return (
+    <>
+      <section className="run-head">
+        <div className="run-head-top">
+          <Pill status={run.status} />
+          {run.status === "running" && <Spinner />}
+          <span className="muted small">{timeAgo(run.created_at)}</span>
+          <span className="muted small ltr">{run.id}</span>
+        </div>
+        <h1 className="run-idea">{run.idea}</h1>
+        <div className="progress">
+          <div className="progress-fill" style={{ width: `${pct}%` }} />
+        </div>
+        <div className="muted small">{done} من {run.stages.length} مراحل ({pct}٪)</div>
+      </section>
+
+      <section className="board">
+        {run.stages.map((s) => (
+          <StageCard key={s.key} stage={s} onOpen={setOpenStage} />
+        ))}
+      </section>
+
+      {run.report && <Report runId={run.id} />}
+      <Deliverable runId={run.id} files={run.deliverable} onOpen={setOpenStage} />
+
+      {openStage && (
+        <ArtifactViewer
+          runId={run.id}
+          path={openStage.artifact}
+          title={`${openStage.title_ar} - ${openStage.role_title_ar}`}
+          onClose={() => setOpenStage(null)}
+        />
+      )}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Shell                                                               */
+/* ------------------------------------------------------------------ */
+
+function App() {
+  const route = useHashRoute();
+  return (
+    <div className="shell">
+      <nav className="topbar">
+        <a className="brand" href="#/">
+          <span className="brand-logo">🤖</span>
+          <span className="brand-name">وكالة</span>
+          <span className="brand-tag">شركة البرمجة بالوكلاء</span>
+        </a>
+      </nav>
+      <main className="content">
+        {route.page === "home" ? <Home /> : <RunPage id={route.id} />}
+      </main>
+      <footer className="footer muted small">
+        بيشتغل بموديلات محلية على جهازك · الكود كله ملكك
+      </footer>
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")).render(<App />);

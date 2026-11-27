@@ -1,19 +1,22 @@
-"""Minimal web UI: watch the company work.
+"""Web UI + JSON API: watch the company work.
 
-Stdlib-only (http.server), Arabic RTL, auto-refresh while a run is active.
+Stdlib server (http.server) that serves a pre-built React single-page app
+from wukala/static/ (committed to the repo - no build step needed to run
+the tool) and a small JSON API the app talks to.
 
   python3 -m wukala serve            # http://localhost:8000
   python3 -m wukala serve --port 9000 --provider mock
 
-Pages:
-  /                     run list + start a new run
-  /run/<id>             live stage board, artifacts, deliverable files
-  /run/<id>/file?p=...  view one artifact or deliverable file
+API:
+  GET  /api/runs                      list runs, newest first
+  POST /api/runs   {"idea": "..."}    start a run -> 201 {"id": ...}
+  GET  /api/runs/<id>                 run state: stages, deliverable, report
+  GET  /api/runs/<id>/file?p=<path>   one artifact or deliverable file
 """
 
 from __future__ import annotations
 
-import html
+import json
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,51 +25,22 @@ from pathlib import Path
 from .config import Config
 from .llm import MockLLM, OpenAICompatibleClient
 from .pipeline import STAGES, STAGE_TITLES_AR, Pipeline
+from .roles import ROLE_BY_KEY
 from .state import RunState, list_runs
 
-_PAGE = """<!doctype html>
-<html lang="ar" dir="rtl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-{refresh}
-<title>{title} - وكالة</title>
-<style>
- body {{ font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0;
-        max-width: 900px; margin: 0 auto; padding: 24px; }}
- a {{ color: #7dd3fc; text-decoration: none; }}
- h1 {{ font-size: 1.5rem; }}
- table {{ width: 100%; border-collapse: collapse; margin: 16px 0; }}
- td, th {{ padding: 8px 12px; border-bottom: 1px solid #1e293b; text-align: right; }}
- .done {{ color: #4ade80; }} .failed {{ color: #f87171; }}
- .running {{ color: #facc15; }} .pending {{ color: #64748b; }}
- .card {{ background: #1e293b; border-radius: 10px; padding: 16px 20px; margin: 16px 0; }}
- pre {{ background: #020617; padding: 16px; border-radius: 8px; overflow-x: auto;
-       direction: ltr; text-align: left; }}
- pre.report {{ direction: rtl; text-align: right; white-space: pre-wrap;
-              font-family: inherit; line-height: 1.8; }}
- input[type=text] {{ width: 70%; padding: 10px; border-radius: 8px; border: none; }}
- button {{ padding: 10px 20px; border-radius: 8px; border: none; background: #0ea5e9;
-          color: white; cursor: pointer; }}
- .idea {{ color: #94a3b8; }}
- .ltr {{ direction: ltr; unicode-bidi: embed; display: inline-block; }}
-</style>
-</head>
-<body>
-{body}
-</body>
-</html>"""
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-_STATUS_AR = {"done": "خلصت", "failed": "فشلت", "running": "شغالة", "pending": "مستنية"}
+_CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".webmanifest": "application/manifest+json",
+}
 
-
-def _esc(text: str) -> str:
-    return html.escape(text, quote=True)
-
-
-def _page(title: str, body: str, refresh: bool = False) -> bytes:
-    meta = '<meta http-equiv="refresh" content="5">' if refresh else ""
-    return _PAGE.format(title=_esc(title), refresh=meta, body=body).encode("utf-8")
+_STATUS_ORDER = {"running": 0, "done": 1, "failed": 2, "pending": 3}
 
 
 class CompanyServer(ThreadingHTTPServer):
@@ -111,6 +85,57 @@ class CompanyServer(ThreadingHTTPServer):
         return runs[0] if runs else ""
 
 
+def _run_summary(state: RunState) -> dict:
+    done = sum(1 for key, _ in STAGES if (rec := state.stages.get(key)) and rec.status == "done")
+    return {
+        "id": state.run_id,
+        "idea": state.idea,
+        "status": state.status,
+        "created_at": state.created_at,
+        "stages_done": done,
+        "stages_total": len(STAGES),
+    }
+
+
+def _run_detail(state: RunState) -> dict:
+    stages = []
+    for stage_key, role_key in STAGES:
+        rec = state.stages.get(stage_key)
+        role = ROLE_BY_KEY.get(role_key)
+        stages.append(
+            {
+                "key": stage_key,
+                "title_ar": STAGE_TITLES_AR[stage_key],
+                "role_key": role_key,
+                "role_title_ar": role.title_ar if role else role_key,
+                "status": rec.status if rec else "pending",
+                "summary": rec.summary if rec else "",
+                "attempts": rec.attempts if rec else 0,
+                "artifact": rec.artifact if rec else None,
+                "model": rec.model if rec else "",
+            }
+        )
+    files = []
+    deliv = state.dir / "deliverable"
+    if deliv.exists():
+        for path in sorted(deliv.rglob("*")):
+            if (
+                path.is_file()
+                and "__pycache__" not in path.parts
+                and ".pytest_cache" not in path.parts
+            ):
+                files.append(path.relative_to(deliv).as_posix())
+    detail = _run_summary(state)
+    detail.update(
+        {
+            "stages": stages,
+            "deliverable": files,
+            "report": (state.dir / "09-client-report-ar.md").exists(),
+        }
+    )
+    return detail
+
+
 class Handler(BaseHTTPRequestHandler):
     server: CompanyServer
 
@@ -119,15 +144,22 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- helpers ----------------------------------------------------------
 
-    def _send(self, body: bytes, content_type: str = "text/html; charset=utf-8", code: int = 200):
+    def _send(self, body: bytes, content_type: str, code: int = 200):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
+    def _json(self, data, code: int = 200):
+        self._send(
+            json.dumps(data, ensure_ascii=False).encode("utf-8"),
+            "application/json; charset=utf-8",
+            code,
+        )
+
     def _not_found(self):
-        self._send(_page("غير موجود", "<h1>404 - الصفحة مش موجودة</h1>"), code=404)
+        self._json({"error": "not found"}, code=404)
 
     def _load_state(self, run_id: str):
         if not run_id or "/" in run_id or ".." in run_id:
@@ -137,141 +169,88 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return RunState.load(run_dir)
 
+    # -- static -----------------------------------------------------------
+
+    def _static(self, name: str):
+        """Serve one file from wukala/static/. No slashes, no traversal."""
+        if not name or "/" in name or "\\" in name or name.startswith("."):
+            return self._not_found()
+        target = STATIC_DIR / name
+        if not target.is_file():
+            return self._not_found()
+        content_type = _CONTENT_TYPES.get(target.suffix.lower(), "application/octet-stream")
+        self._send(target.read_bytes(), content_type)
+
+    def _index(self):
+        index = STATIC_DIR / "index.html"
+        if not index.is_file():
+            return self._send(
+                b"wukala frontend missing: wukala/static/index.html not found",
+                "text/plain; charset=utf-8",
+                500,
+            )
+        self._send(index.read_bytes(), "text/html; charset=utf-8")
+
     # -- routes -----------------------------------------------------------
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
-        parts = [p for p in parsed.path.split("/") if p]
-        if parsed.path == "/":
+        path = parsed.path
+        parts = [p for p in path.split("/") if p]
+        if path == "/":
             return self._index()
-        if len(parts) == 2 and parts[0] == "run":
-            return self._run_page(parts[1])
-        if len(parts) == 3 and parts[0] == "run" and parts[2] == "file":
+        if len(parts) == 2 and parts[0] == "static":
+            return self._static(parts[1])
+        if parts[:1] == ["api"]:
+            return self._api_get(parts, parsed)
+        self._not_found()
+
+    def _api_get(self, parts, parsed):
+        if parts == ["api", "runs"]:
+            runs = []
+            for run_id in list_runs(self.server.runs_root):
+                state = self._load_state(run_id)
+                if state:
+                    runs.append(_run_summary(state))
+            return self._json({"runs": runs})
+        if len(parts) == 3 and parts[:2] == ["api", "runs"]:
+            state = self._load_state(parts[2])
+            if not state:
+                return self._not_found()
+            return self._json(_run_detail(state))
+        if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "file":
+            state = self._load_state(parts[2])
             query = urllib.parse.parse_qs(parsed.query)
-            return self._file_view(parts[1], query.get("p", [""])[0])
+            rel_path = query.get("p", [""])[0]
+            if not state or not rel_path:
+                return self._not_found()
+            target = (state.dir / rel_path).resolve()
+            if not str(target).startswith(str(state.dir.resolve())) or not target.is_file():
+                return self._not_found()
+            try:
+                content = target.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, ValueError):
+                content = "(ملف ثنائي مش بيتعرض هنا)"
+            return self._json({"path": rel_path, "content": content})
         self._not_found()
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path != "/run":
+        if parsed.path != "/api/runs":
             return self._not_found()
         length = int(self.headers.get("Content-Length", 0))
-        form = urllib.parse.parse_qs(self.rfile.read(length).decode("utf-8"))
-        idea = (form.get("idea", [""])[0] or "").strip()
-        if not idea:
-            return self._redirect("/")
-        run_id = self.server.start_run(idea)
-        self._redirect(f"/run/{run_id}" if run_id else "/")
-
-    def _redirect(self, location: str):
-        self.send_response(303)
-        self.send_header("Location", location)
-        self.end_headers()
-
-    # -- pages ------------------------------------------------------------
-
-    def _index(self):
-        rows = []
-        for run_id in list_runs(self.server.runs_root):
-            state = self._load_state(run_id)
-            if not state:
-                continue
-            cls = "done" if state.status == "done" else ("failed" if state.status == "failed" else "running")
-            rows.append(
-                f"<tr><td><a class='ltr' href='/run/{_esc(run_id)}'>{_esc(run_id)}</a></td>"
-                f"<td class='idea'>{_esc(state.idea[:80])}</td>"
-                f"<td class='{cls}'>{_STATUS_AR.get(state.status, state.status)}</td></tr>"
-            )
-        table = (
-            "<table><tr><th>التشغيلة</th><th>الفكرة</th><th>الحالة</th></tr>"
-            + ("".join(rows) or "<tr><td colspan=3 class='idea'>لسه مفيش تشغيلات</td></tr>")
-            + "</table>"
-        )
-        body = f"""
-<h1>وكالة - شركة البرمجة بالوكلاء</h1>
-<div class='card'>
-<form method='post' action='/run'>
-<input type='text' name='idea' placeholder='اكتب فكرة العميل هنا...' required>
-<button type='submit'>ابدأ</button>
-</form>
-</div>
-{table}
-"""
-        self._send(_page("الرئيسية", body))
-
-    def _run_page(self, run_id: str):
-        state = self._load_state(run_id)
-        if not state:
-            return self._not_found()
-        rows = []
-        for stage, role_key in STAGES:
-            rec = state.stages.get(stage)
-            status = rec.status if rec else "pending"
-            cls = status if status in ("done", "failed", "running") else "pending"
-            summary = _esc(rec.summary[:100]) if rec and rec.summary else ""
-            link = ""
-            if rec and rec.artifact:
-                link = f" <a href='/run/{_esc(run_id)}/file?p={urllib.parse.quote(rec.artifact)}'>التفاصيل</a>"
-            rows.append(
-                f"<tr><td>{_esc(STAGE_TITLES_AR[stage])}</td>"
-                f"<td class='{cls}'>{_STATUS_AR.get(status, status)}</td>"
-                f"<td>{summary}{link}</td></tr>"
-            )
-        board = (
-            "<table><tr><th>المرحلة</th><th>الحالة</th><th>الملخص</th></tr>"
-            + "".join(rows)
-            + "</table>"
-        )
-        files = []
-        deliv = state.dir / "deliverable"
-        if deliv.exists():
-            for path in sorted(deliv.rglob("*")):
-                if path.is_file() and "__pycache__" not in path.parts and ".pytest_cache" not in path.parts:
-                    rel = path.relative_to(state.dir)
-                    files.append(
-                        f"<li><a class='ltr' href='/run/{_esc(run_id)}/file?p={urllib.parse.quote(str(rel))}'>{_esc(path.relative_to(deliv).as_posix())}</a></li>"
-                    )
-        deliverable_html = (
-            "<div class='card'><h2>التسليم</h2><ul>" + "".join(files) + "</ul></div>"
-            if files
-            else ""
-        )
-        report_html = ""
-        report_path = state.dir / "09-client-report-ar.md"
-        if report_path.exists():
-            report_text = report_path.read_text(encoding="utf-8")
-            report_html = (
-                "<div class='card'><h2>تقرير العميل</h2>"
-                f"<pre class='report'>{_esc(report_text)}</pre></div>"
-            )
-        cls = "done" if state.status == "done" else ("failed" if state.status == "failed" else "running")
-        body = f"""
-<h1>تشغيلة <span class='ltr'>{_esc(run_id)}</span> <span class='{cls}'>({_STATUS_AR.get(state.status, state.status)})</span></h1>
-<p class='idea'>الفكرة: {_esc(state.idea)}</p>
-{board}
-{report_html}
-{deliverable_html}
-<p><a href='/'>&larr; كل التشغيلات</a></p>
-"""
-        self._send(_page(run_id, body, refresh=(state.status == "running")))
-
-    def _file_view(self, run_id: str, rel_path: str):
-        state = self._load_state(run_id)
-        if not state or not rel_path:
-            return self._not_found()
-        target = (state.dir / rel_path).resolve()
-        if not str(target).startswith(str(state.dir.resolve())) or not target.is_file():
-            return self._not_found()
+        raw = self.rfile.read(length).decode("utf-8")
         try:
-            content = target.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, ValueError):
-            content = "(ملف ثنائي مش بيتعرض هنا)"
-        body = f"""
-<h1 class='ltr'>{_esc(rel_path)}</h1>
-<pre>{_esc(content)}</pre>
-<p><a href='/run/{_esc(run_id)}'>&larr; رجوع للتشغيلة</a></p>
-"""
-        self._send(_page(rel_path, body))
+            data = json.loads(raw) if raw.strip() else {}
+        except json.JSONDecodeError:
+            return self._json({"error": "invalid JSON"}, code=400)
+        idea = str(data.get("idea", "")).strip()
+        if not idea:
+            return self._json({"error": "idea is required"}, code=400)
+        run_id = self.server.start_run(idea)
+        if not run_id:
+            return self._json({"error": "could not start the run"}, code=500)
+        self._json({"id": run_id}, code=201)
 
 
 def serve(config: Config, provider: str, host: str, port: int, runs_root: Path) -> None:
