@@ -82,6 +82,7 @@ def main(argv=None) -> int:
     p_digest = sub.add_parser("digest", help="markdown digest of recent runs")
     p_digest.add_argument("--days", type=int, default=7, help="window in days (default 7)")
     p_digest.add_argument("--out", help="write the markdown to this file")
+    p_digest.add_argument("--client", help="only runs for this client name")
     p_serve = sub.add_parser("serve", help="minimal web UI")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8000)
@@ -222,7 +223,7 @@ def main(argv=None) -> int:
         from .digest import build_digest
 
         try:
-            md = build_digest(Path("runs"), days=args.days)
+            md = build_digest(Path("runs"), days=args.days, client=args.client)
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1

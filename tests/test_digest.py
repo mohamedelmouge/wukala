@@ -156,3 +156,32 @@ def test_api_digest_bad_days(server):
     with pytest.raises(urllib.error.HTTPError) as exc:
         _get(base, "/api/digest?days=0")
     assert exc.value.code == 400
+
+
+def test_client_filter(tmp_path):
+    _make_run(tmp_path, "r1", "شغل كافيه", client_name="كافيه النور")
+    _make_run(tmp_path, "r2", "شغل عيادة", client_name="عيادة سمايل")
+    _make_run(tmp_path, "r3", "شغل من غير عميل")
+    md = build_digest(tmp_path, days=7, now=NOW, client="كافيه النور")
+    assert "عميل: كافيه النور" in md
+    assert "شغل كافيه" in md
+    assert "شغل عيادة" not in md
+    assert "شغل من غير عميل" not in md
+    assert "إجمالي التشغيلات: 1" in md
+    # no per-client table when already filtered to one client
+    assert "## حسب العميل" not in md
+
+
+def test_client_filter_case_insensitive(tmp_path):
+    _make_run(tmp_path, "r1", "شغل", client_name="Cafe Noor")
+    md = build_digest(tmp_path, days=7, now=NOW, client="cafe noor")
+    assert "إجمالي التشغيلات: 1" in md
+
+
+def test_api_digest_client(server):
+    base, tmp_path = server
+    _make_run(tmp_path / "runs", "r1", "شغل كافيه", client_name="كافيه النور")
+    _make_run(tmp_path / "runs", "r2", "شغل عيادة", client_name="عيادة سمايل")
+    data = _get(base, "/api/digest?days=7&client=" + urllib.parse.quote("كافيه النور"))
+    assert "شغل كافيه" in data["markdown"]
+    assert "شغل عيادة" not in data["markdown"]

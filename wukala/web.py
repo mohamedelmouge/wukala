@@ -856,7 +856,11 @@ class Handler(BaseHTTPRequestHandler):
             query = urllib.parse.parse_qs(parsed.query)
             try:
                 days = int((query.get("days") or ["7"])[0])
-                md = build_digest(self.server.runs_root, days=days)
+                md = build_digest(
+                    self.server.runs_root,
+                    days=days,
+                    client=(query.get("client") or [""])[0],
+                )
             except ValueError:
                 return self._json({"error": "days must be an integer >= 1"}, code=400)
             return self._json({"markdown": md, "days": days})

@@ -33,17 +33,28 @@ def _fmt_duration(seconds: float | None) -> str:
     return f"{hours}س {minutes}د"
 
 
-def build_digest(runs_root: Path, days: int = 7, now: float | None = None) -> str:
-    """Markdown digest of runs created in the last `days` days."""
+def build_digest(
+    runs_root: Path,
+    days: int = 7,
+    now: float | None = None,
+    client: str = "",
+) -> str:
+    """Markdown digest of runs created in the last `days` days.
+
+    With `client`, only runs for that client name (exact, case-insensitive).
+    """
     if days < 1:
         raise ValueError("days must be >= 1")
     now = time.time() if now is None else now
     cutoff = now - days * 86400
+    client = client.strip().lower()
 
     runs = []
     for run_id in list_runs(runs_root):
         state = RunState.load(runs_root / run_id)
         if state.created_at < cutoff:
+            continue
+        if client and (state.client_name or "").strip().lower() != client:
             continue
         tokens = sum(
             rec.tokens_prompt + rec.tokens_completion for rec in state.stages.values()
@@ -70,7 +81,10 @@ def build_digest(runs_root: Path, days: int = 7, now: float | None = None) -> st
 
     start = time.strftime("%Y-%m-%d", time.localtime(cutoff))
     end = time.strftime("%Y-%m-%d", time.localtime(now))
-    lines = [f"# تقرير وكالة — آخر {days} يوم", "", f"الفترة: من {start} إلى {end}", ""]
+    title = f"# تقرير وكالة — آخر {days} يوم"
+    if client:
+        title += f" — عميل: {client}"
+    lines = [title, "", f"الفترة: من {start} إلى {end}", ""]
 
     if not runs:
         lines.append("مفيش تشغيلات في الفترة دي لسه.")
@@ -97,7 +111,7 @@ def build_digest(runs_root: Path, days: int = 7, now: float | None = None) -> st
     clients: dict[str, list] = {}
     for r in runs:
         clients.setdefault(r["client_name"], []).append(r)
-    if len(clients) > 1 or (clients and "بدون عميل" not in clients):
+    if not client and (len(clients) > 1 or (clients and "بدون عميل" not in clients)):
         lines += ["## حسب العميل", "", "| العميل | التشغيلات | ناجحة | توكنز |", "|---|---|---|---|"]
         for name, rows in sorted(clients.items(), key=lambda kv: -len(kv[1])):
             lines.append(
