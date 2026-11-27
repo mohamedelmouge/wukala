@@ -75,6 +75,9 @@ def main(argv=None) -> int:
     p_search.add_argument("query")
     p_search.add_argument("--limit", type=int, default=50)
     p_search.add_argument("--archived", action="store_true", help="also search archived runs")
+    p_export = sub.add_parser("export", help="zip a whole run folder")
+    p_export.add_argument("run_id")
+    p_export.add_argument("--out", help="output zip path (default: wukala-export-<run_id>.zip)")
     sub.add_parser("stats", help="aggregate stats across all runs")
     p_digest = sub.add_parser("digest", help="markdown digest of recent runs")
     p_digest.add_argument("--days", type=int, default=7, help="window in days (default 7)")
@@ -109,6 +112,25 @@ def main(argv=None) -> int:
         from .web import serve
 
         serve(config, args.provider, args.host, args.port, Path("runs"))
+        return 0
+
+    if args.command == "export":
+        import zipfile as _zipfile
+
+        run_dir = Path("runs") / args.run_id
+        if not (run_dir / "state.json").exists():
+            print(f"error: no run named {args.run_id}", file=sys.stderr)
+            return 1
+        out = args.out or f"wukala-export-{args.run_id}.zip"
+        with _zipfile.ZipFile(out, "w", _zipfile.ZIP_DEFLATED) as zf:
+            for path in sorted(run_dir.rglob("*")):
+                if (
+                    path.is_file()
+                    and "__pycache__" not in path.parts
+                    and ".pytest_cache" not in path.parts
+                ):
+                    zf.write(path, f"{args.run_id}/{path.relative_to(run_dir).as_posix()}")
+        print(f"wrote {out}")
         return 0
 
     if args.command == "search":

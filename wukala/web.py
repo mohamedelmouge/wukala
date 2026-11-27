@@ -19,6 +19,7 @@ API:
   POST /api/runs   {"idea": "..."}    start a run -> 201 {"id": ...}
   GET  /api/runs/<id>                 run state: stages, deliverable, report
   GET  /api/runs/<id>/file?p=<path>   one artifact or deliverable file
+  GET  /api/runs/<id>/export           whole run folder as a zip
 """
 
 from __future__ import annotations
@@ -933,6 +934,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "download":
             return self._download(parts[2])
+        if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "export":
+            return self._export(parts[2])
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "log":
             state = self._load_state(parts[2])
             if not state:
@@ -1005,6 +1008,31 @@ class Handler(BaseHTTPRequestHandler):
                 "path": str(self.server.config.path or ""),
             }
         )
+
+    def _export(self, run_id: str):
+        """Zip the whole run folder: artifacts, deliverable, state, notes."""
+        state = self._load_state(run_id)
+        if not state:
+            return self._not_found()
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for path in sorted(state.dir.rglob("*")):
+                if (
+                    path.is_file()
+                    and "__pycache__" not in path.parts
+                    and ".pytest_cache" not in path.parts
+                ):
+                    zf.write(path, f"{run_id}/{path.relative_to(state.dir).as_posix()}")
+        body = buf.getvalue()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header(
+            "Content-Disposition",
+            f'attachment; filename="wukala-{run_id}-export.zip"',
+        )
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _download(self, run_id: str):
         state = self._load_state(run_id)
