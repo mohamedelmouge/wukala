@@ -43,6 +43,7 @@ STAGES: List[Tuple[str, str]] = [
     ("review", "reviewer"),
     ("qa", "qa"),
     ("delivery", "devops"),
+    ("report", "reporter"),
 ]
 
 MAX_REVIEW_ROUNDS = 2
@@ -56,6 +57,7 @@ ARTIFACT_NAMES: Dict[str, str] = {
     "review": "06-review.md",
     "qa": "07-qa.md",
     "delivery": "deliverable/README.md",
+    "report": "09-client-report-ar.md",
 }
 
 STAGE_TITLES_AR: Dict[str, str] = {
@@ -67,6 +69,7 @@ STAGE_TITLES_AR: Dict[str, str] = {
     "review": "المراجعة",
     "qa": "الاختبار",
     "delivery": "التسليم",
+    "report": "تقرير العميل",
 }
 
 ProgressFn = Callable[[str], None]
@@ -90,6 +93,8 @@ def _context(state: RunState, upto: str) -> str:
         "build": "IMPLEMENTATION",
         "review": "CODE REVIEW",
         "qa": "QA RESULT",
+        "delivery": "DELIVERABLE README",
+        "report": "CLIENT REPORT",
     }
     for stage, _ in STAGES:
         if stage == upto:

@@ -40,6 +40,10 @@
     "devops": {
       "model": "planner",
       "temperature": 0.3
+    },
+    "reporter": {
+      "model": "planner",
+      "temperature": 0.4
     }
   },
   "pipeline": {

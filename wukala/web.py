@@ -43,6 +43,8 @@ _PAGE = """<!doctype html>
  .card {{ background: #1e293b; border-radius: 10px; padding: 16px 20px; margin: 16px 0; }}
  pre {{ background: #020617; padding: 16px; border-radius: 8px; overflow-x: auto;
        direction: ltr; text-align: left; }}
+ pre.report {{ direction: rtl; text-align: right; white-space: pre-wrap;
+              font-family: inherit; line-height: 1.8; }}
  input[type=text] {{ width: 70%; padding: 10px; border-radius: 8px; border: none; }}
  button {{ padding: 10px 20px; border-radius: 8px; border: none; background: #0ea5e9;
           color: white; cursor: pointer; }}
@@ -234,11 +236,20 @@ class Handler(BaseHTTPRequestHandler):
             if files
             else ""
         )
+        report_html = ""
+        report_path = state.dir / "09-client-report-ar.md"
+        if report_path.exists():
+            report_text = report_path.read_text(encoding="utf-8")
+            report_html = (
+                "<div class='card'><h2>تقرير العميل</h2>"
+                f"<pre class='report'>{_esc(report_text)}</pre></div>"
+            )
         cls = "done" if state.status == "done" else ("failed" if state.status == "failed" else "running")
         body = f"""
 <h1>تشغيلة <span class='ltr'>{_esc(run_id)}</span> <span class='{cls}'>({_STATUS_AR.get(state.status, state.status)})</span></h1>
 <p class='idea'>الفكرة: {_esc(state.idea)}</p>
 {board}
+{report_html}
 {deliverable_html}
 <p><a href='/'>&larr; كل التشغيلات</a></p>
 """

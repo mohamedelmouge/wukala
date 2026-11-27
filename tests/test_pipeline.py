@@ -29,6 +29,7 @@ def test_full_run_produces_tested_deliverable(tmp_path, monkeypatch):
 
     # every stage saved an artifact and the state file round-trips
     assert (state.dir / "01-research.md").exists()
+    assert (state.dir / "09-client-report-ar.md").exists()  # Arabic client report
     reloaded = type(state).load(state.dir)
     assert reloaded.status == "done"
     assert reloaded.idea == state.idea

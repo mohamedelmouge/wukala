@@ -45,6 +45,7 @@ def test_run_page_shows_stages_and_deliverable(server):
     status, body = get(base, f"/run/{run_id}")
     assert status == 200
     assert "البحث" in body and "الاختبار" in body
+    assert "تقرير العميل" in body  # client report card
     assert "main.py" in body
     assert "refresh" not in body  # finished runs do not auto-refresh
 

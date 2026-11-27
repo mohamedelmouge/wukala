@@ -103,6 +103,19 @@ ROLES: List[Role] = [
         "'Verdict: FAIL: <short reason>'.",
     ),
     Role(
+        key="reporter",
+        title="Client Reporter",
+        title_ar="كاتب التقرير",
+        goal="Write the client-facing delivery report in Egyptian Arabic.",
+        system_prompt=_BASE.format(key="reporter")
+        + " You are the Client Reporter. Write the delivery report the human "
+        "client will read, in simple friendly Egyptian Arabic (not English). "
+        "Cover: what the product does in one paragraph, which user stories were "
+        "delivered, the review and test results, how to run it, and honest known "
+        "limitations. No jargon, no English technical terms unless unavoidable "
+        "(keep commands and file names in English).",
+    ),
+    Role(
         key="devops",
         title="DevOps Engineer",
         title_ar="مهندس التشغيل",
