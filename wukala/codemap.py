@@ -1,0 +1,159 @@
+"""Per-language code map, used during development (M41).
+
+Grounding: the aider repo-map pattern (https://aider.chat/docs/repomap.html)
+and RepoGraph (ICLR 2025, arXiv:2410.14684) - LLM agents navigate a codebase
+through a compact structural map (files, classes, functions, imports)
+instead of reading every raw file. The user asked for this as "graphee":
+a local setup, one map per language, consulted by the tool while it builds.
+
+Strict zero-install v1, pure python only (no tree-sitter wheels):
+- Python files: real parsing via the stdlib `ast` module.
+- JavaScript/TypeScript, PHP, Dart: tolerant regex extraction.
+
+The map is deliberately compact - one line per symbol - so it can be
+injected into prompts on modest local models without eating the context.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+from typing import Dict, List
+
+MAX_MAP_CHARS = 4000  # context budget on small local models
+MAX_FILES = 60
+
+_EXT_LANG: Dict[str, str] = {
+    ".py": "python",
+    ".js": "javascript",
+    ".jsx": "javascript",
+    ".ts": "typescript",
+    ".tsx": "typescript",
+    ".mjs": "javascript",
+    ".php": "php",
+    ".dart": "dart",
+}
+
+_SKIP_DIRS = {"__pycache__", "node_modules", ".git", "vendor", "venv", ".venv"}
+
+
+def map_python(source: str) -> List[str]:
+    """Symbols from real parsing: imports, classes (+methods), functions."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return ["  (unparseable python)"]
+    lines: List[str] = []
+    for node in tree.body:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            if isinstance(node, ast.Import):
+                names = ", ".join(a.name for a in node.names)
+            else:
+                mod = node.module or ""
+                names = f"{mod}: " + ", ".join(a.name for a in node.names)
+            lines.append(f"  imports {names}")
+        elif isinstance(node, ast.ClassDef):
+            methods = [
+                n.name
+                for n in node.body
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+            ]
+            bases = [ast.unparse(b) for b in node.bases] if node.bases else []
+            head = f"  class {node.name}"
+            if bases:
+                head += "(" + ", ".join(bases) + ")"
+            lines.append(head)
+            for m in methods:
+                lines.append(f"    def {m}()")
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            args = ", ".join(a.arg for a in node.args.args)
+            lines.append(f"  def {node.name}({args})")
+    return lines
+
+
+_JS_PATTERNS = [
+    (re.compile(r"^\s*import\s+(.+?)\s+from\s+['\"](.+?)['\"]", re.M), "imports {1} ({0})"),
+    (re.compile(r"^\s*(?:const|let|var)\s+(\w+)\s*=\s*require\(['\"](.+?)['\"]\)", re.M), "imports {1} ({0})"),
+    (re.compile(r"^\s*(?:export\s+)?(?:abstract\s+)?class\s+(\w+)(?:\s+extends\s+(\w+))?", re.M), "class {0}"),
+    (re.compile(r"^\s*(?:export\s+)?(?:async\s+)?function\s+(\w+)\s*\((.*?)\)", re.M), "def {0}({1})"),
+    (re.compile(r"^\s*(?:export\s+)?const\s+(\w+)\s*=\s*(?:async\s*)?\((.*?)\)\s*=>", re.M), "def {0}({1})"),
+]
+
+_PHP_PATTERNS = [
+    (re.compile(r"^\s*use\s+([\w\\]+)", re.M), "imports {0}"),
+    (re.compile(r"^\s*(?:abstract\s+|final\s+)?class\s+(\w+)(?:\s+extends\s+(\w+))?", re.M), "class {0}"),
+    (re.compile(r"^\s*(?:public|private|protected)?\s*(?:static\s+)?function\s+(\w+)\s*\((.*?)\)", re.M), "def {0}({1})"),
+]
+
+_DART_PATTERNS = [
+    (re.compile(r"^\s*import\s+['\"](.+?)['\"]", re.M), "imports {0}"),
+    (re.compile(r"^\s*(?:abstract\s+)?class\s+(\w+)(?:\s+extends\s+(\w+))?", re.M), "class {0}"),
+    (re.compile(r"^\s*(?:[\w<>\[\]?]+\s+)?(\w+)\s*\((.*?)\)\s*(?:async\s*)?\{", re.M), "def {0}({1})"),
+]
+
+_REGEX_MAPS = {
+    "javascript": _JS_PATTERNS,
+    "typescript": _JS_PATTERNS,
+    "php": _PHP_PATTERNS,
+    "dart": _DART_PATTERNS,
+}
+
+
+def map_with_regex(source: str, lang: str) -> List[str]:
+    lines: List[str] = []
+    for pattern, template in _REGEX_MAPS.get(lang, []):
+        for match in pattern.finditer(source):
+            groups = [g or "" for g in match.groups()]
+            line = "  " + template.format(*groups).rstrip("()")
+            if line not in lines:
+                lines.append(line)
+    return lines
+
+
+def map_file(path: Path, source: str) -> List[str]:
+    lang = _EXT_LANG.get(path.suffix.lower())
+    if lang == "python":
+        return map_python(source)
+    if lang in _REGEX_MAPS:
+        return map_with_regex(source, lang)
+    return []
+
+
+def build_map(root: Path) -> str:
+    """Compact repo map for a directory of code; '' when nothing mappable."""
+    root = Path(root)
+    if not root.is_dir():
+        return ""
+    blocks: List[str] = []
+    file_count = 0
+    total = 0
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in _EXT_LANG:
+            continue
+        if any(part in _SKIP_DIRS for part in path.parts):
+            continue
+        if file_count >= MAX_FILES:
+            blocks.append(f"... (map truncated at {MAX_FILES} files)")
+            break
+        try:
+            source = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        symbols = map_file(path, source)
+        rel = path.relative_to(root).as_posix()
+        block = rel + ":\n" + ("\n".join(symbols) if symbols else "  (no symbols)")
+        if total + len(block) > MAX_MAP_CHARS:
+            blocks.append(f"... (map truncated at {MAX_MAP_CHARS} chars)")
+            break
+        blocks.append(block)
+        total += len(block)
+        file_count += 1
+    if not blocks:
+        return ""
+    header = f"CODE MAP of the current codebase ({file_count} files, RepoGraph-style navigation aid - trust this structure and open specific files only when needed):"
+    return header + "\n" + "\n\n".join(blocks)
+
+
+def language_of(path: Path) -> str:
+    return _EXT_LANG.get(Path(path).suffix.lower(), "")

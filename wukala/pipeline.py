@@ -35,6 +35,7 @@ from .llm import Message
 from .market import format_market_ar, format_market_for_prompt, search_web
 from .scholar import format_sources_ar, format_sources_for_prompt, search_literature
 from .validate import validate_stage_output
+from .codemap import build_map
 from .parse import extract_files, strip_verdict, verdict_passed
 from .roles import ROLE_BY_KEY
 from .stacks import detect_stack, extract_stack_tag, profile_for, valid_stack
@@ -523,6 +524,26 @@ class Pipeline:
                         "so these pass):\n" + test_log,
                     }
                 )
+        if self._code_map_on():
+            want_map = stage in ("review", "qa") or (
+                stage == "build" and bool(_artifact_text(state, "review"))
+            )
+            if want_map:
+                code_map = build_map(state.dir / "deliverable")
+                if code_map:
+                    messages.append({"role": "user", "content": code_map})
+                    (state.dir / "05b-code-map.md").write_text(
+                        code_map, encoding="utf-8"
+                    )
+                    n_files = code_map.count(".py:") + code_map.count(".js:") \
+                        + code_map.count(".ts:") + code_map.count(".php:") \
+                        + code_map.count(".dart:") + code_map.count(".jsx:") \
+                        + code_map.count(".tsx:")
+                    self._activity(
+                        state,
+                        f"خريطة الكود اتحدثت ({n_files} ملفات) وأُضيفت لسياق "
+                        f"{STAGE_TITLES_AR[stage]}",
+                    )
         live_path = state.dir / "10-live.json"
 
         def on_chunk(text: str) -> None:
@@ -598,6 +619,13 @@ class Pipeline:
 
     def _validate_outputs(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("validate_outputs", True))
+
+    # -- per-language code map (M41) ----------------------------------------
+    # Grounding: RepoGraph (ICLR 2025, arXiv:2410.14684) + the aider
+    # repo-map pattern - agents navigate the codebase through a compact
+    # structural map instead of reading raw files. Pure-python v1.
+    def _code_map_on(self) -> bool:
+        return bool(self.config.raw.get("pipeline", {}).get("code_map", True))
 
     def _validate_retries(self) -> int:
         raw = self.config.raw.get("pipeline", {}).get("validate_retries", 2)
