@@ -32,6 +32,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from .config import Config
 from .llm import Message
+from .scholar import format_sources_ar, format_sources_for_prompt, search_literature
 from .parse import extract_files, strip_verdict, verdict_passed
 from .roles import ROLE_BY_KEY
 from .state import RunState, StageRecord
@@ -145,10 +146,23 @@ class Pipeline:
 
     def start(self, idea: str) -> RunState:
         state = RunState.new(idea, runs_root=self.runs_root)
+        self._activity(state, f"تشغيلة جديدة بدأت: {idea}")
         return self._execute(state)
+
+    def _activity(self, state: RunState, message: str) -> None:
+        """Append one timestamped line to the run's activity log."""
+        try:
+            line = time.strftime("%H:%M:%S") + "  " + message + "\n"
+            with (state.dir / "00-activity.log").open("a", encoding="utf-8") as fh:
+                fh.write(line)
+        except OSError:
+            pass
 
     def resume(self, run_id: str) -> RunState:
         state = RunState.load(self.runs_root / run_id)
+        state.status = "running"
+        state.save()
+        self._activity(state, "استئناف التشغيلة")
         return self._execute(state)
 
     # -- internals ---------------------------------------------------------
@@ -167,6 +181,7 @@ class Pipeline:
                 )
             else:
                 self.progress(f"[{stage}] {role.title} ({role.title_ar}) working...")
+            self._activity(state, f"بدأ: {STAGE_TITLES_AR[stage]} ({role.title_ar})")
             output = self._run_stage(state, stage, role_key)
 
             if stage == "build":
@@ -192,14 +207,22 @@ class Pipeline:
             first_line = output.strip().splitlines()[0][:120] if output.strip() else ""
             rec.summary = verdict or first_line
             state.save()
+            dur = (
+                f"{rec.finished_at - rec.started_at:.0f} ث"
+                if rec.started_at and rec.finished_at
+                else ""
+            )
+            self._activity(state, f"خلص: {STAGE_TITLES_AR[stage]} {dur}".strip())
 
             if stage == "review" and not verdict_passed(verdict, "APPROVED"):
                 review_round += 1
                 if review_round > MAX_REVIEW_ROUNDS:
                     state.status = "failed"
                     state.save()
+                    self._activity(state, "فشلت التشغيلة: المراجعة رفضت بعد أقصى عدد محاولات")
                     self.progress("review did not approve after max rounds; run failed")
                     return state
+                self._activity(state, f"المراجعة طلبت تعديلات (جولة {review_round}) - رجوع للمطور")
                 self.progress(f"review requested changes (round {review_round}); back to the dev")
                 idx = STAGES.index(("build", "dev"))
                 continue
@@ -217,21 +240,26 @@ class Pipeline:
                     if fix_round > MAX_FIX_ROUNDS:
                         state.status = "failed"
                         state.save()
+                        self._activity(state, "فشلت التشغيلة: الاختبارات لسه فاشلة بعد أقصى عدد محاولات إصلاح")
                         self.progress("automated tests still failing after max fix rounds; run failed")
                         return state
+                    self._activity(state, f"الاختبارات فشلت (جولة إصلاح {fix_round}) - رجوع للمطور")
                     self.progress(
                         f"automated tests failed (fix round {fix_round}); back to the dev"
                     )
                     idx = STAGES.index(("build", "dev"))
                     continue
                 if outcome == "passed":
+                    self._activity(state, "الاختبارات الآلية نجحت ✅")
                     self.progress("automated tests green")
                 else:
+                    self._activity(state, "الاختبارات الآلية متخطاة (مقفولة افتراضياً) - رأي الـ QA استشاري")
                     self.progress("automated tests skipped; the QA verdict is advisory only")
             idx += 1
 
         state.status = "done"
         state.save()
+        self._activity(state, "التشغيلة خلصت بنجاح 🎉")
         self.progress(f"done -> {state.dir / 'deliverable'}")
         return state
 
@@ -248,13 +276,34 @@ class Pipeline:
         rec = state.stages.get(stage) or StageRecord(stage=stage, role=role_key, model=model)
         rec.status = "running"
         rec.attempts += 1
+        rec.started_at = time.time()
         state.stages[stage] = rec
         state.save()
+        usage_mark = len(self.llm.usage_log)
 
         messages: List[Message] = [
             {"role": "system", "content": role.system_prompt},
             {"role": "user", "content": _context(state, upto=stage)},
         ]
+        research_sources: List[dict] = []
+        research_provider = ""
+        if stage == "research":
+            research_sources, research_provider = search_literature(state.idea)
+            if research_sources:
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": format_sources_for_prompt(
+                            research_sources, research_provider
+                        ),
+                    }
+                )
+                self._activity(
+                    state,
+                    f"الباحث وجد {len(research_sources)} مصادر حقيقية عبر {research_provider}",
+                )
+            else:
+                self._activity(state, "الباحث: لا توجد مصادر حية - اعتماد على معرفة الموديل")
         if stage == "build":
             messages[0]["content"] += (
                 " Implement the sprint backlog now. If a code review or test "
@@ -281,7 +330,13 @@ class Pipeline:
             output = self._run_dev_team(state, messages, model, temperature)
         else:
             output = self.llm.chat(model, messages, temperature=temperature)
+        if stage == "research":
+            output += format_sources_ar(research_sources, research_provider)
         rec.finished_at = time.time()
+        for entry in self.llm.usage_log[usage_mark:]:
+            rec.tokens_prompt += int(entry.get("prompt_tokens", 0))
+            rec.tokens_completion += int(entry.get("completion_tokens", 0))
+        state.save()
         return output
 
     def _dev_count(self) -> int:

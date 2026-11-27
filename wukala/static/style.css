@@ -233,3 +233,25 @@ body {
   .stage { padding: 10px; }
   .stage-icon { font-size: 1.2rem; }
 }
+
+/* milestone 1: health, meta, activity log */
+.health { font-size: 0.78rem; font-weight: 700; }
+.health-ok { color: var(--ok); }
+.health-bad { color: var(--bad); }
+.health-mock { color: var(--muted); }
+
+.stage-meta { display: flex; gap: 10px; font-size: 0.74rem; margin-top: 4px; }
+
+.run-stats { display: flex; gap: 16px; flex-wrap: wrap; }
+
+.activity-log {
+  direction: rtl; text-align: right; white-space: pre-wrap; word-break: break-word;
+  background: #060b16; border: 1px solid var(--border); border-radius: 12px;
+  padding: 14px 16px; margin: 0; max-height: 260px; overflow-y: auto;
+  font-family: ui-monospace, monospace; font-size: 0.8rem; line-height: 2;
+  color: #9fe8c1;
+}
+.activity-log::-webkit-scrollbar { width: 6px; }
+.activity-log::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+.plain-text a, .report-text a, .code a { color: var(--accent); }

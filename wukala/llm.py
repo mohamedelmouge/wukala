@@ -30,6 +30,7 @@ class OpenAICompatibleClient:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.timeout = timeout
+        self.usage_log: List[Dict[str, object]] = []
 
     def chat(
         self,
@@ -64,9 +65,21 @@ class OpenAICompatibleClient:
                 "Is Ollama (or vLLM) running and reachable over the network?"
             ) from exc
         try:
-            return body["choices"][0]["message"]["content"]
+            content = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError) as exc:
             raise LLMError(f"unexpected response from model server: {body!r}") from exc
+        usage = body.get("usage") or {}
+        prompt_text = " ".join(m.get("content", "") for m in messages)
+        self.usage_log.append(
+            {
+                "model": model,
+                "prompt_tokens": int(usage.get("prompt_tokens") or len(prompt_text) // 4),
+                "completion_tokens": int(
+                    usage.get("completion_tokens") or len(content) // 4
+                ),
+            }
+        )
+        return content
 
     def list_models(self) -> List[str]:
         req = urllib.request.Request(self.base_url + "/models", method="GET")
@@ -85,6 +98,7 @@ class MockLLM:
     def __init__(self, responder: Optional[Callable[[str, List[Message]], str]] = None):
         self.responder = responder or self._default_response
         self.calls: List[Dict[str, object]] = []
+        self.usage_log: List[Dict[str, object]] = []
 
     def chat(
         self,
@@ -95,7 +109,16 @@ class MockLLM:
     ) -> str:
         self.calls.append({"model": model, "messages": messages})
         system = next((m["content"] for m in messages if m["role"] == "system"), "")
-        return self.responder(system, messages)
+        out = self.responder(system, messages)
+        prompt_text = " ".join(m.get("content", "") for m in messages)
+        self.usage_log.append(
+            {
+                "model": model,
+                "prompt_tokens": len(prompt_text) // 4,
+                "completion_tokens": len(out) // 4,
+            }
+        )
+        return out
 
     @staticmethod
     def _default_response(system: str, messages: List[Message]) -> str:

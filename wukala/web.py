@@ -85,9 +85,19 @@ class CompanyServer(ThreadingHTTPServer):
         return runs[0] if runs else ""
 
 
+def _run_totals(state: RunState) -> dict:
+    tokens = sum(
+        rec.tokens_prompt + rec.tokens_completion
+        for rec in state.stages.values()
+    )
+    finished = [rec.finished_at for rec in state.stages.values() if rec.finished_at]
+    duration = (max(finished) - state.created_at) if finished else None
+    return {"tokens": tokens, "duration": duration}
+
+
 def _run_summary(state: RunState) -> dict:
     done = sum(1 for key, _ in STAGES if (rec := state.stages.get(key)) and rec.status == "done")
-    return {
+    summary = {
         "id": state.run_id,
         "idea": state.idea,
         "status": state.status,
@@ -95,6 +105,8 @@ def _run_summary(state: RunState) -> dict:
         "stages_done": done,
         "stages_total": len(STAGES),
     }
+    summary.update(_run_totals(state))
+    return summary
 
 
 def _run_detail(state: RunState) -> dict:
@@ -113,6 +125,10 @@ def _run_detail(state: RunState) -> dict:
                 "attempts": rec.attempts if rec else 0,
                 "artifact": rec.artifact if rec else None,
                 "model": rec.model if rec else "",
+                "started_at": rec.started_at if rec else None,
+                "finished_at": rec.finished_at if rec else None,
+                "tokens_prompt": rec.tokens_prompt if rec else 0,
+                "tokens_completion": rec.tokens_completion if rec else 0,
             }
         )
     files = []
@@ -218,6 +234,15 @@ class Handler(BaseHTTPRequestHandler):
             if not state:
                 return self._not_found()
             return self._json(_run_detail(state))
+        if parts == ["api", "health"]:
+            return self._health()
+        if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "log":
+            state = self._load_state(parts[2])
+            if not state:
+                return self._not_found()
+            log_path = state.dir / "00-activity.log"
+            text = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+            return self._json({"log": text})
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "file":
             state = self._load_state(parts[2])
             query = urllib.parse.parse_qs(parsed.query)
@@ -233,6 +258,36 @@ class Handler(BaseHTTPRequestHandler):
                 content = "(ملف ثنائي مش بيتعرض هنا)"
             return self._json({"path": rel_path, "content": content})
         self._not_found()
+
+    def _health(self):
+        if self.server.provider == "mock":
+            return self._json(
+                {"provider": "mock", "endpoint": None, "reachable": True, "models": []}
+            )
+        client = OpenAICompatibleClient(
+            self.server.config.base_url,
+            api_key=self.server.config.api_key,
+            timeout=5,
+        )
+        try:
+            models = client.list_models()
+        except Exception:
+            return self._json(
+                {
+                    "provider": "openai",
+                    "endpoint": self.server.config.base_url,
+                    "reachable": False,
+                    "models": [],
+                }
+            )
+        return self._json(
+            {
+                "provider": "openai",
+                "endpoint": self.server.config.base_url,
+                "reachable": True,
+                "models": models,
+            }
+        )
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)

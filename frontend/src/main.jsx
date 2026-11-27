@@ -56,6 +56,21 @@ function timeAgo(ts) {
   return days === 1 ? "من يوم" : `من ${days} أيام`;
 }
 
+function fmtDuration(sec) {
+  if (sec == null) return "";
+  const s = Math.round(sec);
+  if (s < 60) return `${s} ث`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return r ? `${m} د ${r} ث` : `${m} د`;
+}
+
+function fmtTokens(n) {
+  if (!n) return "0";
+  if (n < 1000) return String(n);
+  return `${(n / 1000).toFixed(1)}k`;
+}
+
 function useHashRoute() {
   const parse = () => {
     const h = window.location.hash.replace(/^#\/?/, "");
@@ -98,6 +113,27 @@ function Pill({ status }) {
   return <span className={`pill pill-${status}`}>{STATUS_AR[status] || status}</span>;
 }
 
+function HealthChip() {
+  const [health, setHealth] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api("/api/health").then((h) => alive && setHealth(h)).catch(() => {});
+    load();
+    const t = setInterval(load, 15000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+  if (!health) return null;
+  if (health.provider === "mock")
+    return <span className="health health-mock" title="وضع تجريبي بدون موديل">⚪ وضع تجريبي</span>;
+  if (health.reachable)
+    return (
+      <span className="health health-ok" title={health.endpoint || ""}>
+        🟢 الموديل متصل{health.models.length ? ` · ${health.models.length}` : ""}
+      </span>
+    );
+  return <span className="health health-bad" title={health.endpoint || ""}>🔴 الموديل مش متصل</span>;
+}
+
 function Spinner() {
   return <span className="spinner" aria-label="شغال" />;
 }
@@ -124,6 +160,17 @@ function Modal({ title, path, onClose, children }) {
   );
 }
 
+function linkify(text) {
+  const parts = text.split(/(https?:\/\/[^\s)]+)/g);
+  return parts.map((part, i) =>
+    /^https?:\/\//.test(part) ? (
+      <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a>
+    ) : (
+      part
+    )
+  );
+}
+
 function CodeView({ code }) {
   return (
     <pre
@@ -147,9 +194,9 @@ function ArtifactViewer({ runId, path, title, onClose }) {
     <Modal title={title} path={path} onClose={onClose}>
       {error && <div className="error">مش قادر أفتح الملف: {error}</div>}
       {!data && !error && <div className="muted"><Spinner /> بيفتح...</div>}
-      {data && isReport && <pre className="report-text">{data.content}</pre>}
+      {data && isReport && <pre className="report-text">{linkify(data.content)}</pre>}
       {data && !isReport && isCode && <CodeView code={data.content} />}
-      {data && !isReport && !isCode && <pre className="plain-text">{data.content}</pre>}
+      {data && !isReport && !isCode && <pre className="plain-text">{linkify(data.content)}</pre>}
     </Modal>
   );
 }
@@ -214,6 +261,8 @@ function RunCard({ run }) {
           />
         </div>
         <span className="muted small">{run.stages_done}/{run.stages_total} مراحل</span>
+        {run.duration != null && <span className="muted small">⏱ {fmtDuration(run.duration)}</span>}
+        {run.tokens > 0 && <span className="muted small">⚡ {fmtTokens(run.tokens)}</span>}
       </div>
     </a>
   );
@@ -280,6 +329,16 @@ function StageCard({ stage, onOpen }) {
           {stage.status === "failed" && <span className="bad">✕</span>}
         </div>
         <div className="stage-role">{stage.role_title_ar}</div>
+        {(stage.started_at || stage.tokens_prompt > 0) && (
+          <div className="stage-meta muted">
+            {stage.finished_at && stage.started_at && (
+              <span>⏱ {fmtDuration(stage.finished_at - stage.started_at)}</span>
+            )}
+            {stage.tokens_prompt + stage.tokens_completion > 0 && (
+              <span>⚡ {fmtTokens(stage.tokens_prompt + stage.tokens_completion)}</span>
+            )}
+          </div>
+        )}
         {stage.attempts > 1 && (
           <div className="stage-attempts">{stage.attempts} محاولات</div>
         )}
@@ -344,7 +403,31 @@ function Report({ runId }) {
   return (
     <section className="panel report-panel">
       <h2 className="panel-title">📄 تقرير العميل</h2>
-      <pre className="report-text">{data.content}</pre>
+      <pre className="report-text">{linkify(data.content)}</pre>
+    </section>
+  );
+}
+
+function ActivityLog({ runId, active }) {
+  const [log, setLog] = useState("");
+  const boxRef = useRef(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api(`/api/runs/${runId}/log`).then((d) => alive && setLog(d.log)).catch(() => {});
+    load();
+    if (!active) return;
+    const t = setInterval(load, 2000);
+    return () => { alive = false; clearInterval(t); };
+  }, [runId, active]);
+  useEffect(() => {
+    if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
+  }, [log]);
+  if (!log) return null;
+  return (
+    <section className="panel">
+      <h2 className="panel-title">🖥️ سجل النشاط {active && <Spinner />}</h2>
+      <pre className="activity-log" ref={boxRef}>{log}</pre>
     </section>
   );
 }
@@ -391,7 +474,11 @@ function RunPage({ id }) {
         <div className="progress">
           <div className="progress-fill" style={{ width: `${pct}%` }} />
         </div>
-        <div className="muted small">{done} من {run.stages.length} مراحل ({pct}٪)</div>
+        <div className="run-stats muted small">
+          <span>{done} من {run.stages.length} مراحل ({pct}٪)</span>
+          {run.duration != null && <span>⏱ {fmtDuration(run.duration)}</span>}
+          {run.tokens > 0 && <span>⚡ {fmtTokens(run.tokens)} توكن (موديل محلي - مجاني)</span>}
+        </div>
       </section>
 
       <section className="board">
@@ -399,6 +486,8 @@ function RunPage({ id }) {
           <StageCard key={s.key} stage={s} onOpen={setOpenStage} />
         ))}
       </section>
+
+      <ActivityLog runId={run.id} active={run.status === "running"} />
 
       {run.report && <Report runId={run.id} />}
       <Deliverable runId={run.id} files={run.deliverable} onOpen={setOpenStage} />
@@ -429,6 +518,7 @@ function App() {
           <span className="brand-name">وكالة</span>
           <span className="brand-tag">شركة البرمجة بالوكلاء</span>
         </a>
+        <HealthChip />
       </nav>
       <main className="content">
         {route.page === "home" ? <Home /> : <RunPage id={route.id} />}

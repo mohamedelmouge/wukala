@@ -132,3 +132,30 @@ def test_api_post_requires_idea(server):
     with pytest.raises(urllib.error.HTTPError) as exc:
         urllib.request.urlopen(req, timeout=10)
     assert exc.value.code == 400
+
+
+def test_api_health_mock(server):
+    base, _ = server
+    status, data = get_json(base, "/api/health")
+    assert status == 200
+    assert data["provider"] == "mock" and data["reachable"] is True
+
+
+def test_api_activity_log(server):
+    base, tmp_path = server
+    run_id = next((tmp_path / "runs").iterdir()).name
+    status, data = get_json(base, f"/api/runs/{run_id}/log")
+    assert status == 200
+    assert "بدأ" in data["log"] and "خلص" in data["log"]
+    assert "التشغيلة خلصت بنجاح" in data["log"]
+
+
+def test_api_tokens_and_durations(server):
+    base, tmp_path = server
+    run_id = next((tmp_path / "runs").iterdir()).name
+    _, data = get_json(base, f"/api/runs/{run_id}")
+    assert data["tokens"] > 0
+    assert data["duration"] >= 0
+    build = next(s for s in data["stages"] if s["key"] == "build")
+    assert build["tokens_prompt"] > 0
+    assert build["started_at"] and build["finished_at"]

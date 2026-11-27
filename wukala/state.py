@@ -23,7 +23,10 @@ class StageRecord:
     artifact: Optional[str] = None
     summary: str = ""
     attempts: int = 0
+    started_at: Optional[float] = None
     finished_at: Optional[float] = None
+    tokens_prompt: int = 0
+    tokens_completion: int = 0
 
 
 @dataclass
