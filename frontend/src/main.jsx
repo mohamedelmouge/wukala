@@ -604,6 +604,8 @@ function Home() {
   const [runs, setRuns] = useState(null);
   const [compareMode, setCompareMode] = useState(false);
   const [picked, setPicked] = useState([]);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const pick = (id) => {
     setPicked((cur) => {
       if (cur.includes(id)) return cur.filter((x) => x !== id);
@@ -617,15 +619,20 @@ function Home() {
   };
   useEffect(() => {
     let alive = true;
-    const load = () =>
-      api("/api/runs").then((d) => alive && setRuns(d.runs)).catch(() => {});
+    const load = () => {
+      const params = new URLSearchParams();
+      if (search.trim()) params.set("q", search.trim());
+      if (statusFilter) params.set("status", statusFilter);
+      const suffix = params.toString() ? `?${params}` : "";
+      api(`/api/runs${suffix}`).then((d) => alive && setRuns(d.runs)).catch(() => {});
+    };
     load();
     const t = setInterval(load, 4000);
     return () => {
       alive = false;
       clearInterval(t);
     };
-  }, []);
+  }, [search, statusFilter]);
 
   return (
     <>
@@ -645,6 +652,24 @@ function Home() {
       <section>
         <div className="runs-head">
           <h2 className="section-title">التشغيلات</h2>
+          <input
+            className="runs-search"
+            type="search"
+            placeholder="دوّر في التشغيلات..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <select
+            className="client-select"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            title="فلترة بالحالة"
+          >
+            <option value="">كل الحالات</option>
+            <option value="running">شغالة</option>
+            <option value="done">خلصت</option>
+            <option value="failed">فشلت</option>
+          </select>
           {runs && runs.length >= 2 && (
             <button
               type="button"
@@ -656,7 +681,10 @@ function Home() {
           )}
         </div>
         {!runs && <div className="muted"><Spinner /> بيحمّل...</div>}
-        {runs && runs.length === 0 && (
+        {runs && runs.length === 0 && (search || statusFilter) && (
+          <div className="empty">مفيش نتائج مطابقة للبحث.</div>
+        )}
+        {runs && runs.length === 0 && !search && !statusFilter && (
           <div className="empty">لسه مفيش تشغيلات. اكتب أول فكرة فوق 👆</div>
         )}
         <div className="runs-grid">

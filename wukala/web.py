@@ -723,11 +723,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def _api_get(self, parts, parsed):
         if parts == ["api", "runs"]:
+            query = urllib.parse.parse_qs(parsed.query)
+            q = (query.get("q") or [""])[0].strip().lower()
+            status_filter = (query.get("status") or [""])[0].strip().lower()
             runs = []
             for run_id in list_runs(self.server.runs_root):
                 state = self._load_state(run_id)
-                if state:
-                    runs.append(_run_summary(state))
+                if not state:
+                    continue
+                if status_filter and state.status != status_filter:
+                    continue
+                if q and q not in state.idea.lower():
+                    continue
+                runs.append(_run_summary(state))
             return self._json({"runs": runs})
         if len(parts) == 3 and parts[:2] == ["api", "runs"]:
             state = self._load_state(parts[2])

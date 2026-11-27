@@ -471,3 +471,14 @@ body {
 }
 .doctor-ok { color: #34d399; font-weight: 700; }
 .doctor-bad { color: #f87171; font-weight: 700; }
+
+.runs-search {
+  flex: 1 1 180px;
+  max-width: 320px;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: inherit;
+  padding: 8px 12px;
+  font: inherit;
+}
