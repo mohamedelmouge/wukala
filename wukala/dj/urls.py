@@ -1,11 +1,20 @@
 from django.urls import path
 
-from . import views, views_runs
+from . import views, views_company, views_runs
 
 urlpatterns = [
     path("", views.index),
     path("static/<str:name>", views.static_file),
     path("api/health", views.health),
+    path("api/clients", views_company.clients_collection),
+    path("api/clients/<str:cid>/delete", views_company.client_delete),
+    path("api/ideas", views_company.ideas_collection),
+    path("api/ideas/<str:idea_id>/delete", views_company.idea_delete),
+    path("api/ideas/<str:idea_id>/start", views_company.idea_start),
+    path("api/queue", views_company.queue_collection),
+    path("api/queue/<str:qid>/delete", views_company.queue_delete),
+    path("api/schedules", views_company.schedules_collection),
+    path("api/schedules/<str:sid>/delete", views_company.schedule_delete),
     path("api/runs", views_runs.runs_collection),
     path("api/runs/<str:run_id>", views_runs.run_detail),
     path("api/runs/<str:run_id>/live", views_runs.run_live),
