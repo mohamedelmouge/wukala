@@ -34,17 +34,18 @@ def static_file(request, name: str):
 
 
 def health(request):
-    if CTX.provider == "mock":
+    ops = CTX.ops
+    if ops.provider == "mock":
         return JsonResponse({"provider": "mock", "endpoint": None, "reachable": True, "models": []})
     client = OpenAICompatibleClient(
-        CTX.config.base_url, api_key=CTX.config.api_key, timeout=5
+        ops.config.base_url, api_key=ops.config.api_key, timeout=5
     )
     try:
         models = client.list_models()
         return JsonResponse(
             {
                 "provider": "openai",
-                "endpoint": CTX.config.base_url,
+                "endpoint": ops.config.base_url,
                 "reachable": True,
                 "models": models,
             }
@@ -53,7 +54,7 @@ def health(request):
         return JsonResponse(
             {
                 "provider": "openai",
-                "endpoint": CTX.config.base_url,
+                "endpoint": ops.config.base_url,
                 "reachable": False,
                 "models": [],
             }

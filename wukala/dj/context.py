@@ -10,19 +10,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..config import Config
+from ..ops import CompanyOps
 
 
 @dataclass
 class DjContext:
-    config: Config = field(default_factory=Config)
-    provider: str = "openai"
-    runs_root: Path = Path("runs")
+    ops: CompanyOps = field(
+        default_factory=lambda: CompanyOps(Config(), "openai", Path("runs"))
+    )
 
 
 CTX = DjContext()
 
 
 def set_context(config: Config, provider: str, runs_root: Path) -> None:
-    CTX.config = config
-    CTX.provider = provider
-    CTX.runs_root = runs_root
+    CTX.ops = CompanyOps(config, provider, Path(runs_root))
