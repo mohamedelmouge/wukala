@@ -282,6 +282,21 @@ function IdeaForm() {
           </button>
         ))}
       </div>
+      {(() => {
+        const picked = clients.find((c) => c.id === clientId);
+        const ct = (picked && picked.templates) || [];
+        if (!ct.length) return null;
+        return (
+          <div className="chips client-chips">
+            <span className="muted small">قوالب {picked.name}:</span>
+            {ct.map((t) => (
+              <button type="button" key={t} className="chip chip-client" onClick={() => setIdea(t)}>
+                {t.length > 46 ? t.slice(0, 46) + "…" : t}
+              </button>
+            ))}
+          </div>
+        );
+      })()}
       {clients.length > 0 && (
         <div className="client-pick">
           <label htmlFor="client-select">العميل:</label>
@@ -1075,7 +1090,7 @@ const ROLE_ORDER = [
 
 function ClientsModal({ onClose }) {
   const [clients, setClients] = useState(null);
-  const [form, setForm] = useState({ name: "", company: "", notes: "" });
+  const [form, setForm] = useState({ name: "", company: "", notes: "", templates: "" });
   const [editId, setEditId] = useState(null);
   const load = () => api("/api/clients").then((d) => setClients(d.clients || [])).catch(() => setClients([]));
   useEffect(() => { load(); }, []);
@@ -1084,9 +1099,13 @@ function ClientsModal({ onClose }) {
     await api("/api/clients", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(editId ? { ...form, id: editId } : form),
+      body: JSON.stringify({
+        name: form.name, company: form.company, notes: form.notes,
+        templates: form.templates.split("\n").map((t) => t.trim()).filter(Boolean),
+        ...(editId ? { id: editId } : {}),
+      }),
     });
-    setForm({ name: "", company: "", notes: "" });
+    setForm({ name: "", company: "", notes: "", templates: "" });
     setEditId(null);
     load();
   };
@@ -1113,12 +1132,18 @@ function ClientsModal({ onClose }) {
           value={form.notes}
           onChange={(e) => setForm({ ...form, notes: e.target.value })}
         />
+        <textarea
+          rows={3}
+          placeholder="قوالب أفكار للعميل (اختياري): قالب في كل سطر - بتظهر كاقتراحات في نموذج الفكرة لما تختار العميل ده"
+          value={form.templates}
+          onChange={(e) => setForm({ ...form, templates: e.target.value })}
+        />
         <div className="client-form-actions">
           <button type="button" className="btn btn-accent" onClick={save} disabled={!form.name.trim()}>
             {editId ? "💾 حفظ التعديل" : "➕ إضافة عميل"}
           </button>
           {editId && (
-            <button type="button" className="btn" onClick={() => { setEditId(null); setForm({ name: "", company: "", notes: "" }); }}>
+            <button type="button" className="btn" onClick={() => { setEditId(null); setForm({ name: "", company: "", notes: "", templates: "" }); }}>
               إلغاء
             </button>
           )}
@@ -1132,9 +1157,10 @@ function ClientsModal({ onClose }) {
             <strong>{c.name}</strong>
             {c.company && <span className="muted"> · {c.company}</span>}
             {c.notes && <div className="muted small client-notes">{c.notes}</div>}
+            {c.templates && c.templates.length > 0 && <div className="muted small">🧩 {c.templates.length} قالب أفكار</div>}
           </div>
           <div className="client-actions">
-            <button type="button" className="icon-btn" title="تعديل" onClick={() => { setEditId(c.id); setForm({ name: c.name, company: c.company || "", notes: c.notes || "" }); }}>✏️</button>
+            <button type="button" className="icon-btn" title="تعديل" onClick={() => { setEditId(c.id); setForm({ name: c.name, company: c.company || "", notes: c.notes || "", templates: (c.templates || []).join("\n") }); }}>✏️</button>
             <button type="button" className="icon-btn" title="حذف" onClick={() => remove(c.id)}>🗑️</button>
           </div>
         </div>

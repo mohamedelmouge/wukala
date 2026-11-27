@@ -132,6 +132,14 @@ class CompanyServer(ThreadingHTTPServer):
             existing["name"] = str(data.get("name", "")).strip()[:120]
             existing["company"] = str(data.get("company", "")).strip()[:120]
             existing["notes"] = str(data.get("notes", "")).strip()[:4000]
+            if "templates" in data:
+                raw_templates = data.get("templates")
+                if isinstance(raw_templates, list):
+                    existing["templates"] = [
+                        str(t).strip()[:300] for t in raw_templates if str(t).strip()
+                    ][:12]
+                else:
+                    existing["templates"] = []
             self._write_clients(clients)
             return existing
 

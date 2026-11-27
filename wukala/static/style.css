@@ -590,3 +590,7 @@ body {
 .ob-hint { font-size: 0.75rem; color: var(--muted, #8b9bb8); line-height: 1.6; }
 .btn-ghost { background: transparent; border: none; color: #8b9bb8; cursor: pointer; padding: 2px 8px; }
 .btn-ghost:hover { color: #dbe4f5; }
+
+.client-chips { align-items: center; }
+.chip-client { border-color: #2b4a6f; background: rgba(56, 189, 248, 0.08); }
+.chip-client:hover { background: rgba(56, 189, 248, 0.18); }
