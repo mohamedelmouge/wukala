@@ -86,6 +86,8 @@ function fmtTokens(n) {
 function useHashRoute() {
   const parse = () => {
     const h = window.location.hash.replace(/^#\/?/, "");
+    const c = h.match(/^compare\/([\w-]+)\/([\w-]+)/);
+    if (c) return { page: "compare", a: c[1], b: c[2] };
     const m = h.match(/^run\/([\w-]+)/);
     return m ? { page: "run", id: m[1] } : { page: "home" };
   };
@@ -270,7 +272,28 @@ function IdeaForm() {
   );
 }
 
-function RunCard({ run }) {
+function RunCard({ run, compareMode, picked, onPick }) {
+  if (compareMode) {
+    return (
+      <div
+        className={`run-card compare-pick ${picked ? "picked" : ""}`}
+        role="button"
+        tabIndex={0}
+        onClick={() => onPick(run.id)}
+        onKeyDown={(e) => e.key === "Enter" && onPick(run.id)}
+      >
+        <div className="run-card-top">
+          <Pill status={run.status} />
+          <span className="muted small">{timeAgo(run.created_at)}</span>
+        </div>
+        <div className="run-card-idea">{run.idea}</div>
+        <div className="run-card-bottom">
+          <span className="muted small">{picked ? "✅ اتختارت" : "اضغط للاختيار"}</span>
+          {run.tokens > 0 && <span className="muted small">⚡ {fmtTokens(run.tokens)}</span>}
+        </div>
+      </div>
+    );
+  }
   return (
     <a className="run-card" href={`#/run/${run.id}`}>
       <div className="run-card-top">
@@ -295,6 +318,19 @@ function RunCard({ run }) {
 
 function Home() {
   const [runs, setRuns] = useState(null);
+  const [compareMode, setCompareMode] = useState(false);
+  const [picked, setPicked] = useState([]);
+  const pick = (id) => {
+    setPicked((cur) => {
+      if (cur.includes(id)) return cur.filter((x) => x !== id);
+      const next = [...cur, id];
+      if (next.length === 2) {
+        window.location.hash = `#/compare/${next[0]}/${next[1]}`;
+        return [];
+      }
+      return next;
+    });
+  };
   useEffect(() => {
     let alive = true;
     const load = () =>
@@ -318,13 +354,32 @@ function Home() {
         <IdeaForm />
       </section>
       <section>
-        <h2 className="section-title">التشغيلات</h2>
+        <div className="runs-head">
+          <h2 className="section-title">التشغيلات</h2>
+          {runs && runs.length >= 2 && (
+            <button
+              type="button"
+              className={`btn ${compareMode ? "btn-accent" : ""}`}
+              onClick={() => { setCompareMode(!compareMode); setPicked([]); }}
+            >
+              ⚖️ {compareMode ? `اختار ${2 - picked.length} تشغيلة` : "قارن تشغيلتين"}
+            </button>
+          )}
+        </div>
         {!runs && <div className="muted"><Spinner /> بيحمّل...</div>}
         {runs && runs.length === 0 && (
           <div className="empty">لسه مفيش تشغيلات. اكتب أول فكرة فوق 👆</div>
         )}
         <div className="runs-grid">
-          {runs && runs.map((r) => <RunCard key={r.id} run={r} />)}
+          {runs && runs.map((r) => (
+            <RunCard
+              key={r.id}
+              run={r}
+              compareMode={compareMode}
+              picked={picked.includes(r.id)}
+              onPick={pick}
+            />
+          ))}
         </div>
       </section>
     </>
@@ -429,7 +484,7 @@ function DeliverableFile({ runId, path }) {
   return <CodeView code={data.content} />;
 }
 
-function Report({ runId }) {
+function Report({ runId, runIdea }) {
   const [data, setData] = useState(null);
   useEffect(() => {
     api(`/api/runs/${runId}/file?p=${encodeURIComponent("09-client-report-ar.md")}`)
@@ -438,8 +493,20 @@ function Report({ runId }) {
   }, [runId]);
   if (!data) return null;
   return (
-    <section className="panel report-panel">
-      <h2 className="panel-title">📄 تقرير العميل</h2>
+    <section className="panel report-panel print-area">
+      <div className="print-only">
+        <h1>وكالة — تقرير العميل</h1>
+        <div className="print-meta">
+          {runIdea || ""} · {new Date().toLocaleDateString("ar-EG", { dateStyle: "long" })}
+        </div>
+        <hr />
+      </div>
+      <div className="report-head no-print">
+        <h2 className="panel-title">📄 تقرير العميل</h2>
+        <button type="button" className="btn no-print" onClick={() => window.print()}>
+          🖨️ تصدير PDF
+        </button>
+      </div>
       <pre className="report-text">{linkify(data.content)}</pre>
     </section>
   );
@@ -571,6 +638,108 @@ function ActivityLog({ runId, active }) {
       <h2 className="panel-title">🖥️ سجل النشاط {active && <Spinner />}</h2>
       <pre className="activity-log" ref={boxRef}>{log}</pre>
     </section>
+  );
+}
+
+function TokenChart({ stages }) {
+  const byModel = {};
+  for (const st of stages) {
+    const t = (st.tokens_prompt || 0) + (st.tokens_completion || 0);
+    if (!st.model || t === 0) continue;
+    if (!byModel[st.model]) byModel[st.model] = { tokens: 0, stages: 0 };
+    byModel[st.model].tokens += t;
+    byModel[st.model].stages += 1;
+  }
+  const rows = Object.entries(byModel).sort((a, b) => b[1].tokens - a[1].tokens);
+  if (!rows.length) return null;
+  const max = rows[0][1].tokens;
+  return (
+    <section className="panel token-chart">
+      <h2 className="panel-title">⚡ التوكنات حسب الموديل</h2>
+      {rows.map(([model, d]) => (
+        <div key={model} className="token-row">
+          <span className="token-model ltr" title={model}>{model}</span>
+          <div className="token-bar-track">
+            <div className="token-bar-fill" style={{ width: `${Math.max(3, (100 * d.tokens) / max)}%` }} />
+          </div>
+          <span className="token-val muted small">{fmtTokens(d.tokens)} · {d.stages} مراحل</span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function ComparePage({ a, b }) {
+  const [runs, setRuns] = useState(null);
+  useEffect(() => {
+    Promise.all([api(`/api/runs/${a}`), api(`/api/runs/${b}`)])
+      .then(([ra, rb]) => setRuns([ra, rb]))
+      .catch(() => setRuns({ error: true }));
+  }, [a, b]);
+  if (!runs) return <div className="muted pad"><Spinner /> بيحمّل...</div>;
+  if (runs.error) return <div className="error pad">مش قادر أفتح التشغيلتين</div>;
+  const [ra, rb] = runs;
+  const faster = ra.duration != null && rb.duration != null && ra.duration !== rb.duration
+    ? (ra.duration < rb.duration ? 0 : 1) : null;
+  const cheaper = ra.tokens !== rb.tokens ? (ra.tokens < rb.tokens ? 0 : 1) : null;
+  const stages = ra.stages.map((sa) => {
+    const sb = rb.stages.find((x) => x.key === sa.key) || {};
+    return { key: sa.key, title: sa.title_ar, a: sa, b: sb };
+  });
+  const dur = (d) => (d != null ? fmtDuration(d) : "—");
+  const tok = (s) => fmtTokens((s.tokens_prompt || 0) + (s.tokens_completion || 0));
+  const runCard = (r, badgeIdx, badgeText) => (
+    <div className="compare-col">
+      <Pill status={r.status} />
+      <div className="compare-idea">{r.idea}</div>
+      <div className="muted small">
+        ⏱ {dur(r.duration)} {badgeIdx === "fast" && <span className="badge-best">أسرع</span>}
+        {" · "}⚡ {fmtTokens(r.tokens)} توكن {badgeIdx === "cheap" && <span className="badge-best">أقل توكن</span>}
+      </div>
+    </div>
+  );
+  return (
+    <>
+      <section className="panel">
+        <div className="compare-head">
+          <h2 className="panel-title">⚖️ مقارنة تشغيلتين</h2>
+          <a className="btn" href="#/">← رجوع</a>
+        </div>
+        <div className="compare-cols">
+          {runCard(ra, faster === 0 ? "fast" : cheaper === 0 ? "cheap" : null, "")}
+          {runCard(rb, faster === 1 ? "fast" : cheaper === 1 ? "cheap" : null, "")}
+        </div>
+      </section>
+      <section className="panel">
+        <h2 className="panel-title">المراحل جنب بعض</h2>
+        <table className="compare-table">
+          <thead>
+            <tr><th>المرحلة</th><th>الأولى</th><th>التانية</th></tr>
+          </thead>
+          <tbody>
+            {stages.map((row) => (
+              <tr key={row.key}>
+                <td>{row.title}</td>
+                <td>
+                  <Pill status={row.a.status} />
+                  <div className="muted small">
+                    {row.a.status === "done" && <>⏱ {dur(row.a.finished_at - row.a.started_at)} · ⚡ {tok(row.a)}</>}
+                    {row.a.attempts > 1 && <> · {row.a.attempts} محاولات</>}
+                  </div>
+                </td>
+                <td>
+                  <Pill status={row.b.status || "pending"} />
+                  <div className="muted small">
+                    {row.b.status === "done" && <>⏱ {dur((row.b.finished_at || 0) - (row.b.started_at || 0))} · ⚡ {tok(row.b)}</>}
+                    {row.b.attempts > 1 && <> · {row.b.attempts} محاولات</>}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </>
   );
 }
 
@@ -767,7 +936,8 @@ function RunPage({ id }) {
       {run.status === "running" && <LivePanel runId={run.id} />}
       <ActivityLog runId={run.id} active={run.status === "running"} />
 
-      {run.report && <Report runId={run.id} />}
+      {run.report && <Report runId={run.id} runIdea={run.idea} />}
+      <TokenChart stages={run.stages} />
       <Deliverable runId={run.id} files={run.deliverable} onOpen={setOpenStage} />
 
       {openStage && (
@@ -810,7 +980,9 @@ function App() {
         </div>
       </nav>
       <main className="content">
-        {route.page === "home" ? <Home /> : <RunPage id={route.id} />}
+        {route.page === "home" && <Home />}
+        {route.page === "run" && <RunPage id={route.id} />}
+        {route.page === "compare" && <ComparePage a={route.a} b={route.b} />}
       </main>
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
       <footer className="footer muted small">
