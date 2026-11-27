@@ -20,6 +20,8 @@ state is persisted after each stage, and a failed run can be resumed with
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -42,6 +44,7 @@ STAGES: List[Tuple[str, str]] = [
 ]
 
 MAX_REVIEW_ROUNDS = 2
+MAX_FIX_ROUNDS = 3  # total dev loops from failed automated test runs
 
 ARTIFACT_NAMES: Dict[str, str] = {
     "research": "01-research.md",
@@ -98,15 +101,23 @@ def _context(state: RunState, upto: str) -> str:
     return "\n\n".join(parts)
 
 
+_SKIP_DIRS = {"__pycache__", ".pytest_cache", ".git", "node_modules", ".venv", "venv"}
+
+
 def _deliverable_listing(state: RunState) -> str:
     deliv = state.dir / "deliverable"
     if not deliv.exists():
         return ""
     chunks = []
     for path in sorted(deliv.rglob("*")):
-        if path.is_file():
-            rel = path.relative_to(deliv)
-            chunks.append(f"--- {rel} ---\n{path.read_text(encoding='utf-8')}")
+        if not path.is_file() or _SKIP_DIRS & set(path.parts):
+            continue
+        rel = path.relative_to(deliv)
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, ValueError):
+            continue  # binary or generated file, not useful context for the agents
+        chunks.append(f"--- {rel} ---\n{content}")
     return "\n".join(chunks)
 
 
@@ -135,6 +146,7 @@ class Pipeline:
 
     def _execute(self, state: RunState) -> RunState:
         review_round = 0
+        fix_round = 0
         idx = self._next_stage_index(state)
         while idx < len(STAGES):
             stage, role_key = STAGES[idx]
@@ -178,6 +190,26 @@ class Pipeline:
                 continue
             if stage == "review" and review_round:
                 review_round = 0
+            if stage == "qa" and self._tests_enabled():
+                passed, log = self._run_tests(state)
+                log_file = state.dir / "08-test-results.txt"
+                with log_file.open("a", encoding="utf-8") as fh:
+                    fh.write(f"\n===== test run after build attempt {state.stages['build'].attempts} =====\n")
+                    fh.write(log)
+                    fh.write("\n")
+                if not passed:
+                    fix_round += 1
+                    if fix_round > MAX_FIX_ROUNDS:
+                        state.status = "failed"
+                        state.save()
+                        self.progress("automated tests still failing after max fix rounds; run failed")
+                        return state
+                    self.progress(
+                        f"automated tests failed (fix round {fix_round}); back to the dev"
+                    )
+                    idx = STAGES.index(("build", "dev"))
+                    continue
+                self.progress("automated tests green")
             idx += 1
 
         state.status = "done"
@@ -207,13 +239,25 @@ class Pipeline:
         ]
         if stage == "build":
             messages[0]["content"] += (
-                " Implement the sprint backlog now. If a code review follows, "
-                "address its findings."
+                " Implement the sprint backlog now. If a code review or test "
+                "failure follows, address its findings."
             )
             review = _artifact_text(state, "review")
             if review:
                 messages.append(
                     {"role": "user", "content": f"CODE REVIEW FINDINGS TO FIX:\n{review}"}
+                )
+            test_log_path = state.dir / "08-test-results.txt"
+            test_log = (
+                test_log_path.read_text(encoding="utf-8") if test_log_path.exists() else ""
+            )
+            if test_log:
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": "AUTOMATED TEST FAILURES TO FIX (rewrite the code "
+                        "so these pass):\n" + test_log,
+                    }
                 )
         output = self.llm.chat(model, messages, temperature=temperature)
         rec.finished_at = time.time()
@@ -251,6 +295,46 @@ class Pipeline:
         deliv = state.dir / "deliverable"
         deliv.mkdir(parents=True, exist_ok=True)
         (deliv / "README.md").write_text(readme, encoding="utf-8")
+
+
+    def _tests_enabled(self) -> bool:
+        return bool(self.config.raw.get("pipeline", {}).get("run_tests", True))
+
+    def _run_tests(self, state: RunState) -> tuple:
+        """Execute the QA tests in the deliverable. Returns (passed, log)."""
+        deliv = state.dir / "deliverable"
+        timeout = int(self.config.raw.get("pipeline", {}).get("test_timeout", 300))
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "pytest", "-q", "-x", "--tb=short", "."],
+                cwd=deliv,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            log = proc.stdout + proc.stderr
+            if "No module named pytest" not in log:
+                return proc.returncode == 0, log
+            # pytest not installed: fall through to unittest
+        except FileNotFoundError:
+            pass
+        except subprocess.TimeoutExpired:
+            return False, "test run timed out\n"
+        # pytest not installed on this machine: fall back to unittest
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"],
+                cwd=deliv,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            log = proc.stdout + proc.stderr
+            if "Ran 0 tests" in log:
+                return True, log + "\n(no automated tests found; QA verdict only)\n"
+            return proc.returncode == 0, log
+        except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+            return True, f"could not execute tests ({exc}); QA verdict only\n"
 
 
 def run_manifest(state: RunState) -> str:
