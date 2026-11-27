@@ -489,6 +489,35 @@ function ClientsStats({ runs }) {
   );
 }
 
+function StatsStrip() {
+  const [stats, setStats] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api("/api/stats").then((d) => alive && setStats(d)).catch(() => {});
+    load();
+    const t = setInterval(load, 5000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+  if (!stats || stats.total_runs === 0) return null;
+  const items = [
+    { label: "تشغيلة", value: stats.total_runs, icon: "🚀" },
+    stats.success_rate != null && { label: "نسبة النجاح", value: `${stats.success_rate}%`, icon: "🎯" },
+    stats.total_tokens > 0 && { label: "توكن", value: fmtTokens(stats.total_tokens), icon: "⚡" },
+    stats.avg_duration != null && { label: "متوسط التشغيلة", value: fmtDuration(stats.avg_duration), icon: "⏱" },
+    stats.running > 0 && { label: "شغالة دلوقتي", value: stats.running, icon: "🔄" },
+  ].filter(Boolean);
+  return (
+    <div className="stats-strip">
+      {items.map((it) => (
+        <div className="stats-item" key={it.label}>
+          <span className="stats-value">{it.icon} {it.value}</span>
+          <span className="stats-label">{it.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Home() {
   const [runs, setRuns] = useState(null);
   const [compareMode, setCompareMode] = useState(false);
@@ -526,6 +555,7 @@ function Home() {
         </p>
         <IdeaForm />
       </section>
+      <StatsStrip />
       <QueuePanel />
       <ClientsStats runs={runs} />
       <IdeasInbox />

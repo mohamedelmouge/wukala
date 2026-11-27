@@ -9,6 +9,7 @@ the tool) and a small JSON API the app talks to.
 
 API:
   GET  /api/runs                      list runs, newest first
+  GET  /api/stats                     aggregate stats across all runs
   POST /api/runs   {"idea": "..."}    start a run -> 201 {"id": ...}
   GET  /api/runs/<id>                 run state: stages, deliverable, report
   GET  /api/runs/<id>/file?p=<path>   one artifact or deliverable file
@@ -407,6 +408,37 @@ def _run_totals(state: RunState) -> dict:
     return {"tokens": tokens, "duration": duration}
 
 
+def _aggregate_stats(runs_root) -> dict:
+    total = completed = failed = running = tokens = 0
+    durations = []
+    for run_id in list_runs(runs_root):
+        run_dir = runs_root / run_id
+        if not (run_dir / "state.json").exists():
+            continue
+        state = RunState.load(run_dir)
+        total += 1
+        if state.status == "done":
+            completed += 1
+        elif state.status == "failed":
+            failed += 1
+        elif state.status == "running":
+            running += 1
+        totals = _run_totals(state)
+        tokens += totals["tokens"]
+        if state.status == "done" and totals["duration"] is not None:
+            durations.append(totals["duration"])
+    decided = completed + failed
+    return {
+        "total_runs": total,
+        "completed": completed,
+        "failed": failed,
+        "running": running,
+        "success_rate": round(100 * completed / decided) if decided else None,
+        "total_tokens": tokens,
+        "avg_duration": round(sum(durations) / len(durations), 1) if durations else None,
+    }
+
+
 def _read_text(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8", errors="replace")
@@ -556,6 +588,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_run_detail(state))
         if parts == ["api", "health"]:
             return self._health()
+        if parts == ["api", "stats"]:
+            return self._json(_aggregate_stats(self.server.runs_root))
         if parts == ["api", "queue"]:
             return self._json({"queue": self.server.list_queue()})
         if parts == ["api", "ideas"]:
