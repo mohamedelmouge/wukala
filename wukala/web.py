@@ -60,6 +60,8 @@ class CompanyServer(ThreadingHTTPServer):
         self.active: dict = {}  # run_id -> thread currently executing it
         self.clients_path = runs_root.parent / "wukala.clients.json"
         self.clients_lock = threading.Lock()
+        self.ideas_path = runs_root.parent / "wukala.ideas.json"
+        self.ideas_lock = threading.RLock()
 
     def make_pipeline(self) -> Pipeline:
         llm = (
@@ -136,6 +138,68 @@ class CompanyServer(ThreadingHTTPServer):
                     brief += f"\nNotes: {c['notes']}"
                 return c["name"], brief
         return "", ""
+
+    # -- ideas inbox ----------------------------------------------------------
+
+    def list_ideas(self) -> list:
+        with self.ideas_lock:
+            try:
+                return json.loads(self.ideas_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return []
+
+    def _write_ideas(self, ideas: list) -> None:
+        self.ideas_path.write_text(
+            json.dumps(ideas, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+    def add_idea(self, data: dict) -> dict:
+        import uuid
+
+        text = str(data.get("text", "")).strip()[:2000]
+        if not text:
+            return {}
+        with self.ideas_lock:
+            ideas = self.list_ideas()
+            item = {
+                "id": uuid.uuid4().hex[:8],
+                "text": text,
+                "client_id": str(data.get("client_id", "")).strip(),
+                "created_at": time.time(),
+                "status": "inbox",
+                "run_id": "",
+            }
+            ideas.insert(0, item)
+            self._write_ideas(ideas)
+            return item
+
+    def delete_idea(self, idea_id: str) -> bool:
+        with self.ideas_lock:
+            ideas = self.list_ideas()
+            remaining = [i for i in ideas if i["id"] != idea_id]
+            if len(remaining) == len(ideas):
+                return False
+            self._write_ideas(remaining)
+            return True
+
+    def start_idea(self, idea_id: str):
+        """Start a run from an inbox idea. Returns run_id or ""."""
+        with self.ideas_lock:
+            ideas = self.list_ideas()
+            item = next((i for i in ideas if i["id"] == idea_id), None)
+            if item is None or item["status"] != "inbox":
+                return ""
+        client_name, brief = self.client_brief(item.get("client_id", ""))
+        run_id = self.start_run(item["text"], client_name=client_name, client=brief)
+        if run_id:
+            with self.ideas_lock:
+                ideas = self.list_ideas()
+                for i in ideas:
+                    if i["id"] == idea_id:
+                        i["status"] = "started"
+                        i["run_id"] = run_id
+                self._write_ideas(ideas)
+        return run_id
 
     def start_run(self, idea: str, client_name: str = "", client: str = "") -> str:
         pipe = self.make_pipeline()
@@ -381,6 +445,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_run_detail(state))
         if parts == ["api", "health"]:
             return self._health()
+        if parts == ["api", "ideas"]:
+            return self._json({"ideas": self.server.list_ideas()})
         if parts == ["api", "clients"]:
             return self._json({"clients": self.server.list_clients()})
         if parts == ["api", "config"]:
@@ -581,6 +647,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "name is required"}, code=400)
             client = self.server.save_client(data)
             return self._json(client, code=201)
+        if parts == ["api", "ideas"]:
+            data = self._read_json_body()
+            if data is None:
+                return self._json({"error": "invalid JSON"}, code=400)
+            item = self.server.add_idea(data)
+            if not item:
+                return self._json({"error": "text is required"}, code=400)
+            return self._json(item, code=201)
+        if len(parts) == 4 and parts[:2] == ["api", "ideas"] and parts[3] == "delete":
+            if not self.server.delete_idea(parts[2]):
+                return self._json({"error": "not found"}, code=404)
+            return self._json({"ok": True})
+        if len(parts) == 4 and parts[:2] == ["api", "ideas"] and parts[3] == "start":
+            run_id = self.server.start_idea(parts[2])
+            if not run_id:
+                return self._json({"error": "idea not found or already started"}, code=409)
+            return self._json({"ok": True, "id": run_id})
         if len(parts) == 4 and parts[:2] == ["api", "clients"] and parts[3] == "delete":
             if not self.server.delete_client(parts[2]):
                 return self._json({"error": "not found"}, code=404)

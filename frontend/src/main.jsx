@@ -334,6 +334,69 @@ function RunCard({ run, compareMode, picked, onPick }) {
   );
 }
 
+function IdeasInbox() {
+  const [ideas, setIdeas] = useState(null);
+  const [text, setText] = useState("");
+  const load = () => api("/api/ideas").then((d) => setIdeas(d.ideas || [])).catch(() => setIdeas([]));
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, []);
+  const add = async () => {
+    if (!text.trim()) return;
+    await api("/api/ideas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: text.trim() }),
+    });
+    setText("");
+    load();
+  };
+  const start = async (id) => {
+    const d = await api(`/api/ideas/${id}/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (d && d.id) window.location.hash = `#/run/${d.id}`;
+  };
+  const remove = async (id) => {
+    await api(`/api/ideas/${id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    load();
+  };
+  return (
+    <section className="panel ideas-inbox">
+      <h2 className="panel-title">💡 صندوق الأفكار</h2>
+      <div className="inbox-add">
+        <input
+          value={text}
+          placeholder="فكرة خطرتلك؟ ارميها هنا وشغّلها وقت ما تحب..."
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") add(); }}
+        />
+        <button type="button" className="btn" onClick={add} disabled={!text.trim()}>➕ ضيف</button>
+      </div>
+      {ideas && ideas.length > 0 && (
+        <div className="inbox-list">
+          {ideas.map((i) => (
+            <div key={i.id} className="inbox-item">
+              <span className="inbox-text">{i.text}</span>
+              <span className="inbox-actions">
+                {i.status === "inbox" ? (
+                  <>
+                    <button type="button" className="btn btn-accent" onClick={() => start(i.id)}>▶️ شغّل</button>
+                    <button type="button" className="icon-btn" onClick={() => remove(i.id)}>🗑️</button>
+                  </>
+                ) : (
+                  <a className="btn" href={`#/run/${i.run_id}`}>اتشغّلت ←</a>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {ideas && ideas.length === 0 && <div className="muted small">فاضي. أي فكرة تجيلك بالليل ارميها هنا.</div>}
+    </section>
+  );
+}
+
 function Home() {
   const [runs, setRuns] = useState(null);
   const [compareMode, setCompareMode] = useState(false);
@@ -371,6 +434,7 @@ function Home() {
         </p>
         <IdeaForm />
       </section>
+      <IdeasInbox />
       <section>
         <div className="runs-head">
           <h2 className="section-title">التشغيلات</h2>
