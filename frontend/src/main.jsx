@@ -1584,10 +1584,77 @@ function RunPage({ id }) {
 /* Shell                                                               */
 /* ------------------------------------------------------------------ */
 
+
+function CommandPalette({ onClose }) {
+  const [q, setQ] = useState("");
+  const [runs, setRuns] = useState(null);
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    api("/api/runs").then((d) => setRuns(d.runs || [])).catch(() => setRuns([]));
+  }, []);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const filtered = (runs || [])
+    .filter((r) => !q.trim() || r.idea.toLowerCase().includes(q.trim().toLowerCase()) || r.id.includes(q.trim()))
+    .slice(0, 8);
+  const go = (id) => {
+    window.location.hash = `#/run/${id}`;
+    onClose();
+  };
+  const onKeyDown = (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setIndex(Math.min(index + 1, filtered.length - 1)); }
+    if (e.key === "ArrowUp") { e.preventDefault(); setIndex(Math.max(index - 1, 0)); }
+    if (e.key === "Enter" && filtered[index]) go(filtered[index].id);
+  };
+  return (
+    <div className="palette-overlay" onClick={onClose}>
+      <div className="palette" onClick={(e) => e.stopPropagation()}>
+        <input
+          autoFocus
+          className="palette-input"
+          placeholder="اقفز لأي تشغيلة... (Ctrl+K)"
+          value={q}
+          onChange={(e) => { setQ(e.target.value); setIndex(0); }}
+          onKeyDown={onKeyDown}
+        />
+        {!runs && <div className="muted pad"><Spinner /> بيحمّل...</div>}
+        {runs && filtered.length === 0 && <div className="empty">مفيش تشغيلة بالاسم ده.</div>}
+        {filtered.map((r, i) => (
+          <div
+            key={r.id}
+            className={`palette-item ${i === index ? "active" : ""}`}
+            onMouseEnter={() => setIndex(i)}
+            onClick={() => go(r.id)}
+          >
+            <Pill status={r.status} />
+            <span className="palette-idea">{r.idea}</span>
+            <span className="muted small">{timeAgo(r.created_at)}</span>
+          </div>
+        ))}
+        <div className="muted small palette-hint">↑↓ للتنقل · Enter للفتح · Esc للقفل</div>
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const route = useHashRoute();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [clientsOpen, setClientsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   return (
     <div className="shell">
       <nav className="topbar">
@@ -1598,6 +1665,7 @@ function App() {
         </a>
         <div className="topbar-left">
           <HealthChip />
+          <button type="button" className="btn" title="Ctrl+K" onClick={() => setPaletteOpen(true)}>⚡ اقفز لتشغيلة</button>
           <button type="button" className="btn" onClick={() => setClientsOpen(true)}>👥 العملاء</button>
           <button type="button" className="btn" onClick={() => setSettingsOpen(true)}>⚙️ الإعدادات</button>
         </div>
@@ -1609,6 +1677,7 @@ function App() {
       </main>
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
       {clientsOpen && <ClientsModal onClose={() => setClientsOpen(false)} />}
+      {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}
       <footer className="footer muted small">
         بيشتغل بموديلات محلية على جهازك · الكود كله ملكك
       </footer>
