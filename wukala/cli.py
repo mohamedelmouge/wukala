@@ -45,6 +45,10 @@ def main(argv=None) -> int:
     )
 
     sub.add_parser("list", help="list runs")
+    p_serve = sub.add_parser("serve", help="minimal web UI")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8000)
+    p_serve.add_argument("--provider", choices=["openai", "mock"], default="openai")
     p_show = sub.add_parser("show", help="show one run")
     p_show.add_argument("run_id")
     sub.add_parser("roles", help="list roles and their models")
@@ -66,6 +70,12 @@ def main(argv=None) -> int:
         print()
         print(run_manifest(state))
         return 0 if state.status == "done" else 1
+
+    if args.command == "serve":
+        from .web import serve
+
+        serve(config, args.provider, args.host, args.port, Path("runs"))
+        return 0
 
     if args.command == "list":
         runs = list_runs()
