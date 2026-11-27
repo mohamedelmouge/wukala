@@ -56,6 +56,10 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_run = sub.add_parser("run", help="start or resume a run")
+    p_run.add_argument(
+        "--stack",
+        help="force a tech team (django, react, node, laravel, flutter, flask, fastapi, python)",
+    )
     p_run.add_argument("idea", nargs="?", help="the client's idea")
     p_run.add_argument("--resume", metavar="RUN_ID", help="resume an existing run")
     p_run.add_argument(
@@ -122,10 +126,17 @@ def main(argv=None) -> int:
         llm = _make_llm(args, config)
         pipe = Pipeline(config, llm, progress=lambda m: print(m, flush=True))
         try:
-            state = pipe.resume(args.resume) if args.resume else pipe.start(args.idea)
+            state = (
+                pipe.resume(args.resume)
+                if args.resume
+                else pipe.start(args.idea, stack=args.stack or "")
+            )
         except LLMError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         print()
         print(run_manifest(state))
         return 0 if state.status == "done" else 1

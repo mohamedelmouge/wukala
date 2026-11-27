@@ -194,14 +194,21 @@ class CompanyOps:
         return run_id
 
     def _launch_run(
-        self, idea: str, client_name: str = "", client: str = "", on_done=None
+        self,
+        idea: str,
+        client_name: str = "",
+        client: str = "",
+        on_done=None,
+        stack: str = "",
     ) -> str:
         pipe = self.make_pipeline()
         holder: dict = {}
 
         def work():
             try:
-                holder["state"] = pipe.start(idea, client_name=client_name, client=client)
+                holder["state"] = pipe.start(
+                    idea, client_name=client_name, client=client, stack=stack
+                )
             finally:
                 st = holder.get("state")
                 if st is not None:
@@ -235,9 +242,27 @@ class CompanyOps:
         for key in [k for k, t in self.active.items() if not t.is_alive()]:
             self.active.pop(key, None)
 
-    def start_run(self, idea: str, client_name: str = "", client: str = "") -> str:
+    def start_run(
+        self, idea: str, client_name: str = "", client: str = "", stack: str = ""
+    ) -> str:
+        if stack:
+            from .stacks import valid_stack
+
+            if not valid_stack(stack):
+                from .stacks import STACKS
+
+                raise ValueError(
+                    "unknown stack "
+                    + repr(stack)
+                    + "; known: "
+                    + ", ".join(sorted(STACKS))
+                )
         run_id = self._launch_run(
-            idea, client_name=client_name, client=client, on_done=lambda st: self._pump_queue()
+            idea,
+            client_name=client_name,
+            client=client,
+            on_done=lambda st: self._pump_queue(),
+            stack=stack,
         )
         return run_id
 
@@ -403,6 +428,7 @@ class CompanyOps:
             item = {
                 "id": uuid.uuid4().hex[:8],
                 "idea": idea,
+            "stack": str(data.get("stack", "")).strip(),
                 "client_id": str(data.get("client_id", "")).strip(),
                 "added_at": time.time(),
                 "status": "queued",  # queued | running | done | failed
@@ -453,7 +479,11 @@ class CompanyOps:
                 self._pump_queue()
 
             run_id = self._launch_run(
-                item["idea"], client_name=client_name, client=brief, on_done=done
+                item["idea"],
+                client_name=client_name,
+                client=brief,
+                on_done=done,
+                stack=item.get("stack", ""),
             )
             # a fast run may have completed inline and already been marked done
             current = next((i for i in self.list_queue() if i["id"] == qid), None)

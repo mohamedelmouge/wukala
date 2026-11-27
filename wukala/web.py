@@ -122,6 +122,14 @@ def _read_text(path: Path) -> str:
         return ""
 
 
+def _stack_title_ar(key: str) -> str:
+    if not key:
+        return ""
+    from .stacks import profile_for
+
+    return profile_for(key).title_ar
+
+
 def _run_summary(state: RunState) -> dict:
     done = sum(1 for key, _ in STAGES if (rec := state.stages.get(key)) and rec.status == "done")
     summary = {
@@ -133,6 +141,8 @@ def _run_summary(state: RunState) -> dict:
         "stages_total": len(STAGES),
         "client_name": state.client_name,
         "note": _run_note(state.dir),
+        "stack": state.stack,
+        "stack_title_ar": _stack_title_ar(state.stack),
     }
     summary.update(_run_totals(state))
     return summary
@@ -792,7 +802,15 @@ class Handler(BaseHTTPRequestHandler):
         client_id = str(data.get("client_id", "")).strip()
         if client_id:
             client_name, client_brief = self.server.client_brief(client_id)
-        run_id = self.server.start_run(idea, client_name=client_name, client=client_brief)
+        try:
+            run_id = self.server.start_run(
+                idea,
+                client_name=client_name,
+                client=client_brief,
+                stack=str(data.get("stack", "")).strip(),
+            )
+        except ValueError as exc:
+            return self._json({"error": str(exc)}, code=400)
         if not run_id:
             return self._json({"error": "could not start the run"}, code=500)
         self._json({"id": run_id}, code=201)

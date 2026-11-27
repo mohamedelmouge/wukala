@@ -39,6 +39,7 @@ class RunState:
     status: str = "running"  # running | done | failed | canceled
     client_name: str = ""
     client: str = ""  # client brief snapshot at run start
+    stack: str = ""  # tech-stack team key ("" on runs from before M38)
 
     @classmethod
     def new(

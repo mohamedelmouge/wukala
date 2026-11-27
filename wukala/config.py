@@ -37,6 +37,10 @@ DEFAULTS: Dict[str, Any] = {
     "endpoint": {"base_url": "http://localhost:11434/v1", "api_key": "ollama"},
     "models": {"default": "qwen2.5-coder:1.5b"},
     "roles": {},
+    # Ordered backup models tried when a role's model fails (server
+    # unreachable, model missing, out of memory). Per-role override:
+    # "roles": {"dev": {"fallbacks": ["qwen2.5-coder:0.5b"]}}
+    "fallbacks": [],
     "notifications": {
         # POST a JSON summary to this URL when a run reaches a final state.
         # Empty = off. The URL must be plain http(s); delivery never blocks
@@ -73,6 +77,14 @@ class Config:
     @property
     def api_key(self) -> str:
         return self.raw["endpoint"].get("api_key", "ollama")
+
+    def fallbacks_for(self, role_key: str) -> list:
+        """Ordered backup models for a role: role-specific, else global."""
+        role_cfg = self.raw.get("roles", {}).get(role_key) or {}
+        chain = role_cfg.get("fallbacks")
+        if not chain:
+            chain = self.raw.get("fallbacks") or []
+        return [str(m) for m in chain if str(m).strip()]
 
     @property
     def max_retries(self) -> int:

@@ -36,6 +36,7 @@ from .market import format_market_ar, format_market_for_prompt, search_web
 from .scholar import format_sources_ar, format_sources_for_prompt, search_literature
 from .parse import extract_files, strip_verdict, verdict_passed
 from .roles import ROLE_BY_KEY
+from .stacks import detect_stack, extract_stack_tag, profile_for, valid_stack
 from .state import RunState, StageRecord
 
 STAGES: List[Tuple[str, str]] = [
@@ -49,6 +50,9 @@ STAGES: List[Tuple[str, str]] = [
     ("delivery", "devops"),
     ("report", "reporter"),
 ]
+
+# roles whose prompts are specialized per tech stack
+STACK_ROLES = ("architect", "dev", "reviewer", "qa")
 
 MAX_REVIEW_ROUNDS = 2  # default; pipeline config `max_review_rounds` overrides
 MAX_FIX_ROUNDS = 3  # total dev loops from failed automated test runs
@@ -145,11 +149,34 @@ class Pipeline:
         self.runs_root = runs_root
         self.progress = progress or (lambda msg: None)
 
-    def start(self, idea: str, client_name: str = "", client: str = "") -> RunState:
+    def start(
+        self, idea: str, client_name: str = "", client: str = "", stack: str = ""
+    ) -> RunState:
+        if stack and not valid_stack(stack):
+            from .stacks import STACKS
+
+            raise ValueError(
+                "unknown stack " + repr(stack) + "; known: " + ", ".join(sorted(STACKS))
+            )
         state = RunState.new(
             idea, runs_root=self.runs_root, client_name=client_name, client=client
         )
-        self._activity(state, f"تشغيلة جديدة بدأت: {idea}")
+        if stack:
+            state.stack = stack
+            origin = "اختيار يدوي"
+        else:
+            tag, cleaned_idea = extract_stack_tag(idea)
+            if tag:
+                state.stack = tag
+                state.idea = cleaned_idea
+                origin = f"تاج #{tag}"
+            else:
+                state.stack = detect_stack(idea + "\n" + (client or ""))
+                origin = "تشخيص تلقائي"
+        state.save()
+        self._activity(state, f"تشغيلة جديدة بدأت: {state.idea}")
+        profile = profile_for(state.stack)
+        self._activity(state, f"فريق التقنية: {profile.title_ar} ({origin})")
         if client_name:
             self._activity(state, f"العميل: {client_name}")
         return self._execute(state)
@@ -193,7 +220,24 @@ class Pipeline:
             else:
                 self.progress(f"[{stage}] {role.title} ({role.title_ar}) working...")
             self._activity(state, f"بدأ: {STAGE_TITLES_AR[stage]} ({role.title_ar})")
-            output = self._run_stage(state, stage, role_key)
+            try:
+                output = self._run_stage(state, stage, role_key)
+            except Exception as exc:
+                from .llm import LLMError
+
+                if not isinstance(exc, LLMError):
+                    raise
+                rec = state.stages[stage]
+                rec.status = "failed"
+                rec.finished_at = time.time()
+                state.status = "failed"
+                state.save()
+                self._activity(
+                    state,
+                    f"فشلت التشغيلة: الموديل مش راضي يرد ({str(exc)[:120]})",
+                )
+                self.progress(f"stage {stage} failed: model unreachable; run failed")
+                return state
 
             if stage == "build":
                 # snapshot the previous build so the dashboard can diff review rounds
@@ -292,6 +336,46 @@ class Pipeline:
                 return i
         return len(STAGES)
 
+    def _chat_with_fallback(
+        self,
+        state: RunState,
+        role_key: str,
+        model: str,
+        messages: List[Message],
+        temperature: float,
+        on_chunk=None,
+    ):
+        """chat() over the role's model chain: primary, then each fallback.
+
+        Returns (output, model_used). Raises the last LLMError when every
+        model in the chain fails.
+        """
+        from .llm import LLMError
+
+        chain = [model] + [
+            m for m in self.config.fallbacks_for(role_key) if m != model
+        ]
+        last_exc: Exception = LLMError("no models configured")
+        for candidate in chain:
+            try:
+                out = self.llm.chat(
+                    candidate, messages, temperature=temperature, on_chunk=on_chunk
+                )
+                if candidate != model:
+                    self._activity(
+                        state,
+                        f"الموديل الأساسي ({model}) فشل — كمّلت بـ {candidate}",
+                    )
+                return out, candidate
+            except LLMError as exc:
+                last_exc = exc
+                if candidate != chain[-1]:
+                    self._activity(
+                        state,
+                        f"الموديل {candidate} فشل ({str(exc)[:80]}) — بجرب البديل",
+                    )
+        raise last_exc
+
     def _run_stage(self, state: RunState, stage: str, role_key: str) -> str:
         role = ROLE_BY_KEY[role_key]
         model = self.config.model_for(role_key)
@@ -304,8 +388,11 @@ class Pipeline:
         state.save()
         usage_mark = len(self.llm.usage_log)
 
+        system_prompt = role.system_prompt
+        if role_key in STACK_ROLES and state.stack:
+            system_prompt += profile_for(state.stack).prompt_suffix
         messages: List[Message] = [
-            {"role": "system", "content": role.system_prompt},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": _context(state, upto=stage)},
         ]
         if state.client:
@@ -390,11 +477,12 @@ class Pipeline:
 
         try:
             if stage == "build" and self._dev_count() > 1:
-                output = self._run_dev_team(state, messages, model, temperature)
+                output, model = self._run_dev_team(state, messages, model, temperature)
             else:
-                output = self.llm.chat(
-                    model, messages, temperature=temperature, on_chunk=on_chunk
+                output, model = self._chat_with_fallback(
+                    state, role_key, model, messages, temperature, on_chunk=on_chunk
                 )
+            rec.model = model
         finally:
             live_path.unlink(missing_ok=True)
         if stage == "research":
@@ -424,10 +512,14 @@ class Pipeline:
         """
         context = base_messages[1]["content"]
         extra = [m for m in base_messages[2:]]
+        stack_suffix = (
+            profile_for(state.stack).prompt_suffix if state.stack else ""
+        )
         plan_messages: List[Message] = [
             {
                 "role": "system",
                 "content": ROLE_BY_KEY["dev"].system_prompt
+                + stack_suffix
                 + " You are the lead developer coordinating a team. Do NOT write code now.",
             },
             {"role": "user", "content": context},
@@ -441,29 +533,86 @@ class Pipeline:
                 ),
             },
         ]
-        plan_text = self.llm.chat(model, plan_messages, temperature=temperature)
+        plan_text, model = self._chat_with_fallback(
+            state, "dev", model, plan_messages, temperature
+        )
         plan = _parse_file_plan(plan_text)
         dev_count = self._dev_count()
         if len(plan) < 2:
             self.progress("file plan unusable; falling back to a single dev")
-            return self.llm.chat(model, base_messages, temperature=temperature)
+            return self._chat_with_fallback(
+                state, "dev", model, base_messages, temperature
+            )
 
-        buckets: List[List[dict]] = [[] for _ in range(dev_count)]
-        for i, item in enumerate(plan):
-            buckets[i % dev_count].append(item)
-        buckets = [b for b in buckets if b]
+        profile = profile_for(state.stack) if state.stack else None
+        roster = list(profile.members) if profile and profile.members else []
+        if roster:
+            # route every planned file to its responsible member over the
+            # full roster; unmatched files round-robin across matched members
+            assigned: List[List[dict]] = [[] for _ in roster]
+            matched: List[int] = []
+            robin = 0
+            for item in plan:
+                haystack = (item["path"] + " " + item.get("description", "")).lower()
+                target = -1
+                for mi, member in enumerate(roster):
+                    if any(kw in haystack for kw in member.route_keywords):
+                        target = mi
+                        break
+                if target < 0:
+                    pool = matched or list(range(len(roster)))
+                    target = pool[robin % len(pool)]
+                    robin += 1
+                elif target not in matched:
+                    matched.append(target)
+                assigned[target].append(item)
+            # cap active members at dev_count: smallest buckets merge into
+            # the remaining members (they still own the responsibility)
+            used = [i for i, b in enumerate(assigned) if b]
+            while len(used) > max(1, dev_count):
+                smallest = min(used, key=lambda i: len(assigned[i]))
+                used.remove(smallest)
+                for item in assigned[smallest]:
+                    target = min(used, key=lambda i: len(assigned[i]))
+                    assigned[target].append(item)
+                assigned[smallest] = []
+            members = [roster[i] for i in used]
+            buckets = [assigned[i] for i in used]
+        else:
+            members = []
+            buckets = [[] for _ in range(dev_count)]
+            for i, item in enumerate(plan):
+                buckets[i % dev_count].append(item)
+            buckets = [b for b in buckets if b]
+        if members:
+            roster = "، ".join(
+                f"{m.title_ar} ({len(buckets[i])} ملف)"
+                for i, m in enumerate(members)
+                if i < len(buckets)
+            )
+            self._activity(state, f"فريق البناء: {roster}")
 
         results: List[Optional[str]] = [None] * len(buckets)
         errors: List[Optional[BaseException]] = [None] * len(buckets)
 
         def work(i: int, files: List[dict]) -> None:
             assignment = "\n".join(f"- {f['path']}: {f.get('description', '')}" for f in files)
+            if members:
+                member = members[i]
+                who = (
+                    f" You are the {member.title_en} (developer #{i + 1} of "
+                    f"{len(buckets)}). Your sole responsibility: "
+                    f"{member.responsibility}"
+                )
+            else:
+                who = f" You are developer #{i + 1} of {len(buckets)} on a team."
             messages: List[Message] = [
                 {
                     "role": "system",
                     "content": ROLE_BY_KEY["dev"].system_prompt
-                    + f" You are developer #{i + 1} of {len(buckets)} on a team. "
-                    "Implement ONLY your assigned files; other devs handle the rest. "
+                    + stack_suffix
+                    + who
+                    + " Implement ONLY your assigned files; other devs handle the rest. "
                     "Your files may import from files you do not own - write "
                     "against the interfaces in the design.",
                 },
@@ -472,7 +621,9 @@ class Pipeline:
                 {"role": "user", "content": f"YOUR ASSIGNED FILES:\n{assignment}"},
             ]
             try:
-                results[i] = self.llm.chat(model, messages, temperature=temperature)
+                results[i], _ = self._chat_with_fallback(
+                    state, "dev", model, messages, temperature
+                )
             except BaseException as exc:  # noqa: BLE001 - surfaced to the caller
                 errors[i] = exc
 
@@ -489,7 +640,12 @@ class Pipeline:
                 raise exc
 
         header = f"Parallel build by {len(buckets)} developers over {len(plan)} planned files."
-        return header + "\n\n" + "\n\n".join(r or "" for r in results)
+        if members:
+            header += "\nTeam: " + ", ".join(
+                f"{members[i].title_en} [{', '.join(f['path'] for f in bucket)}]"
+                for i, bucket in enumerate(buckets)
+            )
+        return header + "\n\n" + "\n\n".join(r or "" for r in results), model
 
     def _save_artifact(self, state: RunState, stage: str, name: str, content: str) -> str:
         path = state.dir / name

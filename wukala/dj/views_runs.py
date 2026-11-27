@@ -54,7 +54,15 @@ def runs_collection(request):
         client_id = str(data.get("client_id", "")).strip()
         if client_id:
             client_name, client_brief = ops.client_brief(client_id)
-        run_id = ops.start_run(idea, client_name=client_name, client=client_brief)
+        try:
+            run_id = ops.start_run(
+                idea,
+                client_name=client_name,
+                client=client_brief,
+                stack=str(data.get("stack", "")).strip(),
+            )
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
         if not run_id:
             return JsonResponse({"error": "could not start the run"}, status=500)
         return JsonResponse({"id": run_id}, status=201)
