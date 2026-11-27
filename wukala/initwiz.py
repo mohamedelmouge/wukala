@@ -1,0 +1,135 @@
+"""First-run setup: `wukala init`.
+
+Probes the local Ollama server (loopback first), lists the models it has,
+and writes wukala.config.json. Interactive by default; --base-url/--model
+make it scriptable.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import urllib.request
+from pathlib import Path
+
+DEFAULT_OLLAMA = "http://127.0.0.1:11434"
+
+
+def normalize_base(url: str) -> str:
+    """Root URL of the Ollama server, without a trailing /v1 or slash."""
+    url = (url or "").strip().rstrip("/")
+    if url.endswith("/v1"):
+        url = url[:-3]
+    return url
+
+
+def probe_ollama(base_url: str, timeout: float = 3.0) -> list[str]:
+    """Model names from Ollama's /api/tags. Raises on unreachable server."""
+    root = normalize_base(base_url)
+    req = urllib.request.Request(f"{root}/api/tags")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return [m.get("name", "") for m in data.get("models", []) if m.get("name")]
+
+
+def build_config(base_url: str, model: str) -> dict:
+    """The config dict init writes: picked model as default for every role."""
+    root = normalize_base(base_url)
+    return {
+        "endpoint": {"base_url": f"{root}/v1", "api_key": "ollama"},
+        "models": {"default": model},
+        "roles": {},
+        "pipeline": {
+            "max_retries": 2,
+            "request_timeout": 600,
+            "run_tests": False,
+            "test_runner": "none",
+            "allow_host_execution": False,
+            "test_timeout": 300,
+        },
+    }
+
+
+def write_config(path: Path, base_url: str, model: str, force: bool = False) -> bool:
+    """Write the config file. Returns False (writes nothing) if it exists
+    and force is off."""
+    if path.exists() and not force:
+        return False
+    path.write_text(
+        json.dumps(build_config(base_url, model), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return True
+
+
+def run_init(
+    config_path: Path,
+    base_url: str | None = None,
+    model: str | None = None,
+    force: bool = False,
+    no_probe: bool = False,
+    input_func=input,
+    out=sys.stdout,
+) -> int:
+    p = lambda *a, **k: print(*a, **k, file=out)
+
+    if config_path.exists() and not force:
+        p(f"في ملف إعدادات موجود أصلاً: {config_path}")
+        p("لو عايز تبدأ من الأول استخدم --force")
+        return 1
+
+    base_url = normalize_base(base_url or DEFAULT_OLLAMA)
+
+    models: list[str] = []
+    if not no_probe:
+        p(f"بجرّب أكلم سيرفر Ollama على {base_url} ...")
+        try:
+            models = probe_ollama(base_url)
+        except Exception:
+            p("مقدرتش أوصل لـ Ollama. اتأكد إنه شغال (شغّله بـ: ollama serve)")
+            p("ولو السيرفر على عنوان تاني مرّره بـ --base-url")
+            return 1
+        if models:
+            p(f"لقيت {len(models)} موديل متسطبين:")
+            for i, name in enumerate(models, 1):
+                p(f"  {i}. {name}")
+        else:
+            p("Ollama شغال بس مفيش موديلات متسطبة. نزّل واحد مثلاً:")
+            p("  ollama pull qwen2.5-coder:1.5b")
+
+    if not model:
+        if len(models) == 1:
+            model = models[0]
+            p(f"هستخدم الموديل الوحيد الموجود: {model}")
+        elif models:
+            if not sys.stdin.isatty():
+                p("مرّر الموديل بـ --model (الوضع التفاعلي محتاج ترمينال)")
+                return 1
+            choice = input_func(f"اختار رقم الموديل [1-{len(models)}] (افتراضي 1): ").strip()
+            idx = 1 if not choice else int(choice)
+            if idx < 1 or idx > len(models):
+                p("رقم مش صح.")
+                return 1
+            model = models[idx - 1]
+        else:
+            if not sys.stdin.isatty():
+                p("مرّر الموديل بـ --model")
+                return 1
+            model = input_func("اكتب اسم الموديل اللي هتستخدمه: ").strip()
+            if not model:
+                p("لازم تختار موديل.")
+                return 1
+
+    if not write_config(config_path, base_url, model, force=force):
+        p(f"في ملف إعدادات موجود أصلاً: {config_path} (استخدم --force)")
+        return 1
+
+    p("")
+    p(f"تمام ✅ كتبت الإعدادات في: {config_path}")
+    p(f"  السيرفر: {normalize_base(base_url)}/v1")
+    p(f"  الموديل الافتراضي لكل الأدوار: {model}")
+    p("")
+    p("جاهز تبدأ. جرّب:")
+    p('  python3 -m wukala run "موقع لحجز مواعيد عيادة أسنان"')
+    p("وفي ترمينال تاني:  python3 -m wukala serve --port 8000")
+    return 0

@@ -93,10 +93,26 @@ def main(argv=None) -> int:
     p_show = sub.add_parser("show", help="show one run")
     p_show.add_argument("run_id")
     sub.add_parser("roles", help="list roles and their models")
+    p_init = sub.add_parser("init", help="first-run setup: probe Ollama, pick a model, write config")
+    p_init.add_argument("--base-url", help="Ollama server URL (default http://127.0.0.1:11434)")
+    p_init.add_argument("--model", help="model name to use for every role")
+    p_init.add_argument("--force", action="store_true", help="overwrite an existing config file")
+    p_init.add_argument("--no-probe", action="store_true", help="skip the Ollama reachability check")
     sub.add_parser("doctor", help="check the model server")
 
     args = parser.parse_args(argv)
     config = load_config(args.config)
+
+    if args.command == "init":
+        from .initwiz import run_init
+
+        return run_init(
+            config.path,
+            base_url=args.base_url,
+            model=args.model,
+            force=args.force,
+            no_probe=args.no_probe,
+        )
 
     if args.command == "run":
         if not args.resume and not args.idea:
