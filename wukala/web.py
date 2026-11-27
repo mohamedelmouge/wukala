@@ -11,6 +11,7 @@ API:
   GET  /api/runs                      list runs, newest first (archived hidden; ?archived=only to see them)
   GET  /api/stats                     aggregate stats across all runs
   GET  /api/digest?days=N              markdown digest of the last N days
+  GET  /api/search?q=...               search run artifact contents
   GET  /api/schedules                 scheduled idea runs
   POST /api/schedules {"idea", "client_id"?, "in_minutes"?, "every_minutes"?}
   POST /api/schedules/<id>/delete     remove a schedule
@@ -837,6 +838,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._health()
         if parts == ["api", "stats"]:
             return self._json(_aggregate_stats(self.server.runs_root))
+        if parts == ["api", "search"]:
+            from .search import search_artifacts
+
+            query = urllib.parse.parse_qs(parsed.query)
+            q = (query.get("q") or [""])[0]
+            try:
+                limit = int((query.get("limit") or ["50"])[0])
+                matches = search_artifacts(self.server.runs_root, q, limit=limit)
+            except ValueError as exc:
+                return self._json({"error": str(exc)}, code=400)
+            return self._json({"query": q, "matches": matches})
         if parts == ["api", "digest"]:
             from .digest import build_digest
 

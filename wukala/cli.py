@@ -71,6 +71,10 @@ def main(argv=None) -> int:
     p_list.add_argument("--archived", action="store_true", help="show only archived runs")
     p_archive = sub.add_parser("archive", help="archive/unarchive a run (hidden from default list)")
     p_archive.add_argument("run_id")
+    p_search = sub.add_parser("search", help="search inside run artifacts")
+    p_search.add_argument("query")
+    p_search.add_argument("--limit", type=int, default=50)
+    p_search.add_argument("--archived", action="store_true", help="also search archived runs")
     sub.add_parser("stats", help="aggregate stats across all runs")
     p_digest = sub.add_parser("digest", help="markdown digest of recent runs")
     p_digest.add_argument("--days", type=int, default=7, help="window in days (default 7)")
@@ -105,6 +109,24 @@ def main(argv=None) -> int:
         from .web import serve
 
         serve(config, args.provider, args.host, args.port, Path("runs"))
+        return 0
+
+    if args.command == "search":
+        from .search import search_artifacts
+
+        try:
+            matches = search_artifacts(
+                Path("runs"), args.query, limit=args.limit,
+                include_archived=args.archived,
+            )
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        if not matches:
+            print("no matches")
+            return 0
+        for m in matches:
+            print(f"{m['run_id']}  {m['file']}:{m['line_no']}  {m['snippet']}")
         return 0
 
     if args.command == "archive":
