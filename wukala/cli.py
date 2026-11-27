@@ -105,9 +105,26 @@ def main(argv=None) -> int:
     p_init.add_argument("--force", action="store_true", help="overwrite an existing config file")
     p_init.add_argument("--no-probe", action="store_true", help="skip the Ollama reachability check")
     sub.add_parser("doctor", help="check the model server")
+    p_setup = sub.add_parser("setup", help="install python libs + pull Ollama models (one-time)")
+    p_setup.add_argument("--no-pip", action="store_true", help="skip the pip install step")
+    p_setup.add_argument("--no-pull", action="store_true", help="skip the ollama pull step")
+    p_setup.add_argument("--model", action="append", help="model to pull (repeatable); defaults to the config's models")
 
     args = parser.parse_args(argv)
     config = load_config(args.config)
+
+    if args.command == "setup":
+        from .setupenv import configured_models, run_setup
+
+        cfg_raw = getattr(config, "raw", {}) if config else {}
+        models = args.model or configured_models(cfg_raw)
+        results = run_setup(
+            models=models,
+            install_python_libs=not args.no_pip,
+            pull_models=not args.no_pull,
+        )
+        return 0 if all("فشل" not in v and "مش متسطب" not in v and "مش موجود" not in v
+                        for v in results.values()) else 1
 
     if args.command == "init":
         from .initwiz import run_init

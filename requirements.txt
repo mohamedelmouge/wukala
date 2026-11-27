@@ -1,0 +1,5 @@
+# متطلبات وكالة من مكتبات بايثون - تتسطب مرة واحدة بـ:
+#   python3 -m wukala setup
+# أو يدوياً:
+#   python3 -m pip install -r requirements.txt
+Django==5.2.19

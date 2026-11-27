@@ -129,6 +129,15 @@ def run_init(
     p(f"  السيرفر: {normalize_base(base_url)}/v1")
     p(f"  الموديل الافتراضي لكل الأدوار: {model}")
     p("")
+    p("خطوة التجهيز لمرة واحدة (مكتبات بايثون + تحميل الموديل):")
+    p("  python3 -m wukala setup")
+    if sys.stdin.isatty():
+        answer = input_func("أشغّلها دلوقتي؟ [Y/n]: ").strip().lower()
+        if answer in ("", "y", "yes", "ا", "أ", "نعم"):
+            from .setupenv import run_setup
+
+            run_setup(models=[model], out=lambda line: p(line))
+    p("")
     p("جاهز تبدأ. جرّب:")
     p('  python3 -m wukala run "موقع لحجز مواعيد عيادة أسنان"')
     p("وفي ترمينال تاني:  python3 -m wukala serve --port 8000")
