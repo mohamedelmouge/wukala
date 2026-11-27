@@ -205,6 +205,12 @@ function ArtifactViewer({ runId, path, title, onClose }) {
 /* Home                                                                */
 /* ------------------------------------------------------------------ */
 
+const TEMPLATES = [
+  "تطبيق يدير مواعيد عيادة أسنان: حجز، تذكير، وملف لكل مريض",
+  "منصة عربية تلخّص الأوراق البحثية وتطلّع النقاط المهمة",
+  "نظام مخزون لمحل صغير: منتجات، تنبيه نقص، وتقرير يومي",
+];
+
 function IdeaForm() {
   const [idea, setIdea] = useState("");
   const [busy, setBusy] = useState(false);
@@ -234,6 +240,13 @@ function IdeaForm() {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submit();
         }}
       />
+      <div className="chips">
+        {TEMPLATES.map((t) => (
+          <button type="button" key={t} className="chip" onClick={() => setIdea(t)}>
+            {t.split(":")[0]}
+          </button>
+        ))}
+      </div>
       <div className="idea-actions">
         <button type="button" className="cta" onClick={submit} disabled={busy || !idea.trim()}>
           {busy ? <Spinner /> : "🚀"} ابدأ الشغل
@@ -408,6 +421,111 @@ function Report({ runId }) {
   );
 }
 
+const ROLE_ORDER = [
+  ["researcher", "الباحث"],
+  ["po", "مالك المنتج"],
+  ["scrum_master", "قائد السبرينت"],
+  ["architect", "المعماري"],
+  ["dev", "المطور"],
+  ["reviewer", "مراجع الكود"],
+  ["qa", "مهندس الجودة"],
+  ["reporter", "كاتب التقرير"],
+  ["devops", "مهندس التشغيل"],
+];
+
+function SettingsModal({ onClose }) {
+  const [cfg, setCfg] = useState(null);
+  const [models, setModels] = useState([]);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    api("/api/config").then(setCfg).catch(() => setCfg({ error: true }));
+    api("/api/health").then((h) => setModels(h.models || [])).catch(() => {});
+  }, []);
+  const save = async () => {
+    await api("/api/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        models: cfg.models,
+        roles: cfg.roles,
+        endpoint: cfg.endpoint,
+      }),
+    });
+    setSaved(true);
+    setTimeout(onClose, 700);
+  };
+  return (
+    <Modal title="الإعدادات" onClose={onClose}>
+      {!cfg && <div className="muted"><Spinner /> بيحمّل...</div>}
+      {cfg && cfg.error && <div className="error">مش قادر يقرا الإعدادات</div>}
+      {cfg && !cfg.error && (
+        <>
+          <label className="field">
+            <span>عنوان سيرفر الموديل (base URL)</span>
+            <input
+              className="ltr input"
+              value={cfg.endpoint.base_url}
+              onChange={(e) => setCfg({ ...cfg, endpoint: { base_url: e.target.value } })}
+            />
+          </label>
+          <label className="field">
+            <span>الموديل الافتراضي</span>
+            <ModelInput
+              value={cfg.models.default || ""}
+              options={models}
+              onChange={(v) => setCfg({ ...cfg, models: { ...cfg.models, default: v } })}
+            />
+          </label>
+          <div className="field"><span>موديل كل وكيل (فاضي = الافتراضي)</span></div>
+          <div className="roles-grid">
+            {ROLE_ORDER.map(([key, ar]) => (
+              <label className="field" key={key}>
+                <span>{ar}</span>
+                <ModelInput
+                  value={(cfg.roles[key] && cfg.roles[key].model) || ""}
+                  placeholder={cfg.models.default || "default"}
+                  options={models}
+                  onChange={(v) =>
+                    setCfg({ ...cfg, roles: { ...cfg.roles, [key]: { model: v || "default" } } })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+          <div className="callout">
+            تشغيل الاختبارات: {cfg.pipeline_readonly.run_tests ? "مفعّل" : "مقفول افتراضياً"} ·
+            المشغّل: {cfg.pipeline_readonly.test_runner} · إعدادات الأمان دي بتتغير يدوي من
+            ملف الكونفيج بس، مش من هنا.
+          </div>
+          <button type="button" className="cta" onClick={save}>
+            {saved ? "✓ اتحفظت" : "احفظ الإعدادات"}
+          </button>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+function ModelInput({ value, options, onChange, placeholder }) {
+  const listId = useRef("models-" + Math.random().toString(36).slice(2, 8)).current;
+  return (
+    <>
+      <input
+        className="ltr input"
+        list={listId}
+        value={value}
+        placeholder={placeholder || ""}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <datalist id={listId}>
+        {(options || []).map((m) => (
+          <option key={m} value={m} />
+        ))}
+      </datalist>
+    </>
+  );
+}
+
 function ActivityLog({ runId, active }) {
   const [log, setLog] = useState("");
   const boxRef = useRef(null);
@@ -436,14 +554,52 @@ function RunPage({ id }) {
   const [run, setRun] = useState(null);
   const [error, setError] = useState(null);
   const [openStage, setOpenStage] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [notifyOn, setNotifyOn] = useState(
+    () => typeof Notification !== "undefined" && Notification.permission === "granted"
+  );
   const runRef = useRef(run);
   runRef.current = run;
+
+  const post = (path) =>
+    api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+
+  const resume = () => post(`/api/runs/${id}/resume`).then(() => {
+    setRun({ ...runRef.current, status: "running" });
+  }).catch(() => {});
+  const remove = () =>
+    post(`/api/runs/${id}/delete`).then(() => {
+      window.location.hash = "#/";
+    }).catch(() => {});
+  const rerun = () =>
+    postRun(runRef.current.idea).then((d) => {
+      window.location.hash = `#/run/${d.id}`;
+    }).catch(() => {});
+  const enableNotify = () => {
+    if (typeof Notification === "undefined") return;
+    Notification.requestPermission().then((p) => setNotifyOn(p === "granted"));
+  };
 
   useEffect(() => {
     let alive = true;
     const load = () =>
       api(`/api/runs/${id}`)
-        .then((d) => alive && setRun(d))
+        .then((d) => {
+          if (!alive) return;
+          const prev = runRef.current;
+          if (
+            prev &&
+            prev.status === "running" &&
+            d.status !== "running" &&
+            typeof Notification !== "undefined" &&
+            Notification.permission === "granted"
+          ) {
+            new Notification(d.status === "done" ? "وكالة: التشغيلة خلصت 🎉" : "وكالة: التشغيلة فشلت", {
+              body: d.idea.slice(0, 120),
+            });
+          }
+          setRun(d);
+        })
         .catch((e) => alive && setError(e.message));
     load();
     const t = setInterval(() => {
@@ -473,6 +629,25 @@ function RunPage({ id }) {
         <h1 className="run-idea">{run.idea}</h1>
         <div className="progress">
           <div className="progress-fill" style={{ width: `${pct}%` }} />
+        </div>
+        <div className="run-actions">
+          <a className="btn" href={`/api/runs/${run.id}/download`}>⬇️ تحميل التسليم zip</a>
+          <button type="button" className="btn" onClick={rerun}>🔁 نفس الفكرة من الأول</button>
+          {run.status === "failed" && (
+            <button type="button" className="btn btn-accent" onClick={resume}>▶️ كمّل من مكان ما وقف</button>
+          )}
+          {!notifyOn && (
+            <button type="button" className="btn" onClick={enableNotify}>🔔 فعّل التنبيهات</button>
+          )}
+          {run.status !== "running" && !confirmDelete && (
+            <button type="button" className="btn btn-danger" onClick={() => setConfirmDelete(true)}>🗑️ احذف</button>
+          )}
+          {confirmDelete && (
+            <>
+              <button type="button" className="btn btn-danger" onClick={remove}>متأكد؟ احذف نهائي</button>
+              <button type="button" className="btn" onClick={() => setConfirmDelete(false)}>إلغاء</button>
+            </>
+          )}
         </div>
         <div className="run-stats muted small">
           <span>{done} من {run.stages.length} مراحل ({pct}٪)</span>
@@ -510,6 +685,7 @@ function RunPage({ id }) {
 
 function App() {
   const route = useHashRoute();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   return (
     <div className="shell">
       <nav className="topbar">
@@ -518,11 +694,15 @@ function App() {
           <span className="brand-name">وكالة</span>
           <span className="brand-tag">شركة البرمجة بالوكلاء</span>
         </a>
-        <HealthChip />
+        <div className="topbar-left">
+          <HealthChip />
+          <button type="button" className="btn" onClick={() => setSettingsOpen(true)}>⚙️ الإعدادات</button>
+        </div>
       </nav>
       <main className="content">
         {route.page === "home" ? <Home /> : <RunPage id={route.id} />}
       </main>
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
       <footer className="footer muted small">
         بيشتغل بموديلات محلية على جهازك · الكود كله ملكك
       </footer>

@@ -255,3 +255,40 @@ body {
 .activity-log::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
 
 .plain-text a, .report-text a, .code a { color: var(--accent); }
+
+/* milestone 2: controls */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--card-2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 10px; padding: 8px 16px; font: inherit; font-size: 0.85rem;
+  cursor: pointer; text-decoration: none;
+}
+.btn:hover { border-color: var(--accent); }
+.btn-accent { border-color: var(--accent); color: var(--accent); }
+.btn-danger { color: var(--bad); }
+.btn-danger:hover { border-color: var(--bad); }
+
+.run-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+
+.topbar-left { display: flex; align-items: center; gap: 12px; }
+
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.chip {
+  background: var(--bg-soft); color: var(--muted); border: 1px solid var(--border);
+  border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 0.8rem; cursor: pointer;
+}
+.chip:hover { color: var(--accent); border-color: var(--accent); }
+
+.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.field > span { color: var(--muted); font-size: 0.82rem; }
+.input {
+  background: var(--bg-soft); color: var(--text); border: 1px solid var(--border);
+  border-radius: 10px; padding: 10px 12px; font: inherit; outline: none;
+}
+.input:focus { border-color: var(--accent); }
+.roles-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+@media (max-width: 560px) { .roles-grid { grid-template-columns: 1fr; } }
+.callout {
+  background: var(--bg-soft); border: 1px solid var(--border); border-radius: 10px;
+  color: var(--muted); font-size: 0.82rem; line-height: 1.8; padding: 12px 14px; margin-bottom: 16px;
+}

@@ -16,9 +16,12 @@ API:
 
 from __future__ import annotations
 
+import io
 import json
+import shutil
 import threading
 import urllib.parse
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -52,6 +55,7 @@ class CompanyServer(ThreadingHTTPServer):
         self.provider = provider
         self.runs_root = runs_root
         self.threads: list = []
+        self.active: dict = {}  # run_id -> thread currently executing it
 
     def make_pipeline(self) -> Pipeline:
         llm = (
@@ -65,24 +69,95 @@ class CompanyServer(ThreadingHTTPServer):
         )
         return Pipeline(self.config, llm, runs_root=self.runs_root)
 
+    def _launch(self, target) -> threading.Thread:
+        thread = threading.Thread(target=target, daemon=True)
+        thread.start()
+        self.threads.append(thread)
+        return thread
+
     def start_run(self, idea: str) -> str:
         pipe = self.make_pipeline()
         holder: dict = {}
 
         def work():
-            holder["state"] = pipe.start(idea)
+            try:
+                holder["state"] = pipe.start(idea)
+            finally:
+                self.active.pop(holder.get("run_id", ""), None)
 
-        thread = threading.Thread(target=work, daemon=True)
-        thread.start()
-        self.threads.append(thread)
-        # the run id is known synchronously only after start(); wait briefly
+        thread = self._launch(work)
         thread.join(timeout=0.5)
         state = holder.get("state")
-        if state is not None:
-            return state.run_id
-        # still in the first LLM call: find the newest run dir
-        runs = list_runs(self.runs_root)
-        return runs[0] if runs else ""
+        run_id = state.run_id if state is not None else (list_runs(self.runs_root) or [""])[0]
+        if run_id:
+            holder["run_id"] = run_id
+            self.active[run_id] = thread
+        return run_id
+
+    def resume_run(self, run_id: str) -> bool:
+        """Resume a failed run in the background. False if it cannot resume."""
+        if run_id in self.active:
+            return False
+        state = RunState.load(self.runs_root / run_id)
+        if state.status != "failed":
+            return False
+        pipe = self.make_pipeline()
+
+        def work():
+            try:
+                pipe.resume(run_id)
+            finally:
+                self.active.pop(run_id, None)
+
+        self.active[run_id] = self._launch(work)
+        return True
+
+    def delete_run(self, run_id: str) -> bool:
+        """Delete a finished/failed run's directory. False if still active."""
+        if run_id in self.active:
+            return False
+        run_dir = self.runs_root / run_id
+        if not (run_dir / "state.json").exists():
+            return False
+        shutil.rmtree(run_dir)
+        return True
+
+    def update_config(self, patch: dict) -> dict:
+        """Merge models/roles/endpoint.base_url into the config file.
+
+        The pipeline section (test execution, security flags) is deliberately
+        NOT writable through the API: those stay manual, reviewed edits.
+        """
+        from .config import DEFAULT_CONFIG_PATH
+
+        cfg_path = Path(self.config.path or DEFAULT_CONFIG_PATH)
+        raw = {}
+        if cfg_path.exists():
+            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+        if isinstance(patch.get("models"), dict):
+            raw.setdefault("models", {}).update(
+                {str(k): str(v) for k, v in patch["models"].items()}
+            )
+        if isinstance(patch.get("roles"), dict):
+            roles = raw.setdefault("roles", {})
+            for role_key, role_patch in patch["roles"].items():
+                if isinstance(role_patch, dict) and "model" in role_patch:
+                    roles.setdefault(role_key, {})["model"] = str(role_patch["model"])
+        endpoint = patch.get("endpoint")
+        if isinstance(endpoint, dict) and endpoint.get("base_url"):
+            raw.setdefault("endpoint", {})["base_url"] = str(endpoint["base_url"])
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_text(
+            json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        # apply to the live config
+        for key, value in raw.items():
+            if isinstance(value, dict) and isinstance(self.config.raw.get(key), dict):
+                self.config.raw[key].update(value)
+            else:
+                self.config.raw[key] = value
+        self.config.path = cfg_path
+        return raw
 
 
 def _run_totals(state: RunState) -> dict:
@@ -236,6 +311,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_run_detail(state))
         if parts == ["api", "health"]:
             return self._health()
+        if parts == ["api", "config"]:
+            return self._config_view()
+        if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "download":
+            return self._download(parts[2])
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "log":
             state = self._load_state(parts[2])
             if not state:
@@ -289,15 +368,83 @@ class Handler(BaseHTTPRequestHandler):
             }
         )
 
-    def do_POST(self):
-        parsed = urllib.parse.urlparse(self.path)
-        if parsed.path != "/api/runs":
+    def _config_view(self):
+        raw = self.server.config.raw
+        pipe = raw.get("pipeline", {})
+        return self._json(
+            {
+                "models": raw.get("models", {}),
+                "roles": {
+                    key: {"model": (cfg or {}).get("model", "default")}
+                    for key, cfg in raw.get("roles", {}).items()
+                },
+                "endpoint": {"base_url": self.server.config.base_url},
+                "pipeline_readonly": {
+                    "run_tests": bool(pipe.get("run_tests", False)),
+                    "test_runner": pipe.get("test_runner", "none"),
+                    "dev_count": int(pipe.get("dev_count", 1)),
+                },
+                "path": str(self.server.config.path or ""),
+            }
+        )
+
+    def _download(self, run_id: str):
+        state = self._load_state(run_id)
+        if not state:
             return self._not_found()
+        deliv = state.dir / "deliverable"
+        if not deliv.exists():
+            return self._not_found()
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for path in sorted(deliv.rglob("*")):
+                if path.is_file() and "__pycache__" not in path.parts and ".pytest_cache" not in path.parts:
+                    zf.write(path, f"deliverable/{path.relative_to(deliv).as_posix()}")
+        body = buf.getvalue()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header(
+            "Content-Disposition",
+            f'attachment; filename="wukala-{run_id}-deliverable.zip"',
+        )
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json_body(self):
         length = int(self.headers.get("Content-Length", 0))
         raw = self.rfile.read(length).decode("utf-8")
         try:
-            data = json.loads(raw) if raw.strip() else {}
+            return json.loads(raw) if raw.strip() else {}
         except json.JSONDecodeError:
+            return None
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        parts = [p for p in parsed.path.split("/") if p]
+        if parts == ["api", "config"]:
+            data = self._read_json_body()
+            if data is None:
+                return self._json({"error": "invalid JSON"}, code=400)
+            self.server.update_config(data)
+            return self._json({"ok": True})
+        if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "resume":
+            state = self._load_state(parts[2])
+            if not state:
+                return self._not_found()
+            if not self.server.resume_run(parts[2]):
+                return self._json(
+                    {"error": "only a failed, inactive run can be resumed"}, code=409
+                )
+            return self._json({"ok": True, "id": parts[2]})
+        if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "delete":
+            if not self.server.delete_run(parts[2]):
+                return self._json({"error": "cannot delete this run"}, code=409)
+            return self._json({"ok": True})
+        if parsed.path != "/api/runs":
+            return self._not_found()
+        data = self._read_json_body()
+        if data is None:
             return self._json({"error": "invalid JSON"}, code=400)
         idea = str(data.get("idea", "")).strip()
         if not idea:

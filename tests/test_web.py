@@ -159,3 +159,74 @@ def test_api_tokens_and_durations(server):
     build = next(s for s in data["stages"] if s["key"] == "build")
     assert build["tokens_prompt"] > 0
     assert build["started_at"] and build["finished_at"]
+
+
+def test_config_view_and_update(tmp_path, monkeypatch):
+    """Models/roles/endpoint writable via API; pipeline section is not."""
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    monkeypatch.delenv("WUKALA_BASE_URL", raising=False)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"run_tests": False}}))
+    cfg = load_config(cfg_file)
+    srv = CompanyServer(("127.0.0.1", 0), cfg, "mock", tmp_path / "runs")
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    try:
+        _, view = get_json(base, "/api/config")
+        assert "models" in view and "endpoint" in view
+        assert view["pipeline_readonly"]["run_tests"] is False
+        body = json.dumps(
+            {
+                "models": {"default": "qwen2.5-coder:7b"},
+                "roles": {"dev": {"model": "default"}},
+                "endpoint": {"base_url": "http://192.168.1.5:11434/v1"},
+                "pipeline": {"run_tests": True},  # must be ignored
+            }
+        ).encode()
+        req = urllib.request.Request(
+            base + "/api/config",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            assert resp.status == 200
+        saved = json.loads(cfg_file.read_text(encoding="utf-8"))
+        assert saved["models"]["default"] == "qwen2.5-coder:7b"
+        assert saved["roles"]["dev"]["model"] == "default"
+        assert saved["endpoint"]["base_url"] == "http://192.168.1.5:11434/v1"
+        assert saved["pipeline"]["run_tests"] is False  # untouched
+        assert cfg.model_for("dev") == "qwen2.5-coder:7b"  # live config updated
+    finally:
+        srv.shutdown()
+
+
+def test_resume_and_delete_guards(server):
+    base, tmp_path = server
+    run_id = next((tmp_path / "runs").iterdir()).name
+    body = json.dumps({}).encode()
+    # a finished run cannot be resumed
+    req = urllib.request.Request(base + f"/api/runs/{run_id}/resume", data=body, method="POST")
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(req, timeout=10)
+    assert exc.value.code == 409
+    # but it can be deleted
+    req = urllib.request.Request(base + f"/api/runs/{run_id}/delete", data=body, method="POST")
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        assert resp.status == 200
+    assert not (tmp_path / "runs" / run_id).exists()
+
+
+def test_download_deliverable_zip(server):
+    base, tmp_path = server
+    run_id = next((tmp_path / "runs").iterdir()).name
+    with urllib.request.urlopen(base + f"/api/runs/{run_id}/download", timeout=10) as resp:
+        assert resp.status == 200
+        assert resp.headers["Content-Type"] == "application/zip"
+        data = resp.read()
+    import io
+    import zipfile
+
+    names = zipfile.ZipFile(io.BytesIO(data)).namelist()
+    assert "deliverable/main.py" in names
