@@ -10,6 +10,9 @@ the tool) and a small JSON API the app talks to.
 API:
   GET  /api/runs                      list runs, newest first
   GET  /api/stats                     aggregate stats across all runs
+  GET  /api/schedules                 scheduled idea runs
+  POST /api/schedules {"idea", "client_id"?, "in_minutes"?, "every_minutes"?}
+  POST /api/schedules/<id>/delete     remove a schedule
   POST /api/runs   {"idea": "..."}    start a run -> 201 {"id": ...}
   GET  /api/runs/<id>                 run state: stages, deliverable, report
   GET  /api/runs/<id>/file?p=<path>   one artifact or deliverable file
@@ -66,6 +69,8 @@ class CompanyServer(ThreadingHTTPServer):
         self.queue_path = runs_root.parent / "wukala.queue.json"
         self.queue_lock = threading.RLock()
         self.pump_lock = threading.Lock()
+        self.schedules_path = runs_root.parent / "wukala.schedules.json"
+        self.schedules_lock = threading.RLock()
 
     def make_pipeline(self) -> Pipeline:
         llm = (
@@ -242,6 +247,97 @@ class CompanyServer(ThreadingHTTPServer):
             idea, client_name=client_name, client=client, on_done=lambda st: self._pump_queue()
         )
         return run_id
+
+    # -- scheduled runs ------------------------------------------------------
+
+    def list_schedules(self) -> list:
+        with self.schedules_lock:
+            try:
+                return json.loads(self.schedules_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return []
+
+    def _write_schedules(self, items: list) -> None:
+        self.schedules_path.write_text(
+            json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+    def save_schedule(self, data: dict) -> dict:
+        """Schedule an idea to fire once (in_minutes) or recur (every_minutes)."""
+        import uuid
+
+        idea = str(data.get("idea", "")).strip()[:2000]
+        if not idea:
+            return {}
+        try:
+            in_minutes = max(0.0, float(data.get("in_minutes") or 0))
+        except (TypeError, ValueError):
+            in_minutes = 0.0
+        try:
+            every_minutes = float(data.get("every_minutes") or 0)
+        except (TypeError, ValueError):
+            every_minutes = 0.0
+        if every_minutes and not (1 <= every_minutes <= 10080):
+            return {}
+        now = time.time()
+        item = {
+            "id": uuid.uuid4().hex[:8],
+            "idea": idea,
+            "client_id": str(data.get("client_id", "")).strip(),
+            "every_minutes": every_minutes or 0,
+            "next_fire": now + in_minutes * 60,
+            "enabled": True,
+            "last_fired": 0,
+            "created_at": now,
+        }
+        with self.schedules_lock:
+            items = self.list_schedules()
+            items.append(item)
+            self._write_schedules(items)
+        return item
+
+    def delete_schedule(self, sid: str) -> bool:
+        with self.schedules_lock:
+            items = self.list_schedules()
+            kept = [i for i in items if i["id"] != sid]
+            if len(kept) == len(items):
+                return False
+            self._write_schedules(kept)
+            return True
+
+    def start_scheduler(self) -> None:
+        """Background loop firing due schedules into the run queue."""
+
+        def loop():
+            while True:
+                try:
+                    self._fire_due_schedules()
+                except Exception:
+                    pass
+                time.sleep(15)
+
+        self._launch(loop)
+
+    def _fire_due_schedules(self, now: float = None) -> None:
+        now = time.time() if now is None else now
+        due = []
+        with self.schedules_lock:
+            items = self.list_schedules()
+            changed = False
+            for item in items:
+                if not item.get("enabled") or item.get("next_fire", 0) > now:
+                    continue
+                due.append({"idea": item["idea"], "client_id": item.get("client_id", "")})
+                item["last_fired"] = now
+                if item.get("every_minutes"):
+                    item["next_fire"] = now + item["every_minutes"] * 60
+                else:
+                    item["enabled"] = False
+                changed = True
+            if changed:
+                self._write_schedules(items)
+        for payload in due:
+            self.enqueue(payload)
 
     # -- run queue ------------------------------------------------------------
 
@@ -592,6 +688,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_aggregate_stats(self.server.runs_root))
         if parts == ["api", "queue"]:
             return self._json({"queue": self.server.list_queue()})
+        if parts == ["api", "schedules"]:
+            return self._json({"schedules": self.server.list_schedules()})
         if parts == ["api", "ideas"]:
             return self._json({"ideas": self.server.list_ideas()})
         if parts == ["api", "clients"]:
@@ -802,6 +900,21 @@ class Handler(BaseHTTPRequestHandler):
             if not item:
                 return self._json({"error": "idea is required"}, code=400)
             return self._json(item, code=201)
+        if parts == ["api", "schedules"]:
+            data = self._read_json_body()
+            if data is None:
+                return self._json({"error": "invalid JSON"}, code=400)
+            item = self.server.save_schedule(data)
+            if not item:
+                return self._json(
+                    {"error": "idea is required and every_minutes must be 1-10080"},
+                    code=400,
+                )
+            return self._json(item, code=201)
+        if len(parts) == 4 and parts[:2] == ["api", "schedules"] and parts[3] == "delete":
+            if not self.server.delete_schedule(parts[2]):
+                return self._json({"error": "not found"}, code=404)
+            return self._json({"ok": True})
         if len(parts) == 4 and parts[:2] == ["api", "queue"] and parts[3] == "delete":
             if not self.server.dequeue(parts[2]):
                 return self._json({"error": "not queued anymore"}, code=409)
@@ -847,6 +960,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(config: Config, provider: str, host: str, port: int, runs_root: Path) -> None:
     server = CompanyServer((host, port), config, provider, runs_root)
+    server.start_scheduler()
     print(f"wukala UI on http://{host}:{port} (provider: {provider})")
     try:
         server.serve_forever()

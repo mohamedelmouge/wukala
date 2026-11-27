@@ -435,3 +435,22 @@ body {
   color: var(--muted);
   margin-top: 2px;
 }
+
+.sched-input {
+  flex: 1 1 220px;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: inherit;
+  padding: 8px 12px;
+  font: inherit;
+}
+.sched-num {
+  width: 80px;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: inherit;
+  padding: 8px 10px;
+  font: inherit;
+}

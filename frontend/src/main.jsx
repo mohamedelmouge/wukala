@@ -390,6 +390,88 @@ function QueuePanel() {
   );
 }
 
+function SchedulesPanel() {
+  const [schedules, setSchedules] = useState(null);
+  const [clients, setClients] = useState([]);
+  const [idea, setIdea] = useState("");
+  const [inMin, setInMin] = useState("");
+  const [everyMin, setEveryMin] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = () => api("/api/schedules").then((d) => setSchedules(d.schedules || [])).catch(() => setSchedules([]));
+  useEffect(() => {
+    load();
+    api("/api/clients").then((d) => setClients(d.clients || [])).catch(() => {});
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, []);
+  const add = async () => {
+    if (!idea.trim()) return;
+    setBusy(true);
+    await api("/api/schedules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        idea: idea.trim(),
+        client_id: clientId,
+        in_minutes: inMin ? Number(inMin) : 0,
+        every_minutes: everyMin ? Number(everyMin) : 0,
+      }),
+    }).catch(() => {});
+    setBusy(false);
+    setIdea(""); setInMin(""); setEveryMin("");
+    load();
+  };
+  const remove = async (id) => {
+    await api(`/api/schedules/${id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+    load();
+  };
+  const fmtNext = (ts) => {
+    const diff = Math.round(ts - Date.now() / 1000);
+    if (diff <= 0) return "دورها دلوقتي";
+    if (diff < 60) return `بعد ${diff} ثانية`;
+    const m = Math.floor(diff / 60);
+    if (m < 60) return `بعد ${m} دقيقة`;
+    const h = Math.floor(m / 60);
+    return `بعد ${h} ساعة ${m % 60 ? `و ${m % 60} دقيقة` : ""}`;
+  };
+  return (
+    <section className="panel queue-panel">
+      <h2 className="panel-title">⏰ تشغيلات مجدولة</h2>
+      <div className="idea-actions" style={{ marginBottom: 10 }}>
+        <input
+          className="sched-input"
+          type="text"
+          placeholder="فكرة تتنفذ لوحدها في معادها..."
+          value={idea}
+          onChange={(e) => setIdea(e.target.value)}
+        />
+        <select className="client-select" value={clientId} onChange={(e) => setClientId(e.target.value)}>
+          <option value="">بدون عميل</option>
+          {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <input className="sched-num" type="number" min="0" placeholder="بعد (د)" title="بعد كام دقيقة" value={inMin} onChange={(e) => setInMin(e.target.value)} />
+        <input className="sched-num" type="number" min="1" placeholder="كل (د)" title="تتكرر كل كام دقيقة" value={everyMin} onChange={(e) => setEveryMin(e.target.value)} />
+        <button type="button" className="btn btn-accent" onClick={add} disabled={busy || !idea.trim()}>⏰ جدول</button>
+      </div>
+      {schedules && schedules.filter((s) => s.enabled).length === 0 && (
+        <div className="muted small">مفيش تشغيلات مجدولة لسه.</div>
+      )}
+      {schedules && schedules.filter((s) => s.enabled).map((s) => (
+        <div key={s.id} className="queue-item">
+          <span className="inbox-text">
+            {s.idea}
+            <span className="muted small"> — {fmtNext(s.next_fire)}{s.every_minutes ? ` · بتتكرر كل ${s.every_minutes} د` : " · مرة واحدة"}</span>
+          </span>
+          <span className="inbox-actions">
+            <button type="button" className="icon-btn" title="امسح الجدولة" onClick={() => remove(s.id)}>🗑️</button>
+          </span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function IdeasInbox() {
   const [ideas, setIdeas] = useState(null);
   const [text, setText] = useState("");
@@ -557,6 +639,7 @@ function Home() {
       </section>
       <StatsStrip />
       <QueuePanel />
+      <SchedulesPanel />
       <ClientsStats runs={runs} />
       <IdeasInbox />
       <section>
