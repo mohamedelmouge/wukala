@@ -48,6 +48,9 @@ def main(argv=None) -> int:
     p_list.add_argument("--status", choices=["running", "done", "failed", "canceled"])
     p_list.add_argument("--q", help="filter by idea or note text")
     sub.add_parser("stats", help="aggregate stats across all runs")
+    p_digest = sub.add_parser("digest", help="markdown digest of recent runs")
+    p_digest.add_argument("--days", type=int, default=7, help="window in days (default 7)")
+    p_digest.add_argument("--out", help="write the markdown to this file")
     p_serve = sub.add_parser("serve", help="minimal web UI")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8000)
@@ -130,6 +133,21 @@ def main(argv=None) -> int:
         print(f"total tokens: {tokens}")
         if durations:
             print(f"avg run duration: {sum(durations) / len(durations):.0f}s")
+        return 0
+
+    if args.command == "digest":
+        from .digest import build_digest
+
+        try:
+            md = build_digest(Path("runs"), days=args.days)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        if args.out:
+            Path(args.out).write_text(md, encoding="utf-8")
+            print(f"wrote {args.out}")
+        else:
+            print(md, end="")
         return 0
 
     if args.command == "show":

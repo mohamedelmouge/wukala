@@ -10,6 +10,7 @@ the tool) and a small JSON API the app talks to.
 API:
   GET  /api/runs                      list runs, newest first
   GET  /api/stats                     aggregate stats across all runs
+  GET  /api/digest?days=N              markdown digest of the last N days
   GET  /api/schedules                 scheduled idea runs
   POST /api/schedules {"idea", "client_id"?, "in_minutes"?, "every_minutes"?}
   POST /api/schedules/<id>/delete     remove a schedule
@@ -803,6 +804,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._health()
         if parts == ["api", "stats"]:
             return self._json(_aggregate_stats(self.server.runs_root))
+        if parts == ["api", "digest"]:
+            from .digest import build_digest
+
+            query = urllib.parse.parse_qs(parsed.query)
+            try:
+                days = int((query.get("days") or ["7"])[0])
+                md = build_digest(self.server.runs_root, days=days)
+            except ValueError:
+                return self._json({"error": "days must be an integer >= 1"}, code=400)
+            return self._json({"markdown": md, "days": days})
         if parts == ["api", "doctor"]:
             return self._doctor()
         if parts == ["api", "queue"]:
