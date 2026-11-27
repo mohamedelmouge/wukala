@@ -130,3 +130,58 @@ def test_manifest_lists_all_stages(tmp_path, monkeypatch):
     for stage, _ in STAGES:
         assert stage in manifest
     assert "done" in manifest
+
+
+def make_pipeline_with_rounds(tmp_path, rounds, monkeypatch):
+    import json as _json
+
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    monkeypatch.delenv("WUKALA_BASE_URL", raising=False)
+    cfg_path = tmp_path / "wukala.config.json"
+    cfg_path.write_text(
+        _json.dumps({"pipeline": {"max_review_rounds": rounds}}), encoding="utf-8"
+    )
+    cfg = load_config(cfg_path)
+    return Pipeline(cfg, MockLLM(), runs_root=tmp_path / "runs")
+
+
+def _always_reject(system, messages):
+    if "Role key: reviewer" in system:
+        return "Still broken.\n\nVerdict: CHANGES REQUESTED: nope"
+    return MockLLM._default_response(system, messages)
+
+
+def test_max_review_rounds_zero_fails_on_first_rejection(tmp_path, monkeypatch):
+    pipe = make_pipeline_with_rounds(tmp_path, 0, monkeypatch)
+    pipe.llm = MockLLM(_always_reject)
+    state = pipe.start("idea")
+    assert state.status == "failed"
+    assert state.stages["build"].attempts == 1
+
+
+def test_max_review_rounds_custom_limit(tmp_path, monkeypatch):
+    cfg_path = tmp_path / "wukala.config.json"
+    import json as _json
+
+    cfg_path.write_text(
+        _json.dumps({"pipeline": {"max_review_rounds": 3}}), encoding="utf-8"
+    )
+    cfg = load_config(cfg_path)
+    pipe = Pipeline(cfg, MockLLM(_always_reject), runs_root=tmp_path / "runs")
+    state = pipe.start("idea")
+    assert state.status == "failed"
+    assert state.stages["build"].attempts == 4  # initial + 3 rounds
+
+
+def test_max_review_rounds_config_defaults_and_clamps(tmp_path, monkeypatch):
+    import json as _json
+
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    default_cfg = load_config(tmp_path / "missing.json")
+    assert default_cfg.max_review_rounds == 2
+
+    cfg_path = tmp_path / "wukala.config.json"
+    cfg_path.write_text(_json.dumps({"pipeline": {"max_review_rounds": 99}}))
+    assert load_config(cfg_path).max_review_rounds == 10
+    cfg_path.write_text(_json.dumps({"pipeline": {"max_review_rounds": "junk"}}))
+    assert load_config(cfg_path).max_review_rounds == 2

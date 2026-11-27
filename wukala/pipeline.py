@@ -50,7 +50,7 @@ STAGES: List[Tuple[str, str]] = [
     ("report", "reporter"),
 ]
 
-MAX_REVIEW_ROUNDS = 2
+MAX_REVIEW_ROUNDS = 2  # default; pipeline config `max_review_rounds` overrides
 MAX_FIX_ROUNDS = 3  # total dev loops from failed automated test runs
 
 ARTIFACT_NAMES: Dict[str, str] = {
@@ -233,7 +233,7 @@ class Pipeline:
 
             if stage == "review" and not verdict_passed(verdict, "APPROVED"):
                 review_round += 1
-                if review_round > MAX_REVIEW_ROUNDS:
+                if review_round > self.config.max_review_rounds:
                     state.status = "failed"
                     state.save()
                     self._activity(state, "فشلت التشغيلة: المراجعة رفضت بعد أقصى عدد محاولات")

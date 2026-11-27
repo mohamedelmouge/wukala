@@ -71,6 +71,16 @@ class Config:
         return int(self.raw.get("pipeline", {}).get("max_retries", 2))
 
     @property
+    def max_review_rounds(self) -> int:
+        """How many dev<-review fix loops a run may take before failing."""
+        raw = self.raw.get("pipeline", {}).get("max_review_rounds", 2)
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            return 2
+        return min(max(value, 0), 10)
+
+    @property
     def request_timeout(self) -> int:
         return int(self.raw.get("pipeline", {}).get("request_timeout", 600))
 
