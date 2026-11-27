@@ -556,3 +556,12 @@ body {
   min-width: 70px;
   text-align: left;
 }
+
+/* M29: artifact search + digest panels */
+.search-hit { padding: 8px 0; border-bottom: 1px solid var(--line, #22304d); }
+.search-hit:last-child { border-bottom: none; }
+.search-hit-head { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 3px; }
+.search-hit-snippet { opacity: 0.9; }
+.digest-controls { align-items: center; }
+.digest-days { max-width: 76px; }
+.digest-md { background: #131c30; border: 1px solid #22304d; border-radius: 10px; padding: 14px; font-size: 0.78rem; line-height: 1.8; max-height: 420px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }

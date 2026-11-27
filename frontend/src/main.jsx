@@ -309,6 +309,100 @@ function IdeaForm() {
   );
 }
 
+
+function ArtifactSearchPanel() {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (!q.trim()) return;
+    setBusy(true);
+    try {
+      const d = await api(`/api/search?q=${encodeURIComponent(q.trim())}&limit=30`);
+      setResults(d.matches || []);
+    } catch {
+      setResults([]);
+    }
+    setBusy(false);
+  };
+  return (
+    <section className="panel">
+      <h2 className="panel-title">🔎 دوّر جوّه شغل الشركة</h2>
+      <div className="inbox-add">
+        <input
+          value={q}
+          placeholder="كلمة أو كود... مثلاً: حجز، السوق، def test"
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") run(); }}
+        />
+        <button type="button" className="btn" onClick={run} disabled={busy || !q.trim()}>
+          {busy ? <Spinner /> : "🔍"} بحث
+        </button>
+      </div>
+      {results && results.length === 0 && <div className="empty">مفيش نتائج مطابقة.</div>}
+      {results && results.length > 0 && (
+        <div className="inbox-list">
+          {results.map((m, i) => (
+            <div key={i} className="search-hit">
+              <div className="search-hit-head">
+                <a className="small" href={`#/run/${m.run_id}`}>{m.run_id}</a>
+                <span className="muted small ltr">{m.file}:{m.line_no}</span>
+              </div>
+              <div className="small search-hit-snippet">{m.snippet}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function DigestPanel() {
+  const [days, setDays] = useState("7");
+  const [client, setClient] = useState("");
+  const [md, setMd] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    setBusy(true);
+    const params = new URLSearchParams();
+    params.set("days", days || "7");
+    if (client.trim()) params.set("client", client.trim());
+    try {
+      const d = await api(`/api/digest?${params}`);
+      setMd(d.markdown || "");
+    } catch {
+      setMd(null);
+    }
+    setBusy(false);
+  };
+  return (
+    <section className="panel">
+      <h2 className="panel-title">📊 تقرير الفترة</h2>
+      <div className="inbox-add digest-controls">
+        <input
+          className="digest-days"
+          type="number"
+          min="1"
+          value={days}
+          title="عدد الأيام"
+          onChange={(e) => setDays(e.target.value)}
+        />
+        <span className="muted small">يوم</span>
+        <input
+          value={client}
+          placeholder="اسم العميل (اختياري)"
+          onChange={(e) => setClient(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") load(); }}
+        />
+        <button type="button" className="btn" onClick={load} disabled={busy}>
+          {busy ? <Spinner /> : "📊"} اطلع التقرير
+        </button>
+      </div>
+      {md && <pre className="digest-md ltr-fix">{md}</pre>}
+    </section>
+  );
+}
+
 function RunCard({ run, compareMode, picked, onPick, onChanged }) {
   if (compareMode) {
     return (
@@ -736,6 +830,8 @@ function Home() {
       <SchedulesPanel />
       <ClientsStats runs={runs} />
       <IdeasInbox />
+      <ArtifactSearchPanel />
+      <DigestPanel />
       <section>
         <div className="runs-head">
           <h2 className="section-title">التشغيلات</h2>
