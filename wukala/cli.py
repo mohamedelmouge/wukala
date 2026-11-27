@@ -90,7 +90,8 @@ def main(argv=None) -> int:
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8000)
     p_serve.add_argument("--provider", choices=["openai", "mock"], default="openai")
-    p_serve.add_argument("--django", action="store_true", help="use the Django backend (port in progress)")
+    p_serve.add_argument("--legacy", action="store_true", help="use the old stdlib backend instead of Django")
+    p_serve.add_argument("--django", action="store_true", help=argparse.SUPPRESS)  # accepted alias, now the default
     p_show = sub.add_parser("show", help="show one run")
     p_show.add_argument("run_id")
     sub.add_parser("roles", help="list roles and their models")
@@ -130,14 +131,14 @@ def main(argv=None) -> int:
         return 0 if state.status == "done" else 1
 
     if args.command == "serve":
-        if args.django:
-            from .dj.runner import serve_django
-
-            serve_django(config, args.provider, args.host, args.port, Path("runs"))
-        else:
+        if args.legacy:
             from .web import serve
 
             serve(config, args.provider, args.host, args.port, Path("runs"))
+        else:
+            from .dj.runner import serve_django
+
+            serve_django(config, args.provider, args.host, args.port, Path("runs"))
         return 0
 
     if args.command == "cleanup":
