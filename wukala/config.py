@@ -1,0 +1,89 @@
+"""Config loading and per-role model resolution.
+
+Config is a single JSON file (default: wukala.config.json next to the
+project, overridable with --config or WUKALA_CONFIG). Everything about
+*which model plays which role* lives there, so upgrading hardware later
+means editing one file, not the code.
+
+Shape:
+{
+  "endpoint": {"base_url": "http://localhost:11434/v1", "api_key": "ollama"},
+  "models": {"default": "qwen2.5-coder:1.5b", "planner": "qwen2.5-coder:1.5b"},
+  "roles": {"po": {"model": "planner", "temperature": 0.4}, ...},
+  "pipeline": {"max_retries": 2}
+}
+
+Resolution rules, in order:
+1. role.model -> key in "models" -> model name
+2. role.model that is not a known key is treated as a literal model name
+3. missing role config falls back to models.default
+
+Environment overrides (useful for a LAN model server):
+  WUKALA_BASE_URL  -> endpoint.base_url
+  WUKALA_MODEL     -> every role's model (quick "try a bigger model" switch)
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict
+
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "wukala.config.json"
+
+DEFAULTS: Dict[str, Any] = {
+    "endpoint": {"base_url": "http://localhost:11434/v1", "api_key": "ollama"},
+    "models": {"default": "qwen2.5-coder:1.5b"},
+    "roles": {},
+    "pipeline": {"max_retries": 2, "request_timeout": 600},
+}
+
+
+@dataclass
+class Config:
+    raw: Dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULTS)))
+    path: Path | None = None
+
+    @property
+    def base_url(self) -> str:
+        return os.environ.get("WUKALA_BASE_URL") or self.raw["endpoint"]["base_url"]
+
+    @property
+    def api_key(self) -> str:
+        return self.raw["endpoint"].get("api_key", "ollama")
+
+    @property
+    def max_retries(self) -> int:
+        return int(self.raw.get("pipeline", {}).get("max_retries", 2))
+
+    @property
+    def request_timeout(self) -> int:
+        return int(self.raw.get("pipeline", {}).get("request_timeout", 600))
+
+    def model_for(self, role_key: str) -> str:
+        override = os.environ.get("WUKALA_MODEL")
+        if override:
+            return override
+        role_cfg = self.raw.get("roles", {}).get(role_key, {})
+        ref = role_cfg.get("model", "default")
+        models = self.raw.get("models", {})
+        return models.get(ref, ref)
+
+    def temperature_for(self, role_key: str, fallback: float = 0.2) -> float:
+        role_cfg = self.raw.get("roles", {}).get(role_key, {})
+        return float(role_cfg.get("temperature", fallback))
+
+
+def load_config(path: str | os.PathLike | None = None) -> Config:
+    cfg_path = Path(path or os.environ.get("WUKALA_CONFIG") or DEFAULT_CONFIG_PATH)
+    raw: Dict[str, Any] = json.loads(json.dumps(DEFAULTS))
+    if cfg_path.exists():
+        user = json.loads(cfg_path.read_text(encoding="utf-8"))
+        for key, value in user.items():
+            if isinstance(value, dict) and isinstance(raw.get(key), dict):
+                raw[key].update(value)
+            else:
+                raw[key] = value
+    return Config(raw=raw, path=cfg_path)

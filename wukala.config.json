@@ -1,0 +1,25 @@
+{
+  "endpoint": {
+    "base_url": "http://localhost:11434/v1",
+    "api_key": "ollama"
+  },
+  "models": {
+    "default": "qwen2.5-coder:1.5b",
+    "planner": "qwen2.5-coder:1.5b",
+    "coder": "qwen2.5-coder:1.5b"
+  },
+  "roles": {
+    "researcher":   { "model": "planner", "temperature": 0.4 },
+    "po":           { "model": "planner", "temperature": 0.4 },
+    "scrum_master": { "model": "planner", "temperature": 0.3 },
+    "architect":    { "model": "planner", "temperature": 0.3 },
+    "dev":          { "model": "coder",   "temperature": 0.1 },
+    "reviewer":     { "model": "coder",   "temperature": 0.1 },
+    "qa":           { "model": "coder",   "temperature": 0.1 },
+    "devops":       { "model": "planner", "temperature": 0.3 }
+  },
+  "pipeline": {
+    "max_retries": 2,
+    "request_timeout": 600
+  }
+}

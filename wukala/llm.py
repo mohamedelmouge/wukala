@@ -1,0 +1,125 @@
+"""LLM access.
+
+Two interchangeable clients, both exposing chat(model, messages, ...) -> str:
+
+- OpenAICompatibleClient: talks to any OpenAI-compatible /chat/completions
+  endpoint (Ollama's default on :11434/v1, vLLM, llama.cpp server, LM Studio)
+  using only urllib, so nothing needs installing on the model machine or
+  the machine running wukala.
+- MockLLM: deterministic offline client used by the test-suite and by
+  `wukala run --provider mock` so the whole pipeline can be exercised on
+  any machine with no GPU at all.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from typing import Callable, Dict, List, Optional
+
+Message = Dict[str, str]
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+class OpenAICompatibleClient:
+    def __init__(self, base_url: str, api_key: str = "ollama", timeout: int = 600):
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.timeout = timeout
+
+    def chat(
+        self,
+        model: str,
+        messages: List[Message],
+        temperature: float = 0.2,
+        max_tokens: Optional[int] = None,
+    ) -> str:
+        payload: Dict[str, object] = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "stream": False,
+        }
+        if max_tokens:
+            payload["max_tokens"] = max_tokens
+        req = urllib.request.Request(
+            self.base_url + "/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.api_key}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.URLError as exc:
+            raise LLMError(
+                f"cannot reach model server at {self.base_url}: {exc}. "
+                "Is Ollama (or vLLM) running and reachable over the network?"
+            ) from exc
+        try:
+            return body["choices"][0]["message"]["content"]
+        except (KeyError, IndexError) as exc:
+            raise LLMError(f"unexpected response from model server: {body!r}") from exc
+
+    def list_models(self) -> List[str]:
+        req = urllib.request.Request(self.base_url + "/models", method="GET")
+        req.add_header("Authorization", f"Bearer {self.api_key}")
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.URLError as exc:
+            raise LLMError(f"cannot reach model server at {self.base_url}: {exc}") from exc
+        return [m.get("id", "") for m in body.get("data", [])]
+
+
+class MockLLM:
+    """Offline stand-in. Deterministic so tests and demos are reproducible."""
+
+    def __init__(self, responder: Optional[Callable[[str, List[Message]], str]] = None):
+        self.responder = responder or self._default_response
+        self.calls: List[Dict[str, object]] = []
+
+    def chat(
+        self,
+        model: str,
+        messages: List[Message],
+        temperature: float = 0.2,
+        max_tokens: Optional[int] = None,
+    ) -> str:
+        self.calls.append({"model": model, "messages": messages})
+        system = next((m["content"] for m in messages if m["role"] == "system"), "")
+        return self.responder(system, messages)
+
+    @staticmethod
+    def _default_response(system: str, messages: List[Message]) -> str:
+        import re
+
+        m = re.search(r"Role key:\s*(\w+)", system)
+        tag = m.group(1) if m else "agent"
+        if tag == "dev":
+            return (
+                "Here is the implementation.\n\n"
+                "```path:main.py\n"
+                "def main():\n"
+                "    print('hello from wukala')\n\n"
+                "if __name__ == '__main__':\n"
+                "    main()\n"
+                "```\n"
+            )
+        if tag == "qa":
+            return (
+                "```path:tests/test_main.py\n"
+                "def test_placeholder():\n"
+                "    assert True\n"
+                "```\n\nVerdict: PASS"
+            )
+        if tag == "reviewer":
+            return "Review complete.\n\nVerdict: APPROVED"
+        return f"[{tag}] mock deliverable based on the provided context."

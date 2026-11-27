@@ -1,0 +1,131 @@
+import json
+
+from wukala.config import load_config
+from wukala.llm import MockLLM
+from wukala.pipeline import STAGES, Pipeline, run_manifest
+
+
+def make_pipeline(tmp_path, llm=None, monkeypatch=None):
+    if monkeypatch:
+        monkeypatch.delenv("WUKALA_MODEL", raising=False)
+        monkeypatch.delenv("WUKALA_BASE_URL", raising=False)
+        monkeypatch.chdir(tmp_path)
+    cfg = load_config(tmp_path / "missing.json")
+    return Pipeline(cfg, llm or MockLLM(), runs_root=tmp_path / "runs")
+
+
+def test_full_run_produces_tested_deliverable(tmp_path, monkeypatch):
+    pipe = make_pipeline(tmp_path, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق لتتبع المصاريف اليومية")
+
+    assert state.status == "done"
+    for stage, _ in STAGES:
+        assert state.stages[stage].status == "done", stage
+
+    deliverable = state.dir / "deliverable"
+    assert (deliverable / "main.py").exists()
+    assert (deliverable / "tests" / "test_main.py").exists()
+    assert (deliverable / "README.md").exists()
+
+    # every stage saved an artifact and the state file round-trips
+    assert (state.dir / "01-research.md").exists()
+    reloaded = type(state).load(state.dir)
+    assert reloaded.status == "done"
+    assert reloaded.idea == state.idea
+
+
+def test_each_stage_uses_its_configured_model(tmp_path, monkeypatch):
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(
+        json.dumps(
+            {
+                "models": {"planner": "planner-model", "coder": "coder-model"},
+                "roles": {
+                    "researcher": {"model": "planner"},
+                    "po": {"model": "planner"},
+                    "scrum_master": {"model": "planner"},
+                    "architect": {"model": "planner"},
+                    "dev": {"model": "coder"},
+                    "reviewer": {"model": "coder"},
+                    "qa": {"model": "coder"},
+                    "devops": {"model": "planner"},
+                },
+            }
+        )
+    )
+    monkeypatch.chdir(tmp_path)
+    mock = MockLLM()
+    pipe = Pipeline(load_config(cfg_file), mock, runs_root=tmp_path / "runs")
+    state = pipe.start("idea")
+
+    models_by_stage = {stage: state.stages[stage].model for stage, _ in STAGES}
+    assert models_by_stage["build"] == "coder-model"
+    assert models_by_stage["research"] == "planner-model"
+    assert models_by_stage["delivery"] == "planner-model"
+
+
+def test_review_rejection_loops_back_to_dev(tmp_path, monkeypatch):
+    reviews = []
+
+    def responder(system, messages):
+        if "Role key: reviewer" in system:
+            reviews.append(1)
+            if len(reviews) == 1:
+                return "Found a bug.\n\nVerdict: CHANGES REQUESTED: fix input validation"
+            return "Looks good now.\n\nVerdict: APPROVED"
+        return MockLLM._default_response(system, messages)
+
+    pipe = make_pipeline(tmp_path, llm=MockLLM(responder), monkeypatch=monkeypatch)
+    state = pipe.start("idea")
+    assert state.status == "done"
+    assert len(reviews) == 2
+    assert state.stages["build"].attempts == 2
+
+
+def test_run_fails_after_max_review_rounds(tmp_path, monkeypatch):
+    def responder(system, messages):
+        if "Role key: reviewer" in system:
+            return "Still broken.\n\nVerdict: CHANGES REQUESTED: nope"
+        return MockLLM._default_response(system, messages)
+
+    pipe = make_pipeline(tmp_path, llm=MockLLM(responder), monkeypatch=monkeypatch)
+    state = pipe.start("idea")
+    assert state.status == "failed"
+    assert state.stages["build"].attempts == 3  # initial + 2 review rounds
+
+
+def test_resume_skips_completed_stages(tmp_path, monkeypatch):
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    monkeypatch.delenv("WUKALA_BASE_URL", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    def stop_at_build(system, messages):
+        if "Role key: dev" in system:
+            raise RuntimeError("simulated crash")
+        return MockLLM._default_response(system, messages)
+
+    cfg = load_config(tmp_path / "missing.json")
+    try:
+        Pipeline(cfg, MockLLM(stop_at_build), runs_root=tmp_path / "runs").start("idea")
+        assert False, "should have raised"
+    except RuntimeError:
+        pass
+
+    run_id = next((tmp_path / "runs").iterdir()).name
+    good = MockLLM()
+    state = Pipeline(cfg, good, runs_root=tmp_path / "runs").resume(run_id)
+    assert state.status == "done"
+    # stages before build were not re-run: only one research/product/... call each
+    systems = [c["messages"][0]["content"] for c in good.calls]
+    assert sum("Role key: po." in s for s in systems) == 0
+    assert sum("Role key: dev." in s for s in systems) == 1
+
+
+def test_manifest_lists_all_stages(tmp_path, monkeypatch):
+    pipe = make_pipeline(tmp_path, monkeypatch=monkeypatch)
+    state = pipe.start("idea")
+    manifest = run_manifest(state)
+    for stage, _ in STAGES:
+        assert stage in manifest
+    assert "done" in manifest

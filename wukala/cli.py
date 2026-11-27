@@ -1,0 +1,107 @@
+"""Command line interface.
+
+  wukala run "فكرة العميل"      start a run (add --provider mock to try with no GPU)
+  wukala run --resume <run_id>  continue a failed/interrupted run
+  wukala list                   list runs
+  wukala show <run_id>          show a run's stage status
+  wukala roles                  list the Scrum roles and their configured models
+  wukala doctor                 check the model server is reachable and list models
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .config import load_config
+from .llm import LLMError, MockLLM, OpenAICompatibleClient
+from .pipeline import Pipeline, STAGE_TITLES_AR, run_manifest
+from .roles import ROLES
+from .state import list_runs
+
+
+def _make_llm(args, config):
+    if getattr(args, "provider", "openai") == "mock":
+        return MockLLM()
+    return OpenAICompatibleClient(
+        config.base_url, api_key=config.api_key, timeout=config.request_timeout
+    )
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="wukala")
+    parser.add_argument("--config", help="path to config JSON")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_run = sub.add_parser("run", help="start or resume a run")
+    p_run.add_argument("idea", nargs="?", help="the client's idea")
+    p_run.add_argument("--resume", metavar="RUN_ID", help="resume an existing run")
+    p_run.add_argument(
+        "--provider",
+        choices=["openai", "mock"],
+        default="openai",
+        help="openai = your model server (Ollama/vLLM); mock = offline demo",
+    )
+
+    sub.add_parser("list", help="list runs")
+    p_show = sub.add_parser("show", help="show one run")
+    p_show.add_argument("run_id")
+    sub.add_parser("roles", help="list roles and their models")
+    sub.add_parser("doctor", help="check the model server")
+
+    args = parser.parse_args(argv)
+    config = load_config(args.config)
+
+    if args.command == "run":
+        if not args.resume and not args.idea:
+            p_run.error("give an idea, or --resume a run id")
+        llm = _make_llm(args, config)
+        pipe = Pipeline(config, llm, progress=lambda m: print(m, flush=True))
+        try:
+            state = pipe.resume(args.resume) if args.resume else pipe.start(args.idea)
+        except LLMError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print()
+        print(run_manifest(state))
+        return 0 if state.status == "done" else 1
+
+    if args.command == "list":
+        runs = list_runs()
+        print("\n".join(runs) if runs else "no runs yet")
+        return 0
+
+    if args.command == "show":
+        from .state import RunState
+
+        state = RunState.load(Path("runs") / args.run_id)
+        print(run_manifest(state))
+        return 0
+
+    if args.command == "roles":
+        for role in ROLES:
+            model = config.model_for(role.key)
+            print(f"{role.key:13s} {role.title_ar:14s} {role.title:15s} model={model}")
+        return 0
+
+    if args.command == "doctor":
+        client = OpenAICompatibleClient(config.base_url, api_key=config.api_key)
+        try:
+            models = client.list_models()
+        except LLMError as exc:
+            print(f"NOT OK: {exc}", file=sys.stderr)
+            return 1
+        print(f"OK: {config.base_url} reachable, {len(models)} model(s):")
+        for m in models:
+            print(f"  - {m}")
+        missing = [r.key for r in ROLES if config.model_for(r.key) not in models]
+        if missing and models:
+            print("warning: configured model not pulled yet for roles: " + ", ".join(missing))
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

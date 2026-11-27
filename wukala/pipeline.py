@@ -1,0 +1,264 @@
+"""The pipeline: one client idea in, a tested deliverable out.
+
+Stages, each owned by one Scrum role:
+
+  research   -> researcher:  research note
+  product    -> po:          brief + user stories
+  sprint     -> scrum_master: prioritized backlog + sprint goal
+  design     -> architect:   technical design + file plan
+  build      -> dev:         code files (written into the run's deliverable/)
+  review     -> reviewer:    review verdict (CHANGES REQUESTED loops back to
+                             the dev, up to `max_review_rounds`)
+  qa         -> qa:          test files + PASS/FAIL verdict
+  delivery   -> devops:      README for the deliverable
+
+Every stage output is saved as an artifact file in the run directory, the
+state is persisted after each stage, and a failed run can be resumed with
+`wukala run --resume <run_id>`.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Tuple
+
+from .config import Config
+from .llm import Message
+from .parse import extract_files, strip_verdict, verdict_passed
+from .roles import ROLE_BY_KEY
+from .state import RunState, StageRecord
+
+STAGES: List[Tuple[str, str]] = [
+    ("research", "researcher"),
+    ("product", "po"),
+    ("sprint", "scrum_master"),
+    ("design", "architect"),
+    ("build", "dev"),
+    ("review", "reviewer"),
+    ("qa", "qa"),
+    ("delivery", "devops"),
+]
+
+MAX_REVIEW_ROUNDS = 2
+
+ARTIFACT_NAMES: Dict[str, str] = {
+    "research": "01-research.md",
+    "product": "02-product.md",
+    "sprint": "03-sprint-backlog.md",
+    "design": "04-design.md",
+    "review": "06-review.md",
+    "qa": "07-qa.md",
+    "delivery": "deliverable/README.md",
+}
+
+STAGE_TITLES_AR: Dict[str, str] = {
+    "research": "البحث",
+    "product": "قصص المستخدم",
+    "sprint": "خطة السبرينت",
+    "design": "التصميم",
+    "build": "البرمجة",
+    "review": "المراجعة",
+    "qa": "الاختبار",
+    "delivery": "التسليم",
+}
+
+ProgressFn = Callable[[str], None]
+
+
+def _artifact_text(state: RunState, stage: str) -> str:
+    rec = state.stages.get(stage)
+    if not rec or not rec.artifact:
+        return ""
+    path = state.dir / rec.artifact
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def _context(state: RunState, upto: str) -> str:
+    parts = [f"CLIENT IDEA:\n{state.idea}"]
+    labels = {
+        "research": "RESEARCH NOTE",
+        "product": "PRODUCT BRIEF AND USER STORIES",
+        "sprint": "SPRINT BACKLOG",
+        "design": "TECHNICAL DESIGN",
+        "build": "IMPLEMENTATION",
+        "review": "CODE REVIEW",
+        "qa": "QA RESULT",
+    }
+    for stage, _ in STAGES:
+        if stage == upto:
+            break
+        if stage == "build":
+            text = _deliverable_listing(state)
+        else:
+            text = _artifact_text(state, stage)
+        if text:
+            parts.append(f"{labels[stage]}:\n{text}")
+    return "\n\n".join(parts)
+
+
+def _deliverable_listing(state: RunState) -> str:
+    deliv = state.dir / "deliverable"
+    if not deliv.exists():
+        return ""
+    chunks = []
+    for path in sorted(deliv.rglob("*")):
+        if path.is_file():
+            rel = path.relative_to(deliv)
+            chunks.append(f"--- {rel} ---\n{path.read_text(encoding='utf-8')}")
+    return "\n".join(chunks)
+
+
+class Pipeline:
+    def __init__(
+        self,
+        config: Config,
+        llm,
+        runs_root: Path = Path("runs"),
+        progress: Optional[ProgressFn] = None,
+    ):
+        self.config = config
+        self.llm = llm
+        self.runs_root = runs_root
+        self.progress = progress or (lambda msg: None)
+
+    def start(self, idea: str) -> RunState:
+        state = RunState.new(idea, runs_root=self.runs_root)
+        return self._execute(state)
+
+    def resume(self, run_id: str) -> RunState:
+        state = RunState.load(self.runs_root / run_id)
+        return self._execute(state)
+
+    # -- internals ---------------------------------------------------------
+
+    def _execute(self, state: RunState) -> RunState:
+        review_round = 0
+        idx = self._next_stage_index(state)
+        while idx < len(STAGES):
+            stage, role_key = STAGES[idx]
+            role = ROLE_BY_KEY[role_key]
+            self.progress(f"[{stage}] {role.title} ({role.title_ar}) working...")
+            output = self._run_stage(state, stage, role_key)
+
+            if stage == "build":
+                self._write_code_files(state, output, fallback=True)
+                artifact = self._save_artifact(state, stage, "05-build-log.md", output)
+            elif stage == "qa":
+                self._write_code_files(state, output)
+                artifact = self._save_artifact(
+                    state, stage, ARTIFACT_NAMES.get(stage, f"{stage}.md"), output
+                )
+            elif stage == "delivery":
+                self._write_delivery_readme(state, output)
+                artifact = ARTIFACT_NAMES[stage]
+            else:
+                artifact = self._save_artifact(
+                    state, stage, ARTIFACT_NAMES.get(stage, f"{stage}.md"), output
+                )
+
+            verdict = strip_verdict(output)
+            rec = state.stages[stage]
+            rec.status = "done"
+            rec.artifact = artifact
+            first_line = output.strip().splitlines()[0][:120] if output.strip() else ""
+            rec.summary = verdict or first_line
+            state.save()
+
+            if stage == "review" and not verdict_passed(verdict, "APPROVED"):
+                review_round += 1
+                if review_round > MAX_REVIEW_ROUNDS:
+                    state.status = "failed"
+                    state.save()
+                    self.progress("review did not approve after max rounds; run failed")
+                    return state
+                self.progress(f"review requested changes (round {review_round}); back to the dev")
+                idx = STAGES.index(("build", "dev"))
+                continue
+            if stage == "review" and review_round:
+                review_round = 0
+            idx += 1
+
+        state.status = "done"
+        state.save()
+        self.progress(f"done -> {state.dir / 'deliverable'}")
+        return state
+
+    def _next_stage_index(self, state: RunState) -> int:
+        for i, (stage, _) in enumerate(STAGES):
+            if state.stages.get(stage) is None or state.stages[stage].status != "done":
+                return i
+        return len(STAGES)
+
+    def _run_stage(self, state: RunState, stage: str, role_key: str) -> str:
+        role = ROLE_BY_KEY[role_key]
+        model = self.config.model_for(role_key)
+        temperature = self.config.temperature_for(role_key)
+        rec = state.stages.get(stage) or StageRecord(stage=stage, role=role_key, model=model)
+        rec.status = "running"
+        rec.attempts += 1
+        state.stages[stage] = rec
+        state.save()
+
+        messages: List[Message] = [
+            {"role": "system", "content": role.system_prompt},
+            {"role": "user", "content": _context(state, upto=stage)},
+        ]
+        if stage == "build":
+            messages[0]["content"] += (
+                " Implement the sprint backlog now. If a code review follows, "
+                "address its findings."
+            )
+            review = _artifact_text(state, "review")
+            if review:
+                messages.append(
+                    {"role": "user", "content": f"CODE REVIEW FINDINGS TO FIX:\n{review}"}
+                )
+        output = self.llm.chat(model, messages, temperature=temperature)
+        rec.finished_at = time.time()
+        return output
+
+    def _save_artifact(self, state: RunState, stage: str, name: str, content: str) -> str:
+        path = state.dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return name
+
+    def _write_code_files(self, state: RunState, output: str, fallback: bool = False) -> None:
+        files = extract_files(output)
+        if not files:
+            if fallback:
+                files = [("main.py", output if output.strip() else "# empty\n")]
+            else:
+                return
+        deliv = state.dir / "deliverable"
+        deliv.mkdir(parents=True, exist_ok=True)
+        for rel, content in files:
+            target = deliv / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+
+    def _write_delivery_readme(self, state: RunState, output: str) -> None:
+        files = extract_files(output)
+        readme = None
+        for rel, content in files:
+            if rel.lower().endswith("readme.md"):
+                readme = content
+                break
+        if readme is None:
+            readme = output.strip() + "\n"
+        deliv = state.dir / "deliverable"
+        deliv.mkdir(parents=True, exist_ok=True)
+        (deliv / "README.md").write_text(readme, encoding="utf-8")
+
+
+def run_manifest(state: RunState) -> str:
+    lines = [f"run: {state.run_id}", f"idea: {state.idea}", f"status: {state.status}", ""]
+    for stage, _ in STAGES:
+        rec = state.stages.get(stage)
+        if rec:
+            lines.append(f"{stage:9s} {rec.status:8s} model={rec.model}  {rec.summary}")
+        else:
+            lines.append(f"{stage:9s} pending")
+    return "\n".join(lines)
