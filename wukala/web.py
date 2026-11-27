@@ -71,6 +71,8 @@ class CompanyServer(ThreadingHTTPServer):
         self.pump_lock = threading.Lock()
         self.schedules_path = runs_root.parent / "wukala.schedules.json"
         self.schedules_lock = threading.RLock()
+        self.pins_path = runs_root.parent / "wukala.pins.json"
+        self.pins_lock = threading.RLock()
 
     def make_pipeline(self) -> Pipeline:
         llm = (
@@ -247,6 +249,30 @@ class CompanyServer(ThreadingHTTPServer):
             idea, client_name=client_name, client=client, on_done=lambda st: self._pump_queue()
         )
         return run_id
+
+    # -- pinned runs ----------------------------------------------------------
+
+    def list_pins(self) -> list:
+        with self.pins_lock:
+            try:
+                return json.loads(self.pins_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return []
+
+    def toggle_pin(self, run_id: str) -> bool:
+        """Pin/unpin a run. Returns the new pinned state."""
+        with self.pins_lock:
+            pins = self.list_pins()
+            if run_id in pins:
+                pins = [p for p in pins if p != run_id]
+                pinned = False
+            else:
+                pins.append(run_id)
+                pinned = True
+            self.pins_path.write_text(
+                json.dumps(pins, ensure_ascii=False), encoding="utf-8"
+            )
+            return pinned
 
     # -- scheduled runs ------------------------------------------------------
 
@@ -736,6 +762,10 @@ class Handler(BaseHTTPRequestHandler):
                 if q and q not in state.idea.lower():
                     continue
                 runs.append(_run_summary(state))
+            pins = set(self.server.list_pins())
+            for summary in runs:
+                summary["pinned"] = summary["id"] in pins
+            runs.sort(key=lambda r: (not r["pinned"]))
             return self._json({"runs": runs})
         if len(parts) == 3 and parts[:2] == ["api", "runs"]:
             state = self._load_state(parts[2])
@@ -942,6 +972,11 @@ class Handler(BaseHTTPRequestHandler):
                     {"error": "only a failed, inactive run can be resumed"}, code=409
                 )
             return self._json({"ok": True, "id": parts[2]})
+        if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "pin":
+            state = self._load_state(parts[2])
+            if not state:
+                return self._not_found()
+            return self._json({"pinned": self.server.toggle_pin(parts[2])})
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "delete":
             if not self.server.delete_run(parts[2]):
                 return self._json({"error": "cannot delete this run"}, code=409)

@@ -482,3 +482,23 @@ body {
   padding: 8px 12px;
   font: inherit;
 }
+
+.run-card.pinned {
+  border-color: var(--accent);
+}
+.run-card-top-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pin-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 0.95rem;
+  opacity: 0.45;
+  padding: 0;
+}
+.pin-btn.on, .pin-btn:hover {
+  opacity: 1;
+}

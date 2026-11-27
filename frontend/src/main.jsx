@@ -330,11 +330,26 @@ function RunCard({ run, compareMode, picked, onPick }) {
       </div>
     );
   }
+  const togglePin = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    api(`/api/runs/${run.id}/pin`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+  };
   return (
-    <a className="run-card" href={`#/run/${run.id}`}>
+    <a className={`run-card ${run.pinned ? "pinned" : ""}`} href={`#/run/${run.id}`}>
       <div className="run-card-top">
         <Pill status={run.status} />
-        <span className="muted small">{timeAgo(run.created_at)}</span>
+        <span className="run-card-top-left">
+          <button
+            type="button"
+            className={`pin-btn ${run.pinned ? "on" : ""}`}
+            title={run.pinned ? "شيل التثبيت" : "ثبّت فوق"}
+            onClick={togglePin}
+          >
+            {run.pinned ? "📌" : "📍"}
+          </button>
+          <span className="muted small">{timeAgo(run.created_at)}</span>
+        </span>
       </div>
       <div className="run-card-idea">{run.idea}</div>
       <div className="run-card-bottom">
