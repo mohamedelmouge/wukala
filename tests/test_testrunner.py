@@ -1,7 +1,9 @@
+import json
 import shutil
 
 import pytest
 
+import wukala.pipeline as pipeline_mod
 from wukala.config import load_config
 from wukala.llm import MockLLM
 from wukala.pipeline import Pipeline
@@ -15,6 +17,8 @@ DEV_CODE = (
     "    return a + b\n"
     "```\n"
 )
+
+HOST_EXEC = {"run_tests": True, "test_runner": "host", "allow_host_execution": True}
 
 
 def qa_responder(fail_times):
@@ -45,12 +49,13 @@ def qa_responder(fail_times):
     return responder
 
 
-def make_pipeline(tmp_path, monkeypatch, responder):
+def make_pipeline(tmp_path, monkeypatch, responder=None, pipeline_cfg=None):
     monkeypatch.delenv("WUKALA_MODEL", raising=False)
     monkeypatch.delenv("WUKALA_BASE_URL", raising=False)
     monkeypatch.chdir(tmp_path)
-    cfg = load_config(tmp_path / "missing.json")
-    return Pipeline(cfg, MockLLM(responder), runs_root=tmp_path / "runs")
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": HOST_EXEC if pipeline_cfg is None else pipeline_cfg}))
+    return Pipeline(load_config(cfg_file), MockLLM(responder or qa_responder(0)), runs_root=tmp_path / "runs")
 
 
 def test_failing_tests_loop_back_to_dev_then_pass(tmp_path, monkeypatch):
@@ -76,3 +81,45 @@ def test_green_tests_recorded(tmp_path, monkeypatch):
     assert state.status == "done"
     assert state.stages["build"].attempts == 1
     assert (state.dir / "08-test-results.txt").exists()
+
+
+# -- security defaults -------------------------------------------------------
+
+
+def test_execution_skipped_by_default(tmp_path, monkeypatch):
+    """With a stock config nothing is executed; the run completes and the log
+    says SKIPPED, never passed."""
+    pipe = make_pipeline(tmp_path, monkeypatch, pipeline_cfg={})
+    state = pipe.start("calculator")
+    assert state.status == "done"
+    assert state.stages["build"].attempts == 1  # no fix loop without execution
+    log = (state.dir / "08-test-results.txt").read_text()
+    assert "SKIPPED" in log
+    assert "passed" not in log.lower()
+
+
+def test_host_runner_requires_explicit_flag(tmp_path, monkeypatch):
+    pipe = make_pipeline(
+        tmp_path,
+        monkeypatch,
+        pipeline_cfg={"run_tests": True, "test_runner": "host"},  # no allow_host_execution
+    )
+    state = pipe.start("calculator")
+    assert state.status == "done"
+    log = (state.dir / "08-test-results.txt").read_text()
+    assert "SKIPPED" in log
+    assert "allow_host_execution" in log
+
+
+def test_docker_runner_missing_docker_skips(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline_mod.shutil, "which", lambda name: None)
+    pipe = make_pipeline(
+        tmp_path,
+        monkeypatch,
+        pipeline_cfg={"run_tests": True, "test_runner": "docker"},
+    )
+    state = pipe.start("calculator")
+    assert state.status == "done"
+    log = (state.dir / "08-test-results.txt").read_text()
+    assert "SKIPPED" in log
+    assert "docker" in log

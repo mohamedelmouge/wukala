@@ -49,7 +49,9 @@
   "pipeline": {
     "max_retries": 2,
     "request_timeout": 600,
-    "run_tests": true,
+    "run_tests": false,
+    "test_runner": "none",
+    "allow_host_execution": false,
     "test_timeout": 300
   }
 }

@@ -37,7 +37,19 @@ DEFAULTS: Dict[str, Any] = {
     "endpoint": {"base_url": "http://localhost:11434/v1", "api_key": "ollama"},
     "models": {"default": "qwen2.5-coder:1.5b"},
     "roles": {},
-    "pipeline": {"max_retries": 2, "request_timeout": 600},
+    "pipeline": {
+        "max_retries": 2,
+        "request_timeout": 600,
+        # Executing AI-generated tests means running AI-generated code.
+        # Off by default: the QA stage then reports "skipped", never "passed".
+        "run_tests": False,
+        # "none" (never execute), "docker" (isolated container, no network), or
+        # "host" (this machine, same permissions as you - dangerous with
+        # generated code; requires allow_host_execution: true).
+        "test_runner": "none",
+        "allow_host_execution": False,
+        "test_timeout": 300,
+    },
 }
 
 

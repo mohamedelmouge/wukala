@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import threading
 import sys
@@ -203,14 +204,14 @@ class Pipeline:
                 continue
             if stage == "review" and review_round:
                 review_round = 0
-            if stage == "qa" and self._tests_enabled():
-                passed, log = self._run_tests(state)
+            if stage == "qa":
+                outcome, log = self._maybe_run_tests(state)
                 log_file = state.dir / "08-test-results.txt"
                 with log_file.open("a", encoding="utf-8") as fh:
                     fh.write(f"\n===== test run after build attempt {state.stages['build'].attempts} =====\n")
                     fh.write(log)
                     fh.write("\n")
-                if not passed:
+                if outcome == "failed":
                     fix_round += 1
                     if fix_round > MAX_FIX_ROUNDS:
                         state.status = "failed"
@@ -222,7 +223,10 @@ class Pipeline:
                     )
                     idx = STAGES.index(("build", "dev"))
                     continue
-                self.progress("automated tests green")
+                if outcome == "passed":
+                    self.progress("automated tests green")
+                else:
+                    self.progress("automated tests skipped; the QA verdict is advisory only")
             idx += 1
 
         state.status = "done"
@@ -397,13 +401,78 @@ class Pipeline:
         (deliv / "README.md").write_text(readme, encoding="utf-8")
 
 
-    def _tests_enabled(self) -> bool:
-        return bool(self.config.raw.get("pipeline", {}).get("run_tests", True))
+    _SKIP_DEFAULT = (
+        "SKIPPED: automated test execution is OFF by default. Running the tests "
+        "means running AI-generated code, so this tool never executes them on "
+        "your machine unless you deliberately enable it. The QA verdict above "
+        "is the agent reading the code, not an executed result. To enable: set "
+        'pipeline.run_tests to true and pipeline.test_runner to "docker" '
+        '(isolated container, no network) - or "host" only after reviewing the '
+        "risk, which also needs pipeline.allow_host_execution: true.\n"
+    )
 
-    def _run_tests(self, state: RunState) -> tuple:
-        """Execute the QA tests in the deliverable. Returns (passed, log)."""
+    def _maybe_run_tests(self, state: RunState) -> tuple:
+        """Returns (outcome, log): outcome is passed | failed | skipped.
+
+        Executing generated tests is executing generated code, so the default
+        is to skip honestly rather than pass silently.
+        """
+        pipe = self.config.raw.get("pipeline", {})
+        if not pipe.get("run_tests", False):
+            return "skipped", self._SKIP_DEFAULT
+        runner = pipe.get("test_runner", "none")
+        if runner == "docker":
+            return self._run_tests_docker(state, pipe)
+        if runner == "host":
+            if not pipe.get("allow_host_execution", False):
+                return "skipped", (
+                    'SKIPPED: test_runner is "host" but pipeline.allow_host_execution '
+                    "is not true. Host execution runs AI-generated code with your "
+                    "user's full filesystem and network permissions; set the flag "
+                    "only if you understand and accept that.\n"
+                )
+            return self._run_tests_host(state, pipe)
+        return "skipped", (
+            f'SKIPPED: pipeline.test_runner is {runner!r}; expected "docker" or "host".\n'
+        )
+
+    def _run_tests_docker(self, state: RunState, pipe: dict) -> tuple:
+        docker = shutil.which("docker")
+        if not docker:
+            return "skipped", (
+                'SKIPPED: test_runner is "docker" but docker was not found on PATH. '
+                "Install Docker or switch test_runner.\n"
+            )
+        deliv = (state.dir / "deliverable").resolve()
+        timeout = int(pipe.get("test_timeout", 300))
+        cmd = pipe.get("test_command") or [
+            docker, "run", "--rm",
+            "--network", "none",          # no internet for generated code
+            "--read-only",                # immutable root fs
+            "--tmpfs", "/tmp:rw,noexec",
+            "-v", f"{deliv}:/work:ro",    # the deliverable, read-only
+            "-w", "/work",
+            "python:3.11-slim",
+            "python", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py",
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        except FileNotFoundError as exc:
+            return "skipped", f"SKIPPED: could not start the docker runner ({exc}).\n"
+        except subprocess.TimeoutExpired:
+            return "failed", "test run timed out inside the container\n"
+        log = proc.stdout + proc.stderr
+        if "Ran 0 tests" in log:
+            return "skipped", log + "\n(no automated tests found in the deliverable)\n"
+        return ("passed" if proc.returncode == 0 else "failed"), log
+
+    def _run_tests_host(self, state: RunState, pipe: dict) -> tuple:
+        """Host execution: generated code runs with this user's permissions.
+
+        Only reachable when run_tests AND allow_host_execution are both true.
+        """
         deliv = state.dir / "deliverable"
-        timeout = int(self.config.raw.get("pipeline", {}).get("test_timeout", 300))
+        timeout = int(pipe.get("test_timeout", 300))
         try:
             proc = subprocess.run(
                 [sys.executable, "-m", "pytest", "-q", "-x", "--tb=short", "."],
@@ -414,13 +483,12 @@ class Pipeline:
             )
             log = proc.stdout + proc.stderr
             if "No module named pytest" not in log:
-                return proc.returncode == 0, log
+                return ("passed" if proc.returncode == 0 else "failed"), log
             # pytest not installed: fall through to unittest
         except FileNotFoundError:
             pass
         except subprocess.TimeoutExpired:
-            return False, "test run timed out\n"
-        # pytest not installed on this machine: fall back to unittest
+            return "failed", "test run timed out\n"
         try:
             proc = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"],
@@ -431,10 +499,10 @@ class Pipeline:
             )
             log = proc.stdout + proc.stderr
             if "Ran 0 tests" in log:
-                return True, log + "\n(no automated tests found; QA verdict only)\n"
-            return proc.returncode == 0, log
+                return "skipped", log + "\n(no automated tests found; QA verdict only)\n"
+            return ("passed" if proc.returncode == 0 else "failed"), log
         except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-            return True, f"could not execute tests ({exc}); QA verdict only\n"
+            return "skipped", f"could not execute tests ({exc}); QA verdict only\n"
 
 
 def _parse_file_plan(text: str) -> List[dict]:
