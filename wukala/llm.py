@@ -14,6 +14,7 @@ Two interchangeable clients, both exposing chat(model, messages, ...) -> str:
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
 from typing import Callable, Dict, List, Optional
@@ -38,15 +39,24 @@ class OpenAICompatibleClient:
         messages: List[Message],
         temperature: float = 0.2,
         max_tokens: Optional[int] = None,
+        on_chunk: Optional[Callable[[str], None]] = None,
     ) -> str:
         payload: Dict[str, object] = {
             "model": model,
             "messages": messages,
             "temperature": temperature,
-            "stream": False,
+            "stream": bool(on_chunk),
         }
         if max_tokens:
             payload["max_tokens"] = max_tokens
+        if on_chunk:
+            try:
+                streamed = self._chat_stream(payload, model, messages, on_chunk)
+                if streamed:
+                    return streamed
+            except Exception:
+                pass  # server cannot stream: fall through to a plain request
+            payload["stream"] = False
         req = urllib.request.Request(
             self.base_url + "/chat/completions",
             data=json.dumps(payload).encode("utf-8"),
@@ -81,6 +91,61 @@ class OpenAICompatibleClient:
         )
         return content
 
+    def _chat_stream(
+        self,
+        payload: Dict[str, object],
+        model: str,
+        messages: List[Message],
+        on_chunk: Callable[[str], None],
+    ) -> str:
+        """One SSE streaming request. Returns "" when the server did not stream."""
+        req = urllib.request.Request(
+            self.base_url + "/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.api_key}",
+                "Accept": "text/event-stream",
+            },
+            method="POST",
+        )
+        parts: List[str] = []
+        last_push = 0.0
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            while True:
+                line = resp.readline()
+                if not line:
+                    break
+                line = line.strip()
+                if not line.startswith(b"data:"):
+                    continue
+                data = line[5:].strip()
+                if data == b"[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data)
+                except ValueError:
+                    continue
+                delta = ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content")
+                if delta:
+                    parts.append(delta)
+                    now = time.time()
+                    if now - last_push > 0.25:
+                        last_push = now
+                        on_chunk("".join(parts))
+        content = "".join(parts)
+        if content:
+            on_chunk(content)
+            prompt_text = " ".join(m.get("content", "") for m in messages)
+            self.usage_log.append(
+                {
+                    "model": model,
+                    "prompt_tokens": len(prompt_text) // 4,
+                    "completion_tokens": len(content) // 4,
+                }
+            )
+        return content
+
     def list_models(self) -> List[str]:
         req = urllib.request.Request(self.base_url + "/models", method="GET")
         req.add_header("Authorization", f"Bearer {self.api_key}")
@@ -106,10 +171,15 @@ class MockLLM:
         messages: List[Message],
         temperature: float = 0.2,
         max_tokens: Optional[int] = None,
+        on_chunk: Optional[Callable[[str], None]] = None,
     ) -> str:
         self.calls.append({"model": model, "messages": messages})
         system = next((m["content"] for m in messages if m["role"] == "system"), "")
         out = self.responder(system, messages)
+        if on_chunk:
+            step = max(1, len(out) // 6)
+            for i in range(step, len(out) + step, step):
+                on_chunk(out[:i])
         prompt_text = " ".join(m.get("content", "") for m in messages)
         self.usage_log.append(
             {

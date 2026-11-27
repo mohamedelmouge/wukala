@@ -185,6 +185,18 @@ class Pipeline:
             output = self._run_stage(state, stage, role_key)
 
             if stage == "build":
+                # snapshot the previous build so the dashboard can diff review rounds
+                deliverable_dir = state.dir / "deliverable"
+                build_rec = state.stages.get("build")
+                if (
+                    build_rec
+                    and build_rec.attempts > 1
+                    and deliverable_dir.exists()
+                ):
+                    snap = state.dir / "snapshots" / f"attempt-{build_rec.attempts - 1}"
+                    if snap.exists():
+                        shutil.rmtree(snap)
+                    shutil.copytree(deliverable_dir, snap)
                 self._write_code_files(state, output, fallback=True)
                 artifact = self._save_artifact(state, stage, "05-build-log.md", output)
             elif stage == "qa":
@@ -326,10 +338,29 @@ class Pipeline:
                         "so these pass):\n" + test_log,
                     }
                 )
-        if stage == "build" and self._dev_count() > 1:
-            output = self._run_dev_team(state, messages, model, temperature)
-        else:
-            output = self.llm.chat(model, messages, temperature=temperature)
+        live_path = state.dir / "10-live.json"
+
+        def on_chunk(text: str) -> None:
+            try:
+                live_path.write_text(
+                    json.dumps(
+                        {"stage": stage, "role_ar": role.title_ar, "text": text},
+                        ensure_ascii=False,
+                    ),
+                    encoding="utf-8",
+                )
+            except OSError:
+                pass
+
+        try:
+            if stage == "build" and self._dev_count() > 1:
+                output = self._run_dev_team(state, messages, model, temperature)
+            else:
+                output = self.llm.chat(
+                    model, messages, temperature=temperature, on_chunk=on_chunk
+                )
+        finally:
+            live_path.unlink(missing_ok=True)
         if stage == "research":
             output += format_sources_ar(research_sources, research_provider)
         rec.finished_at = time.time()

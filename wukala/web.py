@@ -16,6 +16,7 @@ API:
 
 from __future__ import annotations
 
+import difflib
 import io
 import json
 import shutil
@@ -170,6 +171,13 @@ def _run_totals(state: RunState) -> dict:
     return {"tokens": tokens, "duration": duration}
 
 
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def _run_summary(state: RunState) -> dict:
     done = sum(1 for key, _ in STAGES if (rec := state.stages.get(key)) and rec.status == "done")
     summary = {
@@ -313,6 +321,66 @@ class Handler(BaseHTTPRequestHandler):
             return self._health()
         if parts == ["api", "config"]:
             return self._config_view()
+        if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "live":
+            state = self._load_state(parts[2])
+            if not state:
+                return self._not_found()
+            live_file = state.dir / "10-live.json"
+            if not live_file.exists():
+                return self._json({"stage": None})
+            try:
+                data = json.loads(live_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return self._json({"stage": None})
+            return self._json(data)
+        if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "diff":
+            state = self._load_state(parts[2])
+            if not state:
+                return self._not_found()
+            build_rec = state.stages.get("build")
+            attempts = build_rec.attempts if build_rec else 0
+            query = urllib.parse.parse_qs(parsed.query)
+            try:
+                attempt = int((query.get("attempt") or [""])[0])
+            except ValueError:
+                attempt = 0
+            if attempt < 2 or attempt > attempts:
+                return self._json({"error": "invalid attempt"}, code=400)
+            old_dir = state.dir / "snapshots" / f"attempt-{attempt - 1}"
+            new_dir = (
+                state.dir / "deliverable"
+                if attempt == attempts
+                else state.dir / "snapshots" / f"attempt-{attempt}"
+            )
+            if not old_dir.is_dir() or not new_dir.is_dir():
+                return self._not_found()
+            files = []
+            paths = sorted(
+                {str(f.relative_to(old_dir)) for f in old_dir.rglob("*") if f.is_file()}
+                | {str(f.relative_to(new_dir)) for f in new_dir.rglob("*") if f.is_file()}
+            )
+            for rel in paths:
+                old_text = _read_text(old_dir / rel)
+                new_text = _read_text(new_dir / rel)
+                if old_text == new_text:
+                    continue
+                diff = list(
+                    difflib.unified_diff(
+                        old_text.splitlines(),
+                        new_text.splitlines(),
+                        fromfile=f"a/{rel}",
+                        tofile=f"b/{rel}",
+                        lineterm="",
+                        n=2,
+                    )
+                )
+                joined = "\n".join(diff)
+                if len(joined) > 40000:
+                    joined = joined[:40000] + "\n... (مقصوص للعرض)"
+                files.append({"path": rel, "diff": joined})
+            return self._json(
+                {"attempt": attempt, "previous": attempt - 1, "files": files}
+            )
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "download":
             return self._download(parts[2])
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "log":

@@ -29,6 +29,18 @@ const STATUS_AR = {
   pending: "مستنية",
 };
 
+const STAGE_TITLES = {
+  research: "البحث",
+  product: "المنتج",
+  sprint: "السبرينت",
+  design: "التصميم",
+  build: "البناء",
+  review: "المراجعة",
+  qa: "الجودة",
+  delivery: "التسليم",
+  report: "التقرير",
+};
+
 const STAGE_ICONS = {
   research: "🔍",
   product: "📝",
@@ -323,7 +335,7 @@ function Home() {
 /* Run page                                                            */
 /* ------------------------------------------------------------------ */
 
-function StageCard({ stage, onOpen }) {
+function StageCard({ stage, onOpen, onDiff }) {
   const clickable = !!stage.artifact;
   return (
     <div
@@ -353,7 +365,19 @@ function StageCard({ stage, onOpen }) {
           </div>
         )}
         {stage.attempts > 1 && (
-          <div className="stage-attempts">{stage.attempts} محاولات</div>
+          <div className="stage-attempts">
+            {stage.attempts} محاولات
+            {onDiff && (
+              <button
+                type="button"
+                className="diff-btn"
+                title="الفروقات بين الجولات"
+                onClick={(e) => { e.stopPropagation(); onDiff(); }}
+              >
+                🔄 الفروقات
+              </button>
+            )}
+          </div>
         )}
         {stage.summary && <div className="stage-summary">{stage.summary}</div>}
       </div>
@@ -550,11 +574,84 @@ function ActivityLog({ runId, active }) {
   );
 }
 
+function LivePanel({ runId }) {
+  const [live, setLive] = useState(null);
+  const liveRef = useRef(null);
+  useEffect(() => {
+    let stop = false;
+    const tick = () =>
+      api(`/api/runs/${runId}/live`)
+        .then((l) => { if (!stop) setLive(l && l.stage ? l : null); })
+        .catch(() => {});
+    tick();
+    const t = setInterval(tick, 1200);
+    return () => { stop = true; clearInterval(t); };
+  }, [runId]);
+  useEffect(() => {
+    if (liveRef.current) liveRef.current.scrollTop = liveRef.current.scrollHeight;
+  }, [live]);
+  if (!live) return null;
+  return (
+    <section className="panel live-panel">
+      <div className="live-head">
+        ⚡ لايف الآن: {STAGE_TITLES[live.stage] || live.stage}
+        {live.role_ar ? ` · ${live.role_ar}` : ""}
+      </div>
+      <pre className="live-text" ref={liveRef}>{live.text}<span className="live-cursor">▌</span></pre>
+    </section>
+  );
+}
+
+function DiffModal({ runId, maxAttempt, onClose }) {
+  const [attempt, setAttempt] = useState(maxAttempt);
+  const [diff, setDiff] = useState(null);
+  useEffect(() => {
+    setDiff(null);
+    api(`/api/runs/${runId}/diff?attempt=${attempt}`)
+      .then(setDiff)
+      .catch(() => setDiff({ error: true }));
+  }, [runId, attempt]);
+  const opts = [];
+  for (let i = 2; i <= maxAttempt; i++) opts.push(i);
+  return (
+    <Modal title="🔄 إيه اللي اتغيّر بعد المراجعة" onClose={onClose}>
+      <div className="diff-picker">
+        <select value={attempt} onChange={(e) => setAttempt(Number(e.target.value))}>
+          {opts.map((i) => (
+            <option key={i} value={i}>الجولة {i - 1} ← الجولة {i}</option>
+          ))}
+        </select>
+      </div>
+      {!diff && <div className="muted pad"><Spinner /> بيحمّل...</div>}
+      {diff && diff.error && <div className="empty pad">الفروقات مش متاحة</div>}
+      {diff && diff.files && diff.files.length === 0 && (
+        <div className="empty pad">مفيش فروقات في الملفات بين الجولتين</div>
+      )}
+      {diff && diff.files && diff.files.map((f) => (
+        <div key={f.path} className="diff-file">
+          <div className="diff-path ltr">{f.path}</div>
+          <pre className="diff-text ltr">
+            {f.diff.split("\n").map((line, i) => {
+              let cls = "diff-ctx";
+              if (line.startsWith("+++") || line.startsWith("---")) cls = "diff-head";
+              else if (line.startsWith("+")) cls = "diff-add";
+              else if (line.startsWith("-")) cls = "diff-del";
+              else if (line.startsWith("@@")) cls = "diff-hunk";
+              return <div key={i} className={cls}>{line}</div>;
+            })}
+          </pre>
+        </div>
+      ))}
+    </Modal>
+  );
+}
+
 function RunPage({ id }) {
   const [run, setRun] = useState(null);
   const [error, setError] = useState(null);
   const [openStage, setOpenStage] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showDiff, setShowDiff] = useState(() => window.location.hash.endsWith("/diff"));
   const [notifyOn, setNotifyOn] = useState(
     () => typeof Notification !== "undefined" && Notification.permission === "granted"
   );
@@ -658,10 +755,16 @@ function RunPage({ id }) {
 
       <section className="board">
         {run.stages.map((s) => (
-          <StageCard key={s.key} stage={s} onOpen={setOpenStage} />
+          <StageCard
+            key={s.key}
+            stage={s}
+            onOpen={setOpenStage}
+            onDiff={s.key === "build" && s.attempts > 1 ? () => setShowDiff(true) : null}
+          />
         ))}
       </section>
 
+      {run.status === "running" && <LivePanel runId={run.id} />}
       <ActivityLog runId={run.id} active={run.status === "running"} />
 
       {run.report && <Report runId={run.id} />}
@@ -673,6 +776,13 @@ function RunPage({ id }) {
           path={openStage.artifact}
           title={`${openStage.title_ar} - ${openStage.role_title_ar}`}
           onClose={() => setOpenStage(null)}
+        />
+      )}
+      {showDiff && (
+        <DiffModal
+          runId={run.id}
+          maxAttempt={(run.stages.find((s) => s.key === "build") || {}).attempts || 2}
+          onClose={() => setShowDiff(false)}
         />
       )}
     </>
