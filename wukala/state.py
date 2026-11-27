@@ -27,6 +27,8 @@ class StageRecord:
     finished_at: Optional[float] = None
     tokens_prompt: int = 0
     tokens_completion: int = 0
+    validation_retries: int = 0
+    validation_failures: List[str] = field(default_factory=list)
 
 
 @dataclass

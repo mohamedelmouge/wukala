@@ -34,6 +34,7 @@ from .config import Config
 from .llm import Message
 from .market import format_market_ar, format_market_for_prompt, search_web
 from .scholar import format_sources_ar, format_sources_for_prompt, search_literature
+from .validate import validate_stage_output
 from .parse import extract_files, strip_verdict, verdict_passed
 from .roles import ROLE_BY_KEY
 from .stacks import detect_stack, extract_stack_tag, profile_for, valid_stack
@@ -330,6 +331,67 @@ class Pipeline:
         self.progress(f"done -> {state.dir / 'deliverable'}")
         return state
 
+    def _validate_and_retry(
+        self,
+        state: RunState,
+        stage: str,
+        role_key: str,
+        output: str,
+        model: str,
+        messages: List[Message],
+        temperature: float,
+        on_chunk,
+        rec: StageRecord,
+        competition: bool,
+    ):
+        """Reflexion loop: validate, feed failures back, retry (bounded).
+
+        A competition already has its own quality mechanism (the judge), so
+        it is validated and recorded but never re-run - re-running N full
+        builds on a wording issue would multiply cost for no quality gain.
+        """
+        retries_left = 0 if competition else self._validate_retries()
+        while True:
+            failures = validate_stage_output(stage, output)
+            rec.validation_failures = failures
+            if not failures:
+                return output, model
+            reasons = "؛ ".join(failures)
+            if retries_left <= 0:
+                note = "ملاحظات تحقق مسجلة بدون إعادة" if competition else "المحاولات التصحيحية خلصت"
+                self._activity(state, f"تحقق المخرجات: {note} - {reasons}")
+                state.save()
+                return output, model
+            rec.validation_retries += 1
+            retries_left -= 1
+            self._activity(
+                state,
+                f"تحقق المخرجات فشل ({reasons}) - محاولة تصحيحية {rec.validation_retries}",
+            )
+            retry_messages = messages + [
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "Your previous output failed these validation checks: "
+                        + "; ".join(failures)
+                        + ". Rewrite your FULL output fixing exactly these "
+                        "problems. Do not apologize or explain - produce the "
+                        "corrected deliverable."
+                    ),
+                },
+            ]
+            if stage == "build" and self._dev_count() > 1:
+                output, model = self._run_dev_team(
+                    state, retry_messages, model, temperature
+                )
+            else:
+                output, model = self._chat_with_fallback(
+                    state, role_key, model, retry_messages, temperature,
+                    on_chunk=on_chunk,
+                )
+            rec.model = model
+
     def _next_stage_index(self, state: RunState) -> int:
         for i, (stage, _) in enumerate(STAGES):
             if state.stages.get(stage) is None or state.stages[stage].status != "done":
@@ -475,8 +537,9 @@ class Pipeline:
             except OSError:
                 pass
 
+        competition = stage == "build" and self._candidate_count() > 1
         try:
-            if stage == "build" and self._candidate_count() > 1:
+            if competition:
                 output, model = self._run_competition(
                     state, messages, model, temperature
                 )
@@ -487,6 +550,11 @@ class Pipeline:
                     state, role_key, model, messages, temperature, on_chunk=on_chunk
                 )
             rec.model = model
+            if self._validate_outputs():
+                output, model = self._validate_and_retry(
+                    state, stage, role_key, output, model, messages,
+                    temperature, on_chunk, rec, competition,
+                )
         finally:
             live_path.unlink(missing_ok=True)
         if stage == "research":
@@ -520,6 +588,24 @@ class Pipeline:
 
     def _debate_on(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("debate", False))
+
+    # -- stage-output validation (M40) --------------------------------------
+    # Technique: Reflexion (Shinn et al., 2023, arXiv:2303.11366). Stage
+    # outputs are checked against explicit structural criteria; failures go
+    # back to the role as feedback and the stage retries, bounded. Whatever
+    # remains after the last retry is kept AND recorded - never hidden.
+    VALIDATE_RETRY_CAP = 4
+
+    def _validate_outputs(self) -> bool:
+        return bool(self.config.raw.get("pipeline", {}).get("validate_outputs", True))
+
+    def _validate_retries(self) -> int:
+        raw = self.config.raw.get("pipeline", {}).get("validate_retries", 2)
+        try:
+            n = int(raw)
+        except (TypeError, ValueError):
+            return 2
+        return max(0, min(n, self.VALIDATE_RETRY_CAP))
 
     def _run_competition(
         self, state: RunState, base_messages: List[Message], model: str, temperature: float
