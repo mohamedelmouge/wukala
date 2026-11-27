@@ -8,12 +8,13 @@ the tool) and a small JSON API the app talks to.
   python3 -m wukala serve --port 9000 --provider mock
 
 API:
-  GET  /api/runs                      list runs, newest first
+  GET  /api/runs                      list runs, newest first (archived hidden; ?archived=only to see them)
   GET  /api/stats                     aggregate stats across all runs
   GET  /api/digest?days=N              markdown digest of the last N days
   GET  /api/schedules                 scheduled idea runs
   POST /api/schedules {"idea", "client_id"?, "in_minutes"?, "every_minutes"?}
   POST /api/schedules/<id>/delete     remove a schedule
+  POST /api/runs/<id>/archive          toggle archived (hidden from default list)
   POST /api/runs   {"idea": "..."}    start a run -> 201 {"id": ...}
   GET  /api/runs/<id>                 run state: stages, deliverable, report
   GET  /api/runs/<id>/file?p=<path>   one artifact or deliverable file
@@ -74,6 +75,8 @@ class CompanyServer(ThreadingHTTPServer):
         self.schedules_lock = threading.RLock()
         self.pins_path = runs_root.parent / "wukala.pins.json"
         self.pins_lock = threading.RLock()
+        self.archives_path = runs_root.parent / "wukala.archives.json"
+        self.archives_lock = threading.RLock()
 
     def make_pipeline(self) -> Pipeline:
         llm = (
@@ -274,6 +277,28 @@ class CompanyServer(ThreadingHTTPServer):
                 json.dumps(pins, ensure_ascii=False), encoding="utf-8"
             )
             return pinned
+
+    def list_archives(self) -> list:
+        with self.archives_lock:
+            try:
+                return json.loads(self.archives_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return []
+
+    def toggle_archive(self, run_id: str) -> bool:
+        """Archive/unarchive a run. Returns the new archived state."""
+        with self.archives_lock:
+            archives = self.list_archives()
+            if run_id in archives:
+                archives = [a for a in archives if a != run_id]
+                archived = False
+            else:
+                archives.append(run_id)
+                archived = True
+            self.archives_path.write_text(
+                json.dumps(archives, ensure_ascii=False), encoding="utf-8"
+            )
+            return archived
 
     # -- scheduled runs ------------------------------------------------------
 
@@ -780,10 +805,17 @@ class Handler(BaseHTTPRequestHandler):
             query = urllib.parse.parse_qs(parsed.query)
             q = (query.get("q") or [""])[0].strip().lower()
             status_filter = (query.get("status") or [""])[0].strip().lower()
+            archived_mode = (query.get("archived") or [""])[0].strip().lower()
+            archived_ids = set(self.server.list_archives())
             runs = []
             for run_id in list_runs(self.server.runs_root):
                 state = self._load_state(run_id)
                 if not state:
+                    continue
+                is_archived = run_id in archived_ids
+                if archived_mode in ("", "0", "no") and is_archived:
+                    continue
+                if archived_mode in ("1", "yes", "only") and not is_archived:
                     continue
                 if status_filter and state.status != status_filter:
                     continue
@@ -793,6 +825,7 @@ class Handler(BaseHTTPRequestHandler):
             pins = set(self.server.list_pins())
             for summary in runs:
                 summary["pinned"] = summary["id"] in pins
+                summary["archived"] = summary["id"] in archived_ids
             runs.sort(key=lambda r: (not r["pinned"]))
             return self._json({"runs": runs})
         if len(parts) == 3 and parts[:2] == ["api", "runs"]:
@@ -1038,6 +1071,11 @@ class Handler(BaseHTTPRequestHandler):
             if not state:
                 return self._not_found()
             return self._json({"pinned": self.server.toggle_pin(parts[2])})
+        if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "archive":
+            state = self._load_state(parts[2])
+            if not state:
+                return self._not_found()
+            return self._json({"archived": self.server.toggle_archive(parts[2])})
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "delete":
             if not self.server.delete_run(parts[2]):
                 return self._json({"error": "cannot delete this run"}, code=409)

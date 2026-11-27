@@ -29,6 +29,27 @@ def _make_llm(args, config):
     )
 
 
+def _archives_path() -> Path:
+    return Path("runs").parent / "wukala.archives.json"
+
+
+def _load_archives() -> list:
+    import json
+
+    try:
+        return json.loads(_archives_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _save_archives(archives: list) -> None:
+    import json
+
+    _archives_path().write_text(
+        json.dumps(archives, ensure_ascii=False), encoding="utf-8"
+    )
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="wukala")
     parser.add_argument("--config", help="path to config JSON")
@@ -47,6 +68,9 @@ def main(argv=None) -> int:
     p_list = sub.add_parser("list", help="list runs")
     p_list.add_argument("--status", choices=["running", "done", "failed", "canceled"])
     p_list.add_argument("--q", help="filter by idea or note text")
+    p_list.add_argument("--archived", action="store_true", help="show only archived runs")
+    p_archive = sub.add_parser("archive", help="archive/unarchive a run (hidden from default list)")
+    p_archive.add_argument("run_id")
     sub.add_parser("stats", help="aggregate stats across all runs")
     p_digest = sub.add_parser("digest", help="markdown digest of recent runs")
     p_digest.add_argument("--days", type=int, default=7, help="window in days (default 7)")
@@ -83,11 +107,26 @@ def main(argv=None) -> int:
         serve(config, args.provider, args.host, args.port, Path("runs"))
         return 0
 
+    if args.command == "archive":
+        archives = _load_archives()
+        if args.run_id in archives:
+            archives = [a for a in archives if a != args.run_id]
+            archived = False
+        else:
+            archives.append(args.run_id)
+            archived = True
+        _save_archives(archives)
+        print("archived" if archived else "unarchived")
+        return 0
+
     if args.command == "list":
         from .state import RunState
 
+        archived_ids = _load_archives()
         rows = []
         for run_id in list_runs():
+            if args.archived != (run_id in archived_ids):
+                continue
             state = RunState.load(Path("runs") / run_id)
             if args.status and state.status != args.status:
                 continue
