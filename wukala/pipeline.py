@@ -35,7 +35,7 @@ from .llm import Message
 from .market import format_market_ar, format_market_for_prompt, search_web
 from .scholar import format_sources_ar, format_sources_for_prompt, search_literature
 from .validate import validate_stage_output
-from .codemap import build_map
+from .codemap import build_map, language_of, map_from_sources
 from .parse import extract_files, strip_verdict, verdict_passed
 from .roles import ROLE_BY_KEY
 from .stacks import detect_stack, extract_stack_tag, profile_for, valid_stack
@@ -832,7 +832,7 @@ class Pipeline:
         results: List[Optional[str]] = [None] * len(buckets)
         errors: List[Optional[BaseException]] = [None] * len(buckets)
 
-        def work(i: int, files: List[dict]) -> None:
+        def work(i: int, files: List[dict], map_snapshot: str = "") -> None:
             assignment = "\n".join(f"- {f['path']}: {f.get('description', '')}" for f in files)
             if members:
                 member = members[i]
@@ -857,6 +857,8 @@ class Pipeline:
                 *extra,
                 {"role": "user", "content": f"YOUR ASSIGNED FILES:\n{assignment}"},
             ]
+            if map_snapshot:
+                messages.append({"role": "user", "content": map_snapshot})
             try:
                 results[i], _ = self._chat_with_fallback(
                     state, "dev", model, messages, temperature
@@ -864,17 +866,55 @@ class Pipeline:
             except BaseException as exc:  # noqa: BLE001 - surfaced to the caller
                 errors[i] = exc
 
-        threads = [
-            threading.Thread(target=work, args=(i, files), daemon=True)
-            for i, files in enumerate(buckets)
-        ]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-        for exc in errors:
-            if exc is not None:
-                raise exc
+        if self._code_map_on():
+            # Live map build (M43, user steering 1:49 AM): members run
+            # SEQUENTIALLY; each member's finished files join a growing map
+            # that feeds the NEXT member's prompt, so later members write
+            # against interfaces that actually exist (imports, signatures).
+            # Ollama serializes requests anyway, so no wall-clock cost on
+            # the default local setup. Seeded from any prior build round.
+            written: Dict[str, str] = {}
+            prior = state.dir / "deliverable"
+            if prior.is_dir():
+                for f in sorted(prior.rglob("*")):
+                    if f.is_file() and language_of(f):
+                        rel = f.relative_to(prior).as_posix()
+                        written[rel] = f.read_text(encoding="utf-8", errors="replace")
+            for i, files in enumerate(buckets):
+                snapshot = map_from_sources(
+                    written,
+                    header=(
+                        "CODE MAP SO FAR - files your teammates already "
+                        "finished. Match their interfaces EXACTLY (imports, "
+                        "class and function names, signatures); do not "
+                        "redefine anything that exists here:"
+                    ),
+                )
+                work(i, files, snapshot)
+                if errors[i] is not None:
+                    raise errors[i]
+                for rel, content in extract_files(results[i] or ""):
+                    written[rel] = content
+                    target = state.dir / "deliverable" / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(content, encoding="utf-8")
+                self._activity(
+                    state,
+                    f"خريطة الكود الحية: {len(written)} ملف جاهز بعد العضو "
+                    f"{i + 1} من {len(buckets)}",
+                )
+        else:
+            threads = [
+                threading.Thread(target=work, args=(i, files), daemon=True)
+                for i, files in enumerate(buckets)
+            ]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            for exc in errors:
+                if exc is not None:
+                    raise exc
 
         header = f"Parallel build by {len(buckets)} developers over {len(plan)} planned files."
         if members:

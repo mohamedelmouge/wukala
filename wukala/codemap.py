@@ -120,28 +120,16 @@ def map_file(path: Path, source: str) -> List[str]:
     return []
 
 
-def build_map(root: Path) -> str:
-    """Compact repo map for a directory of code; '' when nothing mappable."""
-    root = Path(root)
-    if not root.is_dir():
-        return ""
+def map_from_sources(sources: Dict[str, str], header: str = "") -> str:
+    """Compact map from {relative_path: source}; '' when nothing mappable."""
     blocks: List[str] = []
     file_count = 0
     total = 0
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in _EXT_LANG:
-            continue
-        if any(part in _SKIP_DIRS for part in path.parts):
-            continue
+    for rel in sorted(sources):
         if file_count >= MAX_FILES:
             blocks.append(f"... (map truncated at {MAX_FILES} files)")
             break
-        try:
-            source = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        symbols = map_file(path, source)
-        rel = path.relative_to(root).as_posix()
+        symbols = map_file(Path(rel), sources[rel])
         block = rel + ":\n" + ("\n".join(symbols) if symbols else "  (no symbols)")
         if total + len(block) > MAX_MAP_CHARS:
             blocks.append(f"... (map truncated at {MAX_MAP_CHARS} chars)")
@@ -151,8 +139,33 @@ def build_map(root: Path) -> str:
         file_count += 1
     if not blocks:
         return ""
-    header = f"CODE MAP of the current codebase ({file_count} files, RepoGraph-style navigation aid - trust this structure and open specific files only when needed):"
+    if not header:
+        header = (
+            f"CODE MAP of the current codebase ({file_count} files, "
+            "RepoGraph-style navigation aid - trust this structure and open "
+            "specific files only when needed):"
+        )
     return header + "\n" + "\n\n".join(blocks)
+
+
+def build_map(root: Path) -> str:
+    """Compact repo map for a directory of code; '' when nothing mappable."""
+    root = Path(root)
+    if not root.is_dir():
+        return ""
+    sources: Dict[str, str] = {}
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in _EXT_LANG:
+            continue
+        if any(part in _SKIP_DIRS for part in path.parts):
+            continue
+        try:
+            sources[path.relative_to(root).as_posix()] = path.read_text(
+                encoding="utf-8", errors="replace"
+            )
+        except OSError:
+            continue
+    return map_from_sources(sources)
 
 
 def language_of(path: Path) -> str:
