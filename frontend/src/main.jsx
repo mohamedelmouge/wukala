@@ -778,6 +778,41 @@ function StatsStrip() {
   );
 }
 
+function OnboardingPanel() {
+  const [data, setData] = useState(null);
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api("/api/onboarding").then((d) => alive && setData(d)).catch(() => {});
+    load();
+    const t = setInterval(load, 15000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+  if (!data || data.all_done || hidden) return null;
+  const pct = Math.round((data.done_count / data.total) * 100);
+  return (
+    <section className="panel onboarding">
+      <div className="onboarding-head">
+        <h2 className="panel-title">🧭 البداية السريعة</h2>
+        <span className="muted small">{data.done_count} من {data.total}</span>
+        <button type="button" className="btn btn-ghost" onClick={() => setHidden(true)} title="إخفاء القايمة">✕</button>
+      </div>
+      <div className="ob-progress"><div className="ob-progress-fill" style={{ width: `${pct}%` }} /></div>
+      <ul className="ob-steps">
+        {data.steps.map((s) => (
+          <li className={`ob-step ${s.done ? "done" : ""}`} key={s.key}>
+            <span className="ob-check">{s.done ? "✓" : "○"}</span>
+            <div className="ob-body">
+              <span className="ob-label">{s.label}</span>
+              {!s.done && <span className="ob-hint">{s.hint}</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Home() {
   const [runs, setRuns] = useState(null);
   const [compareMode, setCompareMode] = useState(false);
@@ -826,6 +861,7 @@ function Home() {
         <IdeaForm />
       </section>
       <StatsStrip />
+      <OnboardingPanel />
       <QueuePanel />
       <SchedulesPanel />
       <ClientsStats runs={runs} />

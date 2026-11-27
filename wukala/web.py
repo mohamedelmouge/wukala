@@ -766,6 +766,96 @@ class Handler(BaseHTTPRequestHandler):
             }
         )
 
+    def _onboarding(self):
+        """First-run checklist with live status. Purely informational."""
+        srv = self.server
+        from .config import DEFAULT_CONFIG_PATH
+
+        cfg_path = Path(srv.config.path or DEFAULT_CONFIG_PATH)
+        config_file = cfg_path.exists()
+
+        demo = srv.provider == "mock"
+        reachable = True
+        served_models = []
+        if not demo:
+            client = OpenAICompatibleClient(
+                srv.config.base_url, api_key=srv.config.api_key, timeout=5
+            )
+            try:
+                served_models = client.list_models()
+            except Exception:
+                reachable = False
+
+        default_model = str(srv.config.raw.get("models", {}).get("default", ""))
+        if demo:
+            endpoint_hint = "وضع تجريبي (mock) — وصّل Ollama من الإعدادات لما تجهز"
+        elif reachable:
+            endpoint_hint = "متصل بسيرفر الموديلات"
+        else:
+            endpoint_hint = "سيرفر الموديلات مش متوصل — شغّل Ollama، أو صحّح base_url من الإعدادات"
+
+        if demo:
+            model_ready = True
+            model_hint = "الوضع التجريبي مش محتاج موديلات"
+        elif not reachable:
+            model_ready = False
+            model_hint = "وصّل الاتصال الأول، وبعدها نزّل الموديل"
+        elif default_model in served_models:
+            model_ready = True
+            model_hint = f"الموديل {default_model} جاهز"
+        else:
+            model_ready = False
+            model_hint = f"نزّل الموديل: ollama pull {default_model or '<model>'}"
+
+        first_run = False
+        first_done = False
+        for run_id in list_runs(srv.runs_root):
+            state = self._load_state(run_id)
+            if not state:
+                continue
+            first_run = True
+            if state.status == "done":
+                first_done = True
+
+        steps = [
+            {
+                "key": "config",
+                "label": "ملف الإعدادات",
+                "done": config_file,
+                "hint": "شغّل wukala init من الترمينال — بيكشف Ollama ويكتب الكونفيج بإعدادات آمنة",
+            },
+            {"key": "endpoint", "label": "الاتصال بالموديل", "done": reachable, "hint": endpoint_hint},
+            {"key": "model", "label": "موديل متنزّل", "done": model_ready, "hint": model_hint},
+            {
+                "key": "first_run",
+                "label": "أول تشغيلة",
+                "done": first_run,
+                "hint": "اكتب فكرة في اللوحة فوق وسيب الشركة تشتغل",
+            },
+            {
+                "key": "first_done",
+                "label": "أول تسليم ناجح",
+                "done": first_done,
+                "hint": "استنى السبرينت يكمّل — التقرير بيطلع في صفحة التشغيلة",
+            },
+            {
+                "key": "first_client",
+                "label": "أول عميل",
+                "done": len(srv.list_clients()) > 0,
+                "hint": "ضيف عميل من الإعدادات عشان التقارير تتوجه باسمه",
+            },
+        ]
+        done_count = sum(1 for s in steps if s["done"])
+        return self._json(
+            {
+                "steps": steps,
+                "done_count": done_count,
+                "total": len(steps),
+                "all_done": done_count == len(steps),
+                "demo": demo,
+            }
+        )
+
     # -- static -----------------------------------------------------------
 
     def _static(self, name: str):
@@ -866,6 +956,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"markdown": md, "days": days})
         if parts == ["api", "doctor"]:
             return self._doctor()
+        if parts == ["api", "onboarding"]:
+            return self._onboarding()
         if parts == ["api", "queue"]:
             return self._json({"queue": self.server.list_queue()})
         if parts == ["api", "schedules"]:
