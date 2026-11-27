@@ -27,10 +27,17 @@ class LLMError(RuntimeError):
 
 
 class OpenAICompatibleClient:
-    def __init__(self, base_url: str, api_key: str = "ollama", timeout: int = 600):
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str = "ollama",
+        timeout: int = 600,
+        max_retries: int = 3,
+    ):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.timeout = timeout
+        self.max_retries = max(1, max_retries)
         self.usage_log: List[Dict[str, object]] = []
 
     def chat(
@@ -66,14 +73,7 @@ class OpenAICompatibleClient:
             },
             method="POST",
         )
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.URLError as exc:
-            raise LLMError(
-                f"cannot reach model server at {self.base_url}: {exc}. "
-                "Is Ollama (or vLLM) running and reachable over the network?"
-            ) from exc
+        body = self._post_with_retry(req)
         try:
             content = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError) as exc:
@@ -90,6 +90,38 @@ class OpenAICompatibleClient:
             }
         )
         return content
+
+    def _post_with_retry(self, req: urllib.request.Request) -> Dict[str, object]:
+        """POST with retry on transient failures only.
+
+        Retried: connection errors, timeouts, HTTP 429 and 5xx.
+        Not retried: HTTP 4xx (a request problem retrying cannot fix).
+        """
+        last_exc: Optional[Exception] = None
+        for attempt in range(self.max_retries):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    return json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                if exc.code == 429 or exc.code >= 500:
+                    last_exc = LLMError(
+                        f"model server at {self.base_url} answered HTTP {exc.code} "
+                        f"(attempt {attempt + 1}/{self.max_retries})"
+                    )
+                else:
+                    raise LLMError(
+                        f"model server at {self.base_url} refused the request "
+                        f"(HTTP {exc.code}); retrying will not help"
+                    ) from exc
+            except urllib.error.URLError as exc:
+                last_exc = LLMError(
+                    f"cannot reach model server at {self.base_url}: {exc} "
+                    f"(attempt {attempt + 1}/{self.max_retries}). "
+                    "Is Ollama (or vLLM) running and reachable over the network?"
+                )
+            if attempt + 1 < self.max_retries:
+                time.sleep(min(2 * (2 ** attempt), 10))
+        raise last_exc  # type: ignore[misc]
 
     def _chat_stream(
         self,
