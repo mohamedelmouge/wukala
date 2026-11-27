@@ -7,3 +7,4 @@ def _no_live_literature_search(monkeypatch):
     monkeypatch.setattr(
         "wukala.pipeline.search_literature", lambda query, limit=5: ([], "")
     )
+    monkeypatch.setattr("wukala.pipeline.search_web", lambda query, limit=5: ([], ""))

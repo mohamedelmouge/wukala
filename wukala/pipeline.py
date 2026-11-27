@@ -32,6 +32,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from .config import Config
 from .llm import Message
+from .market import format_market_ar, format_market_for_prompt, search_web
 from .scholar import format_sources_ar, format_sources_for_prompt, search_literature
 from .parse import extract_files, strip_verdict, verdict_passed
 from .roles import ROLE_BY_KEY
@@ -311,6 +312,23 @@ class Pipeline:
             )
         research_sources: List[dict] = []
         research_provider = ""
+        market_results: List[dict] = []
+        market_provider = ""
+        if stage in ("research", "product"):
+            market_results, market_provider = search_web(state.idea)
+            if market_results:
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": format_market_for_prompt(market_results, market_provider),
+                    }
+                )
+                self._activity(
+                    state,
+                    f"بحث السوق: {len(market_results)} نتائج حقيقية عبر {market_provider}",
+                )
+            else:
+                self._activity(state, "بحث السوق: لا توجد نتائج حية (لا إنترنت أو حجب)")
         if stage == "research":
             research_sources, research_provider = search_literature(state.idea)
             if research_sources:
@@ -375,6 +393,7 @@ class Pipeline:
             live_path.unlink(missing_ok=True)
         if stage == "research":
             output += format_sources_ar(research_sources, research_provider)
+            output += format_market_ar(market_results, market_provider)
         rec.finished_at = time.time()
         for entry in self.llm.usage_log[usage_mark:]:
             rec.tokens_prompt += int(entry.get("prompt_tokens", 0))
