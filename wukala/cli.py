@@ -44,7 +44,10 @@ def main(argv=None) -> int:
         help="openai = your model server (Ollama/vLLM); mock = offline demo",
     )
 
-    sub.add_parser("list", help="list runs")
+    p_list = sub.add_parser("list", help="list runs")
+    p_list.add_argument("--status", choices=["running", "done", "failed", "canceled"])
+    p_list.add_argument("--q", help="filter by idea or note text")
+    sub.add_parser("stats", help="aggregate stats across all runs")
     p_serve = sub.add_parser("serve", help="minimal web UI")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8000)
@@ -78,8 +81,55 @@ def main(argv=None) -> int:
         return 0
 
     if args.command == "list":
-        runs = list_runs()
-        print("\n".join(runs) if runs else "no runs yet")
+        from .state import RunState
+
+        rows = []
+        for run_id in list_runs():
+            state = RunState.load(Path("runs") / run_id)
+            if args.status and state.status != args.status:
+                continue
+            if args.q:
+                q = args.q.lower()
+                note = ""
+                try:
+                    note = (state.dir / "note.txt").read_text(encoding="utf-8").lower()
+                except OSError:
+                    pass
+                if q not in state.idea.lower() and q not in note:
+                    continue
+            rows.append(f"{run_id}  {state.status:8s}  {state.idea[:60]}")
+        print("\n".join(rows) if rows else "no runs yet")
+        return 0
+
+    if args.command == "stats":
+        from .state import RunState
+
+        total = done = failed = running = canceled = tokens = 0
+        durations = []
+        for run_id in list_runs():
+            state = RunState.load(Path("runs") / run_id)
+            total += 1
+            if state.status == "done":
+                done += 1
+            elif state.status == "failed":
+                failed += 1
+            elif state.status == "running":
+                running += 1
+            elif state.status == "canceled":
+                canceled += 1
+            tokens += sum(
+                r.tokens_prompt + r.tokens_completion for r in state.stages.values()
+            )
+            finished = [r.finished_at for r in state.stages.values() if r.finished_at]
+            if state.status == "done" and finished:
+                durations.append(max(finished) - state.created_at)
+        decided = done + failed
+        print(f"total runs: {total} (done {done}, failed {failed}, running {running}, canceled {canceled})")
+        if decided:
+            print(f"success rate: {100 * done // decided}%")
+        print(f"total tokens: {tokens}")
+        if durations:
+            print(f"avg run duration: {sum(durations) / len(durations):.0f}s")
         return 0
 
     if args.command == "show":
