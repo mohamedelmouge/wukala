@@ -20,7 +20,9 @@ state is persisted after each stage, and a failed run can be resumed with
 from __future__ import annotations
 
 import json
+import re
 import subprocess
+import threading
 import sys
 import time
 from pathlib import Path
@@ -151,7 +153,13 @@ class Pipeline:
         while idx < len(STAGES):
             stage, role_key = STAGES[idx]
             role = ROLE_BY_KEY[role_key]
-            self.progress(f"[{stage}] {role.title} ({role.title_ar}) working...")
+            dev_count = self._dev_count() if stage == "build" else 1
+            if dev_count > 1:
+                self.progress(
+                    f"[{stage}] {dev_count} developers ({role.title_ar}) working in parallel..."
+                )
+            else:
+                self.progress(f"[{stage}] {role.title} ({role.title_ar}) working...")
             output = self._run_stage(state, stage, role_key)
 
             if stage == "build":
@@ -259,9 +267,96 @@ class Pipeline:
                         "so these pass):\n" + test_log,
                     }
                 )
-        output = self.llm.chat(model, messages, temperature=temperature)
+        if stage == "build" and self._dev_count() > 1:
+            output = self._run_dev_team(state, messages, model, temperature)
+        else:
+            output = self.llm.chat(model, messages, temperature=temperature)
         rec.finished_at = time.time()
         return output
+
+    def _dev_count(self) -> int:
+        return int(self.config.raw.get("pipeline", {}).get("dev_count", 1))
+
+    # -- parallel developers ------------------------------------------------
+
+    def _run_dev_team(
+        self, state: RunState, base_messages: List[Message], model: str, temperature: float
+    ) -> str:
+        """Split the build across several dev agents working concurrently.
+
+        Step 1: a lead dev turns the design into a JSON file plan.
+        Step 2: files are partitioned round-robin; each dev implements its
+        share in its own thread with the full shared context.
+        Falls back to a single dev when the plan is unusable.
+        """
+        context = base_messages[1]["content"]
+        extra = [m for m in base_messages[2:]]
+        plan_messages: List[Message] = [
+            {
+                "role": "system",
+                "content": ROLE_BY_KEY["dev"].system_prompt
+                + " You are the lead developer coordinating a team. Do NOT write code now.",
+            },
+            {"role": "user", "content": context},
+            *extra,
+            {
+                "role": "user",
+                "content": (
+                    "FILE PLAN REQUEST. Reply with ONLY a JSON array of "
+                    '{\"path\": \"relative/path\", \"description\": \"one line\"} '
+                    "covering every file the team must write. No prose."
+                ),
+            },
+        ]
+        plan_text = self.llm.chat(model, plan_messages, temperature=temperature)
+        plan = _parse_file_plan(plan_text)
+        dev_count = self._dev_count()
+        if len(plan) < 2:
+            self.progress("file plan unusable; falling back to a single dev")
+            return self.llm.chat(model, base_messages, temperature=temperature)
+
+        buckets: List[List[dict]] = [[] for _ in range(dev_count)]
+        for i, item in enumerate(plan):
+            buckets[i % dev_count].append(item)
+        buckets = [b for b in buckets if b]
+
+        results: List[Optional[str]] = [None] * len(buckets)
+        errors: List[Optional[BaseException]] = [None] * len(buckets)
+
+        def work(i: int, files: List[dict]) -> None:
+            assignment = "\n".join(f"- {f['path']}: {f.get('description', '')}" for f in files)
+            messages: List[Message] = [
+                {
+                    "role": "system",
+                    "content": ROLE_BY_KEY["dev"].system_prompt
+                    + f" You are developer #{i + 1} of {len(buckets)} on a team. "
+                    "Implement ONLY your assigned files; other devs handle the rest. "
+                    "Your files may import from files you do not own - write "
+                    "against the interfaces in the design.",
+                },
+                {"role": "user", "content": context},
+                *extra,
+                {"role": "user", "content": f"YOUR ASSIGNED FILES:\n{assignment}"},
+            ]
+            try:
+                results[i] = self.llm.chat(model, messages, temperature=temperature)
+            except BaseException as exc:  # noqa: BLE001 - surfaced to the caller
+                errors[i] = exc
+
+        threads = [
+            threading.Thread(target=work, args=(i, files), daemon=True)
+            for i, files in enumerate(buckets)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        for exc in errors:
+            if exc is not None:
+                raise exc
+
+        header = f"Parallel build by {len(buckets)} developers over {len(plan)} planned files."
+        return header + "\n\n" + "\n\n".join(r or "" for r in results)
 
     def _save_artifact(self, state: RunState, stage: str, name: str, content: str) -> str:
         path = state.dir / name
@@ -335,6 +430,22 @@ class Pipeline:
             return proc.returncode == 0, log
         except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
             return True, f"could not execute tests ({exc}); QA verdict only\n"
+
+
+def _parse_file_plan(text: str) -> List[dict]:
+    """Tolerant parse of the lead dev's JSON file plan."""
+    match = re.search(r"\[.*\]", text, re.DOTALL)
+    if not match:
+        return []
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return []
+    plan = []
+    for item in data:
+        if isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"].strip():
+            plan.append({"path": item["path"].strip(), "description": str(item.get("description", ""))})
+    return plan
 
 
 def run_manifest(state: RunState) -> str:
