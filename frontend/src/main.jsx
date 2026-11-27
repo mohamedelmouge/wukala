@@ -247,6 +247,21 @@ function IdeaForm() {
       setBusy(false);
     }
   };
+  const enqueue = async () => {
+    if (!idea.trim() || busy) return;
+    setBusy(true);
+    try {
+      await api("/api/queue", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(clientId ? { idea: idea.trim(), client_id: clientId } : { idea: idea.trim() }),
+      });
+      setIdea("");
+    } catch (e) {
+      setError("حصلت مشكلة في إضافة الفكرة للطابور.");
+    }
+    setBusy(false);
+  };
 
   return (
     <div className="idea-form">
@@ -282,6 +297,9 @@ function IdeaForm() {
       <div className="idea-actions">
         <button type="button" className="cta" onClick={submit} disabled={busy || !idea.trim()}>
           {busy ? <Spinner /> : "🚀"} ابدأ الشغل
+        </button>
+        <button type="button" className="btn" onClick={enqueue} disabled={busy || !idea.trim()} title="ضيفها للطابور وهيشتغلوا عليها بالترتيب">
+          📥 للطابور
         </button>
         <span className="hint">الشركة كلها هتشتغل على الفكرة: بحث، تخطيط، برمجة، مراجعة، اختبار، تسليم.</span>
       </div>
@@ -331,6 +349,44 @@ function RunCard({ run, compareMode, picked, onPick }) {
         {run.tokens > 0 && <span className="muted small">⚡ {fmtTokens(run.tokens)}</span>}
       </div>
     </a>
+  );
+}
+
+function QueuePanel() {
+  const [queue, setQueue] = useState(null);
+  const load = () => api("/api/queue").then((d) => setQueue(d.queue || [])).catch(() => setQueue([]));
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, []);
+  const cancel = async (id) => {
+    await api(`/api/queue/${id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+    load();
+  };
+  if (!queue || queue.length === 0) return null;
+  const statusChip = (item) => {
+    if (item.status === "queued") return <span className="pill pending">في الطابور</span>;
+    if (item.status === "running") return <span className="pill running">شغالة</span>;
+    if (item.status === "done") return <span className="pill done">خلصت</span>;
+    return <span className="pill failed">فشلت</span>;
+  };
+  return (
+    <section className="panel queue-panel">
+      <h2 className="panel-title">📋 طابور الشغل</h2>
+      {queue.map((item) => (
+        <div key={item.id} className="queue-item">
+          <span className="inbox-text">{item.idea}</span>
+          <span className="inbox-actions">
+            {statusChip(item)}
+            {item.status === "queued" && (
+              <button type="button" className="icon-btn" title="الغي من الطابور" onClick={() => cancel(item.id)}>🗑️</button>
+            )}
+            {item.run_id && <a className="btn" href={`#/run/${item.run_id}`}>التشغيلة ←</a>}
+          </span>
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -434,6 +490,7 @@ function Home() {
         </p>
         <IdeaForm />
       </section>
+      <QueuePanel />
       <IdeasInbox />
       <section>
         <div className="runs-head">

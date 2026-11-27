@@ -62,6 +62,9 @@ class CompanyServer(ThreadingHTTPServer):
         self.clients_lock = threading.Lock()
         self.ideas_path = runs_root.parent / "wukala.ideas.json"
         self.ideas_lock = threading.RLock()
+        self.queue_path = runs_root.parent / "wukala.queue.json"
+        self.queue_lock = threading.RLock()
+        self.pump_lock = threading.Lock()
 
     def make_pipeline(self) -> Pipeline:
         llm = (
@@ -201,7 +204,9 @@ class CompanyServer(ThreadingHTTPServer):
                 self._write_ideas(ideas)
         return run_id
 
-    def start_run(self, idea: str, client_name: str = "", client: str = "") -> str:
+    def _launch_run(
+        self, idea: str, client_name: str = "", client: str = "", on_done=None
+    ) -> str:
         pipe = self.make_pipeline()
         holder: dict = {}
 
@@ -209,19 +214,123 @@ class CompanyServer(ThreadingHTTPServer):
             try:
                 holder["state"] = pipe.start(idea, client_name=client_name, client=client)
             finally:
-                self.active.pop(holder.get("run_id", ""), None)
+                st = holder.get("state")
+                if st is not None:
+                    self.active.pop(st.run_id, None)
+                if on_done is not None:
+                    try:
+                        on_done(st)
+                    except Exception:
+                        pass
 
         thread = self._launch(work)
         thread.join(timeout=0.5)
         state = holder.get("state")
         run_id = state.run_id if state is not None else (list_runs(self.runs_root) or [""])[0]
-        if run_id:
-            holder["run_id"] = run_id
+        if run_id and thread.is_alive():
             self.active[run_id] = thread
         return run_id
 
+    def _active_prune(self) -> None:
+        """Drop finished threads from the active map (registration races)."""
+        for key in [k for k, t in self.active.items() if not t.is_alive()]:
+            self.active.pop(key, None)
+
+    def start_run(self, idea: str, client_name: str = "", client: str = "") -> str:
+        run_id = self._launch_run(
+            idea, client_name=client_name, client=client, on_done=lambda st: self._pump_queue()
+        )
+        return run_id
+
+    # -- run queue ------------------------------------------------------------
+
+    def list_queue(self) -> list:
+        with self.queue_lock:
+            try:
+                return json.loads(self.queue_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return []
+
+    def _write_queue(self, items: list) -> None:
+        self.queue_path.write_text(
+            json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+    def enqueue(self, data: dict) -> dict:
+        import uuid
+
+        idea = str(data.get("idea", "")).strip()[:2000]
+        if not idea:
+            return {}
+        with self.queue_lock:
+            items = self.list_queue()
+            item = {
+                "id": uuid.uuid4().hex[:8],
+                "idea": idea,
+                "client_id": str(data.get("client_id", "")).strip(),
+                "added_at": time.time(),
+                "status": "queued",  # queued | running | done | failed
+                "run_id": "",
+            }
+            items.append(item)
+            self._write_queue(items)
+        self._pump_queue()
+        return item
+
+    def dequeue(self, qid: str) -> bool:
+        """Cancel a still-queued item. Running/finished items stay."""
+        with self.queue_lock:
+            items = self.list_queue()
+            item = next((i for i in items if i["id"] == qid), None)
+            if item is None or item["status"] != "queued":
+                return False
+            items = [i for i in items if i["id"] != qid]
+            self._write_queue(items)
+            return True
+
+    def _queue_update(self, qid: str, **fields) -> None:
+        with self.queue_lock:
+            items = self.list_queue()
+            for i in items:
+                if i["id"] == qid:
+                    i.update(fields)
+            self._write_queue(items)
+
+    def _pump_queue(self) -> None:
+        """Start the next queued idea when nothing is running."""
+        with self.pump_lock:
+            self._active_prune()
+            if self.active:
+                return
+            item = next((i for i in self.list_queue() if i["status"] == "queued"), None)
+            if item is None:
+                return
+            client_name, brief = self.client_brief(item.get("client_id", ""))
+            qid = item["id"]
+
+            def done(state):
+                self._queue_update(
+                    qid,
+                    status=getattr(state, "status", "failed"),
+                    run_id=getattr(state, "run_id", ""),
+                )
+                self._pump_queue()
+
+            run_id = self._launch_run(
+                item["idea"], client_name=client_name, client=brief, on_done=done
+            )
+            # a fast run may have completed inline and already been marked done
+            current = next((i for i in self.list_queue() if i["id"] == qid), None)
+            if current is None or current["status"] != "queued":
+                return
+            if run_id:
+                self._queue_update(qid, status="running", run_id=run_id)
+            else:
+                self._queue_update(qid, status="failed")
+
     def resume_run(self, run_id: str) -> bool:
         """Resume a failed run in the background. False if it cannot resume."""
+        self._active_prune()
         if run_id in self.active:
             return False
         state = RunState.load(self.runs_root / run_id)
@@ -234,12 +343,14 @@ class CompanyServer(ThreadingHTTPServer):
                 pipe.resume(run_id)
             finally:
                 self.active.pop(run_id, None)
+                self._pump_queue()
 
         self.active[run_id] = self._launch(work)
         return True
 
     def delete_run(self, run_id: str) -> bool:
         """Delete a finished/failed run's directory. False if still active."""
+        self._active_prune()
         if run_id in self.active:
             return False
         run_dir = self.runs_root / run_id
@@ -445,6 +556,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_run_detail(state))
         if parts == ["api", "health"]:
             return self._health()
+        if parts == ["api", "queue"]:
+            return self._json({"queue": self.server.list_queue()})
         if parts == ["api", "ideas"]:
             return self._json({"ideas": self.server.list_ideas()})
         if parts == ["api", "clients"]:
@@ -647,6 +760,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "name is required"}, code=400)
             client = self.server.save_client(data)
             return self._json(client, code=201)
+        if parts == ["api", "queue"]:
+            data = self._read_json_body()
+            if data is None:
+                return self._json({"error": "invalid JSON"}, code=400)
+            item = self.server.enqueue(data)
+            if not item:
+                return self._json({"error": "idea is required"}, code=400)
+            return self._json(item, code=201)
+        if len(parts) == 4 and parts[:2] == ["api", "queue"] and parts[3] == "delete":
+            if not self.server.dequeue(parts[2]):
+                return self._json({"error": "not queued anymore"}, code=409)
+            return self._json({"ok": True})
         if parts == ["api", "ideas"]:
             data = self._read_json_body()
             if data is None:
