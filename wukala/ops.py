@@ -206,6 +206,7 @@ class CompanyOps:
                 st = holder.get("state")
                 if st is not None:
                     self.active.pop(st.run_id, None)
+                    self._notify_finished(st)
                 if on_done is not None:
                     try:
                         on_done(st)
@@ -219,6 +220,15 @@ class CompanyOps:
         if run_id and thread.is_alive():
             self.active[run_id] = thread
         return run_id
+
+    def _notify_finished(self, state) -> None:
+        """Fire the configured webhook for a finished run (M37). Never raises."""
+        try:
+            from .notify import notify_run_finished
+
+            notify_run_finished(self.config, state)
+        except Exception:
+            pass
 
     def _active_prune(self) -> None:
         """Drop finished threads from the active map (registration races)."""
@@ -469,6 +479,10 @@ class CompanyOps:
                 pipe.resume(run_id)
             finally:
                 self.active.pop(run_id, None)
+                try:
+                    self._notify_finished(RunState.load(self.runs_root / run_id))
+                except Exception:
+                    pass
                 self._pump_queue()
 
         self.active[run_id] = self._launch(work)
@@ -523,6 +537,26 @@ class CompanyOps:
         endpoint = patch.get("endpoint")
         if isinstance(endpoint, dict) and endpoint.get("base_url"):
             raw.setdefault("endpoint", {})["base_url"] = str(endpoint["base_url"])
+        notifications = patch.get("notifications")
+        if isinstance(notifications, dict):
+            from .notify import VALID_EVENTS, valid_webhook_url
+
+            target = raw.setdefault("notifications", {})
+            url = notifications.get("webhook_url")
+            if url is not None:
+                url = str(url).strip()
+                if url and not valid_webhook_url(url):
+                    raise ValueError("webhook_url must be a plain http(s) URL")
+                target["webhook_url"] = url
+            events = notifications.get("webhook_events")
+            if events is not None:
+                if not isinstance(events, list) or not all(
+                    e in VALID_EVENTS for e in events
+                ):
+                    raise ValueError(
+                        "webhook_events must be a list of: " + ", ".join(VALID_EVENTS)
+                    )
+                target["webhook_events"] = list(events)
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
         cfg_path.write_text(
             json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

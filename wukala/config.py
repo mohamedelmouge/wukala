@@ -37,6 +37,14 @@ DEFAULTS: Dict[str, Any] = {
     "endpoint": {"base_url": "http://localhost:11434/v1", "api_key": "ollama"},
     "models": {"default": "qwen2.5-coder:1.5b"},
     "roles": {},
+    "notifications": {
+        # POST a JSON summary to this URL when a run reaches a final state.
+        # Empty = off. The URL must be plain http(s); delivery never blocks
+        # or breaks a run.
+        "webhook_url": "",
+        "webhook_events": ["done", "failed"],
+        "webhook_timeout": 5,
+    },
     "pipeline": {
         "max_retries": 2,
         "request_timeout": 600,

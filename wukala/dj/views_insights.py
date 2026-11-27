@@ -25,7 +25,10 @@ def config_view(request):
         data = _json_body(request)
         if data is None:
             return JsonResponse({"error": "invalid JSON"}, status=400)
-        ops.update_config(data)
+        try:
+            ops.update_config(data)
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
         return JsonResponse({"ok": True})
     raw = ops.config.raw
     pipe = raw.get("pipeline", {})
@@ -41,6 +44,14 @@ def config_view(request):
                 "run_tests": bool(pipe.get("run_tests", False)),
                 "test_runner": pipe.get("test_runner", "none"),
                 "dev_count": int(pipe.get("dev_count", 1)),
+            },
+            "notifications": {
+                "webhook_url": str(
+                    (raw.get("notifications") or {}).get("webhook_url", "")
+                ),
+                "webhook_events": (raw.get("notifications") or {}).get(
+                    "webhook_events", ["done", "failed"]
+                ),
             },
             "path": str(ops.config.path or ""),
         }

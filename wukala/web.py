@@ -673,7 +673,10 @@ class Handler(BaseHTTPRequestHandler):
             data = self._read_json_body()
             if data is None:
                 return self._json({"error": "invalid JSON"}, code=400)
-            self.server.update_config(data)
+            try:
+                self.server.update_config(data)
+            except ValueError as exc:
+                return self._json({"error": str(exc)}, code=400)
             return self._json({"ok": True})
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "resume":
             state = self._load_state(parts[2])
