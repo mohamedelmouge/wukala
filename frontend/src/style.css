@@ -525,3 +525,34 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.timing-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+}
+.timing-label {
+  min-width: 110px;
+  font-size: 0.88rem;
+}
+.timing-track {
+  flex: 1;
+  height: 10px;
+  background: var(--card-2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.timing-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 6px;
+  transition: width 0.4s;
+}
+.timing-fill.live {
+  background: var(--warn);
+}
+.timing-value {
+  min-width: 70px;
+  text-align: left;
+}

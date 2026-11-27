@@ -625,6 +625,11 @@ def _run_detail(state: RunState) -> dict:
                 "finished_at": rec.finished_at if rec else None,
                 "tokens_prompt": rec.tokens_prompt if rec else 0,
                 "tokens_completion": rec.tokens_completion if rec else 0,
+                "duration": (
+                    round(rec.finished_at - rec.started_at, 1)
+                    if rec and rec.started_at and rec.finished_at
+                    else None
+                ),
             }
         )
     files = []

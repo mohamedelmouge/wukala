@@ -588,6 +588,29 @@ function ClientsStats({ runs }) {
   );
 }
 
+function StageTiming({ stages }) {
+  const timed = stages.filter((s) => s.duration != null);
+  if (timed.length === 0) return null;
+  const max = Math.max(...timed.map((s) => s.duration), 0.1);
+  return (
+    <section className="panel">
+      <h2 className="panel-title">⏱ وقت كل مرحلة</h2>
+      {timed.map((s) => (
+        <div className="timing-row" key={s.key}>
+          <span className="timing-label">{s.title_ar}</span>
+          <div className="timing-track">
+            <div
+              className={`timing-fill ${s.status === "running" ? "live" : ""}`}
+              style={{ width: `${Math.max(4, (100 * s.duration) / max)}%` }}
+            />
+          </div>
+          <span className="timing-value muted small">{fmtDuration(s.duration)}</span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function NoteEditor({ runId, initial }) {
   const [note, setNote] = useState(initial);
   const [saved, setSaved] = useState(false);
@@ -1406,6 +1429,7 @@ function RunPage({ id }) {
       {run.status === "running" && <LivePanel runId={run.id} />}
       <ActivityLog runId={run.id} active={run.status === "running"} />
 
+      <StageTiming stages={run.stages} />
       {run.report && <Report runId={run.id} runIdea={run.idea} clientName={run.client_name} />}
       <TokenChart stages={run.stages} />
       <Deliverable runId={run.id} files={run.deliverable} onOpen={setOpenStage} />
