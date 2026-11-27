@@ -309,7 +309,7 @@ function IdeaForm() {
   );
 }
 
-function RunCard({ run, compareMode, picked, onPick }) {
+function RunCard({ run, compareMode, picked, onPick, onChanged }) {
   if (compareMode) {
     return (
       <div
@@ -336,6 +336,13 @@ function RunCard({ run, compareMode, picked, onPick }) {
     e.stopPropagation();
     api(`/api/runs/${run.id}/pin`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
   };
+  const toggleArchive = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    api(`/api/runs/${run.id}/archive`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+      .then(() => onChanged && onChanged())
+      .catch(() => {});
+  };
   return (
     <a className={`run-card ${run.pinned ? "pinned" : ""}`} href={`#/run/${run.id}`}>
       <div className="run-card-top">
@@ -348,6 +355,14 @@ function RunCard({ run, compareMode, picked, onPick }) {
             onClick={togglePin}
           >
             {run.pinned ? "📌" : "📍"}
+          </button>
+          <button
+            type="button"
+            className="pin-btn"
+            title={run.archived ? "رجّع من الأرشيف" : "أرشفة"}
+            onClick={toggleArchive}
+          >
+            {run.archived ? "📤" : "🗃"}
           </button>
           <span className="muted small">{timeAgo(run.created_at)}</span>
         </span>
@@ -675,6 +690,8 @@ function Home() {
   const [picked, setPicked] = useState([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const pick = (id) => {
     setPicked((cur) => {
       if (cur.includes(id)) return cur.filter((x) => x !== id);
@@ -692,6 +709,7 @@ function Home() {
       const params = new URLSearchParams();
       if (search.trim()) params.set("q", search.trim());
       if (statusFilter) params.set("status", statusFilter);
+      if (showArchived) params.set("archived", "only");
       const suffix = params.toString() ? `?${params}` : "";
       api(`/api/runs${suffix}`).then((d) => alive && setRuns(d.runs)).catch(() => {});
     };
@@ -701,7 +719,7 @@ function Home() {
       alive = false;
       clearInterval(t);
     };
-  }, [search, statusFilter]);
+  }, [search, statusFilter, showArchived, reloadTick]);
 
   return (
     <>
@@ -740,6 +758,14 @@ function Home() {
             <option value="failed">فشلت</option>
             <option value="canceled">اتلغت</option>
           </select>
+          <button
+            type="button"
+            className={`btn ${showArchived ? "btn-accent" : ""}`}
+            onClick={() => setShowArchived(!showArchived)}
+            title={showArchived ? "ارجع للتشغيلات" : "شوف الأرشيف"}
+          >
+            {showArchived ? "← التشغيلات" : "🗃 الأرشيف"}
+          </button>
           {runs && runs.length >= 2 && (
             <button
               type="button"
@@ -754,7 +780,10 @@ function Home() {
         {runs && runs.length === 0 && (search || statusFilter) && (
           <div className="empty">مفيش نتائج مطابقة للبحث.</div>
         )}
-        {runs && runs.length === 0 && !search && !statusFilter && (
+        {runs && runs.length === 0 && !search && !statusFilter && showArchived && (
+          <div className="empty">الأرشيف فاضي. أرشف أي تشغيلة قديمة من زرار 🗃 على الكارت.</div>
+        )}
+        {runs && runs.length === 0 && !search && !statusFilter && !showArchived && (
           <div className="empty">لسه مفيش تشغيلات. اكتب أول فكرة فوق 👆</div>
         )}
         <div className="runs-grid">
@@ -765,6 +794,7 @@ function Home() {
               compareMode={compareMode}
               picked={picked.includes(r.id)}
               onPick={pick}
+              onChanged={() => setReloadTick((t) => t + 1)}
             />
           ))}
         </div>
@@ -1387,6 +1417,7 @@ function RunPage({ id }) {
         </div>
         <div className="run-actions">
           <a className="btn" href={`/api/runs/${run.id}/download`}>⬇️ تحميل التسليم zip</a>
+          <a className="btn" href={`/api/runs/${run.id}/export`} title="كل المخرجات: الأبحاث والباك لوج والكود والتقارير">📦 تصدير التشغيلة كلها</a>
           <button type="button" className="btn" onClick={rerun}>🔁 نفس الفكرة من الأول</button>
           {run.status === "failed" && (
             <button type="button" className="btn btn-accent" onClick={resume}>▶️ كمّل من مكان ما وقف</button>
