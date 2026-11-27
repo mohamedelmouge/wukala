@@ -144,9 +144,13 @@ class Pipeline:
         self.runs_root = runs_root
         self.progress = progress or (lambda msg: None)
 
-    def start(self, idea: str) -> RunState:
-        state = RunState.new(idea, runs_root=self.runs_root)
+    def start(self, idea: str, client_name: str = "", client: str = "") -> RunState:
+        state = RunState.new(
+            idea, runs_root=self.runs_root, client_name=client_name, client=client
+        )
         self._activity(state, f"تشغيلة جديدة بدأت: {idea}")
+        if client_name:
+            self._activity(state, f"العميل: {client_name}")
         return self._execute(state)
 
     def _activity(self, state: RunState, message: str) -> None:
@@ -297,6 +301,14 @@ class Pipeline:
             {"role": "system", "content": role.system_prompt},
             {"role": "user", "content": _context(state, upto=stage)},
         ]
+        if state.client:
+            messages.append(
+                {
+                    "role": "user",
+                    "content": "CLIENT PROFILE (from the agency's records - tailor the "
+                    "work to this client):\n" + state.client,
+                }
+            )
         research_sources: List[dict] = []
         research_provider = ""
         if stage == "research":

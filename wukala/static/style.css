@@ -368,3 +368,21 @@ body {
   .print-meta { color: #333; margin: 6px 0 10px; }
   .no-print { display: none !important; }
 }
+
+/* clients */
+.client-pick { margin: 8px 0; display: flex; align-items: center; gap: 8px; }
+.client-pick select { font: inherit; padding: 6px 10px; border-radius: 8px; background: var(--bg-2, #0f1420); color: inherit; border: 1px solid var(--line, #232c3d); }
+.client-chip { margin-top: 6px; color: var(--accent, #6ea8fe); font-size: 0.9rem; }
+.client-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.client-form input, .client-form textarea {
+  font: inherit; padding: 8px 10px; border-radius: 8px;
+  background: var(--bg-2, #0f1420); color: inherit; border: 1px solid var(--line, #232c3d);
+}
+.client-form-actions { display: flex; gap: 8px; }
+.client-row {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  padding: 10px 0; border-bottom: 1px solid var(--line, #232c3d);
+}
+.client-notes { white-space: pre-wrap; margin-top: 4px; }
+.client-actions { display: flex; gap: 4px; }
+.icon-btn { background: transparent; border: none; cursor: pointer; font-size: 1rem; padding: 4px; }

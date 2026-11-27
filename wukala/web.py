@@ -21,6 +21,7 @@ import io
 import json
 import shutil
 import threading
+import time
 import urllib.parse
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -57,6 +58,8 @@ class CompanyServer(ThreadingHTTPServer):
         self.runs_root = runs_root
         self.threads: list = []
         self.active: dict = {}  # run_id -> thread currently executing it
+        self.clients_path = runs_root.parent / "wukala.clients.json"
+        self.clients_lock = threading.Lock()
 
     def make_pipeline(self) -> Pipeline:
         llm = (
@@ -76,13 +79,71 @@ class CompanyServer(ThreadingHTTPServer):
         self.threads.append(thread)
         return thread
 
-    def start_run(self, idea: str) -> str:
+    # -- client profiles ----------------------------------------------------
+
+    def list_clients(self) -> list:
+        with self.clients_lock:
+            return self._read_clients()
+
+    def _read_clients(self) -> list:
+        try:
+            return json.loads(self.clients_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+
+    def _write_clients(self, clients: list) -> None:
+        self.clients_path.write_text(
+            json.dumps(clients, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+    def save_client(self, data: dict) -> dict:
+        """Create or update a client profile. Returns the saved client."""
+        with self.clients_lock:
+            clients = self._read_clients()
+            cid = str(data.get("id", "")).strip()
+            existing = next((c for c in clients if c["id"] == cid), None) if cid else None
+            if existing is None:
+                import uuid
+
+                existing = {
+                    "id": uuid.uuid4().hex[:8],
+                    "created_at": time.time(),
+                }
+                clients.append(existing)
+            existing["name"] = str(data.get("name", "")).strip()[:120]
+            existing["company"] = str(data.get("company", "")).strip()[:120]
+            existing["notes"] = str(data.get("notes", "")).strip()[:4000]
+            self._write_clients(clients)
+            return existing
+
+    def delete_client(self, cid: str) -> bool:
+        with self.clients_lock:
+            clients = self._read_clients()
+            remaining = [c for c in clients if c["id"] != cid]
+            if len(remaining) == len(clients):
+                return False
+            self._write_clients(remaining)
+            return True
+
+    def client_brief(self, cid: str):
+        """(client_name, brief) for a run, or ("", "") when unknown."""
+        for c in self.list_clients():
+            if c["id"] == cid:
+                brief = f"Name: {c['name']}"
+                if c.get("company"):
+                    brief += f"\nCompany: {c['company']}"
+                if c.get("notes"):
+                    brief += f"\nNotes: {c['notes']}"
+                return c["name"], brief
+        return "", ""
+
+    def start_run(self, idea: str, client_name: str = "", client: str = "") -> str:
         pipe = self.make_pipeline()
         holder: dict = {}
 
         def work():
             try:
-                holder["state"] = pipe.start(idea)
+                holder["state"] = pipe.start(idea, client_name=client_name, client=client)
             finally:
                 self.active.pop(holder.get("run_id", ""), None)
 
@@ -187,6 +248,7 @@ def _run_summary(state: RunState) -> dict:
         "created_at": state.created_at,
         "stages_done": done,
         "stages_total": len(STAGES),
+        "client_name": state.client_name,
     }
     summary.update(_run_totals(state))
     return summary
@@ -319,6 +381,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_run_detail(state))
         if parts == ["api", "health"]:
             return self._health()
+        if parts == ["api", "clients"]:
+            return self._json({"clients": self.server.list_clients()})
         if parts == ["api", "config"]:
             return self._config_view()
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "live":
@@ -509,6 +573,18 @@ class Handler(BaseHTTPRequestHandler):
             if not self.server.delete_run(parts[2]):
                 return self._json({"error": "cannot delete this run"}, code=409)
             return self._json({"ok": True})
+        if parts == ["api", "clients"]:
+            data = self._read_json_body()
+            if data is None:
+                return self._json({"error": "invalid JSON"}, code=400)
+            if not str(data.get("name", "")).strip():
+                return self._json({"error": "name is required"}, code=400)
+            client = self.server.save_client(data)
+            return self._json(client, code=201)
+        if len(parts) == 4 and parts[:2] == ["api", "clients"] and parts[3] == "delete":
+            if not self.server.delete_client(parts[2]):
+                return self._json({"error": "not found"}, code=404)
+            return self._json({"ok": True})
         if parsed.path != "/api/runs":
             return self._not_found()
         data = self._read_json_body()
@@ -517,7 +593,11 @@ class Handler(BaseHTTPRequestHandler):
         idea = str(data.get("idea", "")).strip()
         if not idea:
             return self._json({"error": "idea is required"}, code=400)
-        run_id = self.server.start_run(idea)
+        client_name, client_brief = "", ""
+        client_id = str(data.get("client_id", "")).strip()
+        if client_id:
+            client_name, client_brief = self.server.client_brief(client_id)
+        run_id = self.server.start_run(idea, client_name=client_name, client=client_brief)
         if not run_id:
             return self._json({"error": "could not start the run"}, code=500)
         self._json({"id": run_id}, code=201)

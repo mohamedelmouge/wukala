@@ -11,11 +11,11 @@ async function api(path, options) {
   return resp.json();
 }
 
-const postRun = (idea) =>
+const postRun = (idea, clientId) =>
   api("/api/runs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ idea }),
+    body: JSON.stringify(clientId ? { idea, client_id: clientId } : { idea }),
   });
 
 /* ------------------------------------------------------------------ */
@@ -229,13 +229,18 @@ function IdeaForm() {
   const [idea, setIdea] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [clients, setClients] = useState([]);
+  const [clientId, setClientId] = useState("");
+  useEffect(() => {
+    api("/api/clients").then((d) => setClients(d.clients || [])).catch(() => {});
+  }, []);
 
   const submit = async () => {
     if (!idea.trim() || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const { id } = await postRun(idea.trim());
+      const { id } = await postRun(idea.trim(), clientId || undefined);
       window.location.hash = `#/run/${id}`;
     } catch (e) {
       setError("حصلت مشكلة في بدء التشغيلة. جرب تاني.");
@@ -261,6 +266,19 @@ function IdeaForm() {
           </button>
         ))}
       </div>
+      {clients.length > 0 && (
+        <div className="client-pick">
+          <label htmlFor="client-select">العميل:</label>
+          <select id="client-select" value={clientId} onChange={(e) => setClientId(e.target.value)}>
+            <option value="">بدون عميل محدد</option>
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}{c.company ? ` (${c.company})` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="idea-actions">
         <button type="button" className="cta" onClick={submit} disabled={busy || !idea.trim()}>
           {busy ? <Spinner /> : "🚀"} ابدأ الشغل
@@ -484,7 +502,7 @@ function DeliverableFile({ runId, path }) {
   return <CodeView code={data.content} />;
 }
 
-function Report({ runId, runIdea }) {
+function Report({ runId, runIdea, clientName }) {
   const [data, setData] = useState(null);
   useEffect(() => {
     api(`/api/runs/${runId}/file?p=${encodeURIComponent("09-client-report-ar.md")}`)
@@ -497,7 +515,7 @@ function Report({ runId, runIdea }) {
       <div className="print-only">
         <h1>وكالة — تقرير العميل</h1>
         <div className="print-meta">
-          {runIdea || ""} · {new Date().toLocaleDateString("ar-EG", { dateStyle: "long" })}
+          {clientName ? `العميل: ${clientName} · ` : ""}{runIdea || ""} · {new Date().toLocaleDateString("ar-EG", { dateStyle: "long" })}
         </div>
         <hr />
       </div>
@@ -523,6 +541,76 @@ const ROLE_ORDER = [
   ["reporter", "كاتب التقرير"],
   ["devops", "مهندس التشغيل"],
 ];
+
+function ClientsModal({ onClose }) {
+  const [clients, setClients] = useState(null);
+  const [form, setForm] = useState({ name: "", company: "", notes: "" });
+  const [editId, setEditId] = useState(null);
+  const load = () => api("/api/clients").then((d) => setClients(d.clients || [])).catch(() => setClients([]));
+  useEffect(() => { load(); }, []);
+  const save = async () => {
+    if (!form.name.trim()) return;
+    await api("/api/clients", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(editId ? { ...form, id: editId } : form),
+    });
+    setForm({ name: "", company: "", notes: "" });
+    setEditId(null);
+    load();
+  };
+  const remove = async (id) => {
+    await api(`/api/clients/${id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    load();
+  };
+  return (
+    <Modal title="👥 العملاء" onClose={onClose}>
+      <div className="client-form">
+        <input
+          placeholder="اسم العميل *"
+          value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+        />
+        <input
+          placeholder="الشركة (اختياري)"
+          value={form.company}
+          onChange={(e) => setForm({ ...form, company: e.target.value })}
+        />
+        <textarea
+          rows={3}
+          placeholder="ملاحظات عن العميل: ذوقه، مشاريعه، حاجات يحبها أو يكرهها..."
+          value={form.notes}
+          onChange={(e) => setForm({ ...form, notes: e.target.value })}
+        />
+        <div className="client-form-actions">
+          <button type="button" className="btn btn-accent" onClick={save} disabled={!form.name.trim()}>
+            {editId ? "💾 حفظ التعديل" : "➕ إضافة عميل"}
+          </button>
+          {editId && (
+            <button type="button" className="btn" onClick={() => { setEditId(null); setForm({ name: "", company: "", notes: "" }); }}>
+              إلغاء
+            </button>
+          )}
+        </div>
+      </div>
+      {!clients && <div className="muted pad"><Spinner /> بيحمّل...</div>}
+      {clients && clients.length === 0 && <div className="empty pad">لسه مفيش عملاء. ضيف أول عميل فوق.</div>}
+      {clients && clients.map((c) => (
+        <div key={c.id} className="client-row">
+          <div className="client-info">
+            <strong>{c.name}</strong>
+            {c.company && <span className="muted"> · {c.company}</span>}
+            {c.notes && <div className="muted small client-notes">{c.notes}</div>}
+          </div>
+          <div className="client-actions">
+            <button type="button" className="icon-btn" title="تعديل" onClick={() => { setEditId(c.id); setForm({ name: c.name, company: c.company || "", notes: c.notes || "" }); }}>✏️</button>
+            <button type="button" className="icon-btn" title="حذف" onClick={() => remove(c.id)}>🗑️</button>
+          </div>
+        </div>
+      ))}
+    </Modal>
+  );
+}
 
 function SettingsModal({ onClose }) {
   const [cfg, setCfg] = useState(null);
@@ -893,6 +981,7 @@ function RunPage({ id }) {
           <span className="muted small ltr">{run.id}</span>
         </div>
         <h1 className="run-idea">{run.idea}</h1>
+        {run.client_name && <div className="client-chip">👤 العميل: {run.client_name}</div>}
         <div className="progress">
           <div className="progress-fill" style={{ width: `${pct}%` }} />
         </div>
@@ -936,7 +1025,7 @@ function RunPage({ id }) {
       {run.status === "running" && <LivePanel runId={run.id} />}
       <ActivityLog runId={run.id} active={run.status === "running"} />
 
-      {run.report && <Report runId={run.id} runIdea={run.idea} />}
+      {run.report && <Report runId={run.id} runIdea={run.idea} clientName={run.client_name} />}
       <TokenChart stages={run.stages} />
       <Deliverable runId={run.id} files={run.deliverable} onOpen={setOpenStage} />
 
@@ -966,6 +1055,7 @@ function RunPage({ id }) {
 function App() {
   const route = useHashRoute();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [clientsOpen, setClientsOpen] = useState(false);
   return (
     <div className="shell">
       <nav className="topbar">
@@ -976,6 +1066,7 @@ function App() {
         </a>
         <div className="topbar-left">
           <HealthChip />
+          <button type="button" className="btn" onClick={() => setClientsOpen(true)}>👥 العملاء</button>
           <button type="button" className="btn" onClick={() => setSettingsOpen(true)}>⚙️ الإعدادات</button>
         </div>
       </nav>
@@ -985,6 +1076,7 @@ function App() {
         {route.page === "compare" && <ComparePage a={route.a} b={route.b} />}
       </main>
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+      {clientsOpen && <ClientsModal onClose={() => setClientsOpen(false)} />}
       <footer className="footer muted small">
         بيشتغل بموديلات محلية على جهازك · الكود كله ملكك
       </footer>

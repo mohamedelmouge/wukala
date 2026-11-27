@@ -37,11 +37,26 @@ class RunState:
     runs_root: str = "runs"
     stages: Dict[str, StageRecord] = field(default_factory=dict)
     status: str = "running"  # running | done | failed
+    client_name: str = ""
+    client: str = ""  # client brief snapshot at run start
 
     @classmethod
-    def new(cls, idea: str, runs_root: Path = RUNS_DIR) -> "RunState":
+    def new(
+        cls,
+        idea: str,
+        runs_root: Path = RUNS_DIR,
+        client_name: str = "",
+        client: str = "",
+    ) -> "RunState":
         run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
-        return cls(run_id=run_id, idea=idea, created_at=time.time(), runs_root=str(runs_root))
+        return cls(
+            run_id=run_id,
+            idea=idea,
+            created_at=time.time(),
+            runs_root=str(runs_root),
+            client_name=client_name,
+            client=client,
+        )
 
     @property
     def dir(self) -> Path:
