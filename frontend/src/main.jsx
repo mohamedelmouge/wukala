@@ -453,6 +453,42 @@ function IdeasInbox() {
   );
 }
 
+function ClientsStats({ runs }) {
+  if (!runs || !runs.length) return null;
+  const groups = {};
+  for (const r of runs) {
+    const key = r.client_name || "بدون عميل محدد";
+    if (!groups[key]) groups[key] = { runs: 0, done: 0, tokens: 0, seconds: 0 };
+    groups[key].runs += 1;
+    if (r.status === "done") groups[key].done += 1;
+    groups[key].tokens += r.tokens || 0;
+    groups[key].seconds += r.duration || 0;
+  }
+  const rows = Object.entries(groups).sort((a, b) => b[1].runs - a[1].runs);
+  if (rows.length === 1 && rows[0][0] === "بدون عميل محدد") return null;
+  return (
+    <section className="panel clients-stats">
+      <h2 className="panel-title">📊 حسابات العملاء</h2>
+      <table className="compare-table">
+        <thead>
+          <tr><th>العميل</th><th>تشغيلات</th><th>خلصت</th><th>التوكنات</th><th>وقت الشغل</th></tr>
+        </thead>
+        <tbody>
+          {rows.map(([name, g]) => (
+            <tr key={name}>
+              <td><strong>{name}</strong></td>
+              <td>{g.runs}</td>
+              <td>{g.done}</td>
+              <td className="ltr">{fmtTokens(g.tokens)}</td>
+              <td>{fmtDuration(g.seconds)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 function Home() {
   const [runs, setRuns] = useState(null);
   const [compareMode, setCompareMode] = useState(false);
@@ -491,6 +527,7 @@ function Home() {
         <IdeaForm />
       </section>
       <QueuePanel />
+      <ClientsStats runs={runs} />
       <IdeasInbox />
       <section>
         <div className="runs-head">
