@@ -471,6 +471,20 @@ class CompanyServer(ThreadingHTTPServer):
         self.active[run_id] = self._launch(work)
         return True
 
+    def cancel_run(self, run_id: str) -> bool:
+        """Ask a running run to stop at the next stage boundary."""
+        self._active_prune()
+        if run_id not in self.active:
+            return False
+        run_dir = self.runs_root / run_id
+        if not (run_dir / "state.json").exists():
+            return False
+        try:
+            (run_dir / "CANCEL").touch()
+        except OSError:
+            return False
+        return True
+
     def delete_run(self, run_id: str) -> bool:
         """Delete a finished/failed run's directory. False if still active."""
         self._active_prune()
@@ -972,6 +986,13 @@ class Handler(BaseHTTPRequestHandler):
                     {"error": "only a failed, inactive run can be resumed"}, code=409
                 )
             return self._json({"ok": True, "id": parts[2]})
+        if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "cancel":
+            state = self._load_state(parts[2])
+            if not state:
+                return self._not_found()
+            if not self.server.cancel_run(parts[2]):
+                return self._json({"error": "run is not active"}, code=409)
+            return self._json({"ok": True})
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "pin":
             state = self._load_state(parts[2])
             if not state:

@@ -27,6 +27,7 @@ const STATUS_AR = {
   failed: "فشلت",
   running: "شغالة",
   pending: "مستنية",
+  canceled: "اتلغت",
 };
 
 const STAGE_TITLES = {
@@ -684,6 +685,7 @@ function Home() {
             <option value="running">شغالة</option>
             <option value="done">خلصت</option>
             <option value="failed">فشلت</option>
+            <option value="canceled">اتلغت</option>
           </select>
           {runs && runs.length >= 2 && (
             <button
@@ -1265,6 +1267,7 @@ function RunPage({ id }) {
   const resume = () => post(`/api/runs/${id}/resume`).then(() => {
     setRun({ ...runRef.current, status: "running" });
   }).catch(() => {});
+  const cancelRun = () => post(`/api/runs/${id}/cancel`).catch(() => {});
   const remove = () =>
     post(`/api/runs/${id}/delete`).then(() => {
       window.location.hash = "#/";
@@ -1334,6 +1337,9 @@ function RunPage({ id }) {
           <button type="button" className="btn" onClick={rerun}>🔁 نفس الفكرة من الأول</button>
           {run.status === "failed" && (
             <button type="button" className="btn btn-accent" onClick={resume}>▶️ كمّل من مكان ما وقف</button>
+          )}
+          {run.status === "running" && (
+            <button type="button" className="btn btn-danger" onClick={cancelRun} title="بتوقف عند أول حدود مرحلة - المرحلة الشغالة بتكمل">⏹ أوقف التشغيلة</button>
           )}
           {!notifyOn && (
             <button type="button" className="btn" onClick={enableNotify}>🔔 فعّل التنبيهات</button>

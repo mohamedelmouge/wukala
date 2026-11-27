@@ -502,3 +502,5 @@ body {
 .pin-btn.on, .pin-btn:hover {
   opacity: 1;
 }
+
+.pill-canceled { color: var(--muted); border-color: var(--muted); background: rgba(139, 155, 184, 0.08); }

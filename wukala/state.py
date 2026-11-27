@@ -36,7 +36,7 @@ class RunState:
     created_at: float
     runs_root: str = "runs"
     stages: Dict[str, StageRecord] = field(default_factory=dict)
-    status: str = "running"  # running | done | failed
+    status: str = "running"  # running | done | failed | canceled
     client_name: str = ""
     client: str = ""  # client brief snapshot at run start
 

@@ -177,6 +177,12 @@ class Pipeline:
         fix_round = 0
         idx = self._next_stage_index(state)
         while idx < len(STAGES):
+            if (state.dir / "CANCEL").exists():
+                state.status = "canceled"
+                state.save()
+                self._activity(state, "ألغيت التشغيلة بطلب من المستخدم")
+                self.progress("run canceled by user at a stage boundary")
+                return state
             stage, role_key = STAGES[idx]
             role = ROLE_BY_KEY[role_key]
             dev_count = self._dev_count() if stage == "build" else 1
