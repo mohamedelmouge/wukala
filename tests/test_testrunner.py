@@ -123,3 +123,67 @@ def test_docker_runner_missing_docker_skips(tmp_path, monkeypatch):
     log = (state.dir / "08-test-results.txt").read_text()
     assert "SKIPPED" in log
     assert "docker" in log
+
+
+def _fake_docker_run(monkeypatch):
+    """Capture the exact argv the docker runner would execute."""
+    calls = []
+
+    class Proc:
+        returncode = 0
+        stdout = "Ran 1 test\nOK\n"
+        stderr = ""
+
+    monkeypatch.setattr(pipeline_mod.shutil, "which", lambda name: "/usr/bin/docker")
+    monkeypatch.setattr(
+        pipeline_mod.subprocess, "run",
+        lambda cmd, **kw: (calls.append(cmd), Proc())[1],
+    )
+    return calls
+
+
+DOCKER_EXEC = {"run_tests": True, "test_runner": "docker"}
+
+
+def test_docker_cmd_flags_fixed_in_code(tmp_path, monkeypatch):
+    """A custom test_command must not be able to drop the isolation flags."""
+    calls = _fake_docker_run(monkeypatch)
+    cfg = dict(DOCKER_EXEC)
+    cfg["test_command"] = ["--privileged", "python", "-m", "pytest"]
+    pipe = make_pipeline(tmp_path, monkeypatch, pipeline_cfg=cfg)
+    state = pipe.start("calculator")
+    assert state.status == "done"
+    assert len(calls) == 1
+    cmd = calls[0]
+    # isolation flags present, before the image name
+    image_i = cmd.index("python:3.11-slim")
+    prefix = cmd[:image_i]
+    for flag in ("--network", "none", "--read-only", "--tmpfs", "/tmp:rw,noexec"):
+        assert flag in prefix
+    assert f"{(state.dir / 'deliverable').resolve()}:/work:ro" in prefix
+    # the custom command lands only AFTER the image name
+    assert cmd[image_i + 1:] == ["--privileged", "python", "-m", "pytest"]
+
+
+def test_docker_default_cmd_when_unset(tmp_path, monkeypatch):
+    calls = _fake_docker_run(monkeypatch)
+    pipe = make_pipeline(tmp_path, monkeypatch, pipeline_cfg=dict(DOCKER_EXEC))
+    state = pipe.start("calculator")
+    assert state.status == "done"
+    cmd = calls[0]
+    image_i = cmd.index("python:3.11-slim")
+    assert cmd[image_i + 1:] == [
+        "python", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"
+    ]
+
+
+def test_docker_test_command_accepts_string(tmp_path, monkeypatch):
+    calls = _fake_docker_run(monkeypatch)
+    cfg = dict(DOCKER_EXEC)
+    cfg["test_command"] = "python -m pytest -q"
+    pipe = make_pipeline(tmp_path, monkeypatch, pipeline_cfg=cfg)
+    state = pipe.start("calculator")
+    assert state.status == "done"
+    cmd = calls[0]
+    image_i = cmd.index("python:3.11-slim")
+    assert cmd[image_i + 1:] == ["python", "-m", "pytest", "-q"]

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import threading
@@ -436,6 +437,13 @@ class Pipeline:
             f'SKIPPED: pipeline.test_runner is {runner!r}; expected "docker" or "host".\n'
         )
 
+    # The docker isolation flags live here in code, never in the config.
+    # pipeline.test_command only replaces what runs INSIDE the container
+    # (everything after the image name); it cannot touch the docker run
+    # flags, because docker parses flags only before the image name.
+    _DOCKER_IMAGE = "python:3.11-slim"
+    _DOCKER_DEFAULT_CMD = ["python", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"]
+
     def _run_tests_docker(self, state: RunState, pipe: dict) -> tuple:
         docker = shutil.which("docker")
         if not docker:
@@ -445,15 +453,21 @@ class Pipeline:
             )
         deliv = (state.dir / "deliverable").resolve()
         timeout = int(pipe.get("test_timeout", 300))
-        cmd = pipe.get("test_command") or [
+        container_cmd = pipe.get("test_command")
+        if not container_cmd:
+            container_cmd = self._DOCKER_DEFAULT_CMD
+        elif isinstance(container_cmd, str):
+            container_cmd = shlex.split(container_cmd)
+        container_cmd = [str(arg) for arg in container_cmd]
+        cmd = [
             docker, "run", "--rm",
             "--network", "none",          # no internet for generated code
             "--read-only",                # immutable root fs
             "--tmpfs", "/tmp:rw,noexec",
             "-v", f"{deliv}:/work:ro",    # the deliverable, read-only
             "-w", "/work",
-            "python:3.11-slim",
-            "python", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py",
+            self._DOCKER_IMAGE,
+            *container_cmd,               # in-container command only
         ]
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
