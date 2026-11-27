@@ -246,6 +246,41 @@ _STACKS: List[StackProfile] = [
         ),
     ),
     StackProfile(
+        key="android",
+        title_en="Android (Kotlin)",
+        title_ar="Android native (Kotlin)",
+        keywords=["android", "أندرويد", "اندرويد", "kotlin", "كوتلن", "كوتلين"],
+        prompt_suffix=(
+            " STACK: native Android (Kotlin). Use Android conventions: "
+            "app/src/main/java/<package>/ for Activities or Jetpack Compose "
+            "screens, ViewModel + StateFlow for logic, resources under "
+            "app/src/main/res/ (layouts, strings, themes), AndroidManifest.xml, "
+            "build.gradle.kts. Tests use JUnit4 + Espresso/Compose UI tests."
+        ),
+        members=(
+            MemberSpec(
+                "screens", "Activities & UI Dev", "مطور الشاشات",
+                "Activities / Compose screens and navigation. Nothing else.",
+                ("activity", "screen", "compose", "ui", "nav"),
+            ),
+            MemberSpec(
+                "logic", "ViewModel & Logic Dev", "مطور المنطق",
+                "ViewModels, repositories, data layer. Nothing else.",
+                ("viewmodel", "repo", "data", "store", "model", "logic"),
+            ),
+            MemberSpec(
+                "resources", "Resources Dev", "مطور الموارد",
+                "res/ resources, manifest, gradle config. Nothing else.",
+                ("res", "layout", "xml", "string", "theme", "manifest", "gradle"),
+            ),
+            MemberSpec(
+                "tests", "Tests Dev", "مطور الاختبارات",
+                "JUnit/Espresso tests. Nothing else.",
+                ("test",),
+            ),
+        ),
+    ),
+    StackProfile(
         key="flutter",
         title_en="Flutter",
         title_ar="Flutter (فلاتر)",
@@ -322,6 +357,8 @@ TAG_ALIASES: Dict[str, str] = {
     "node": "node", "نود": "node", "express": "node",
     "laravel": "laravel", "لارافيل": "laravel", "php": "laravel",
     "flutter": "flutter", "فلاتر": "flutter", "فلتر": "flutter",
+    "android": "android", "أندرويد": "android", "اندرويد": "android",
+    "kotlin": "android", "كوتلن": "android",
     "python": "python", "بايثون": "python",
 }
 

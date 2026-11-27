@@ -68,7 +68,7 @@ def test_regex_maps_for_other_languages():
         "class MyApp extends StatelessWidget {\n"
         "  Widget build(BuildContext context) {\n  }\n}\n"))
     assert "imports package:flutter/material.dart" in dart
-    assert "class MyApp" in dart
+    assert "widget MyApp (StatelessWidget)" in dart
 
 
 def test_build_map_compact_and_bounded(tmp_path):
