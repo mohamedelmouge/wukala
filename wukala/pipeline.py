@@ -476,7 +476,11 @@ class Pipeline:
                 pass
 
         try:
-            if stage == "build" and self._dev_count() > 1:
+            if stage == "build" and self._candidate_count() > 1:
+                output, model = self._run_competition(
+                    state, messages, model, temperature
+                )
+            elif stage == "build" and self._dev_count() > 1:
                 output, model = self._run_dev_team(state, messages, model, temperature)
             else:
                 output, model = self._chat_with_fallback(
@@ -497,6 +501,125 @@ class Pipeline:
 
     def _dev_count(self) -> int:
         return int(self.config.raw.get("pipeline", {}).get("dev_count", 1))
+
+    # -- candidate competition (M39) -----------------------------------------
+    # Technique: multiagent debate (Du et al., 2023, arXiv:2305.14325) with
+    # LLM-as-a-Judge scoring (survey: arXiv:2412.05579). N dev agents solve
+    # the same build independently, optionally critique each other, then the
+    # reviewer role judges them on an explicit rubric and picks the winner.
+    # Cost is honest: roughly N+1 build calls worth of tokens/time.
+    CANDIDATE_CAP = 8  # deliberate code-level ceiling; local models first
+
+    def _candidate_count(self) -> int:
+        raw = self.config.raw.get("pipeline", {}).get("candidates", 1)
+        try:
+            count = int(raw)
+        except (TypeError, ValueError):
+            return 1
+        return max(1, min(count, self.CANDIDATE_CAP))
+
+    def _debate_on(self) -> bool:
+        return bool(self.config.raw.get("pipeline", {}).get("debate", False))
+
+    def _run_competition(
+        self, state: RunState, base_messages: List[Message], model: str, temperature: float
+    ) -> str:
+        """N independent solutions, optional cross-critique, judged winner."""
+        count = self._candidate_count()
+        self._activity(
+            state,
+            f"مناظرة البناء بدأت: {count} متسابقين "
+            f"(التكلفة ≈ {count + 1} أضعاف البناء العادي)",
+        )
+        cand_dir = state.dir / "candidates"
+        cand_dir.mkdir(parents=True, exist_ok=True)
+        outputs: List[str] = []
+        for i in range(1, count + 1):
+            self._activity(state, f"المتسابق {i}/{count} بيشتغل...")
+            out, model = self._chat_with_fallback(
+                state, "dev", model, base_messages, temperature
+            )
+            outputs.append(out)
+            (cand_dir / f"candidate-{i}.md").write_text(out, encoding="utf-8")
+            self._activity(state, f"المتسابق {i} خلّص حلّه")
+
+        if self._debate_on() and count > 1:
+            for i, out in enumerate(outputs, start=1):
+                others = "\n\n".join(
+                    f"CANDIDATE {j} (excerpt):\n{o[:2000]}"
+                    for j, o in enumerate(outputs, start=1)
+                    if j != i
+                )
+                critique_messages: List[Message] = [
+                    {"role": "system", "content": base_messages[0]["content"]},
+                    {
+                        "role": "user",
+                        "content": (
+                            base_messages[1]["content"]
+                            + f"\n\nYOUR OWN SOLUTION (candidate {i}) excerpt:\n"
+                            + out[:2000]
+                            + "\n\nOTHER CANDIDATES:\n"
+                            + others
+                            + "\n\nDEBATE ROUND: in at most 8 lines, say what the "
+                            "other candidates do better than yours and what yours "
+                            "does better than theirs. Be specific."
+                        ),
+                    },
+                ]
+                critique, model = self._chat_with_fallback(
+                    state, "dev", model, critique_messages, temperature
+                )
+                (cand_dir / f"debate-{i}.md").write_text(critique, encoding="utf-8")
+            self._activity(state, "جولة المناظرة خلصت — كل متسابق علّق على زمايله")
+
+        judge = ROLE_BY_KEY["reviewer"]
+        rubric = (
+            " You are the JUDGE of a coding competition between "
+            f"{count} candidate solutions to the same task. Score each "
+            "candidate 1-10 on: correctness, completeness against the sprint "
+            "backlog, code structure, and test quality. Then pick ONE winner. "
+            "Reply in EXACTLY this format:\n"
+            "WINNER: <candidate number>\n"
+            "SCORES: c1=<n>, c2=<n>, ...\n"
+            "WHY: <2-3 sentences>"
+        )
+        judge_messages: List[Message] = [
+            {"role": "system", "content": judge.system_prompt + rubric},
+            {"role": "user", "content": base_messages[1]["content"]},
+            {
+                "role": "user",
+                "content": "\n\n".join(
+                    f"===== CANDIDATE {i} =====\n{o[:6000]}"
+                    for i, o in enumerate(outputs, start=1)
+                ),
+            },
+        ]
+        verdict, model = self._chat_with_fallback(
+            state, "reviewer", model, judge_messages, temperature
+        )
+        (cand_dir / "judge-verdict.md").write_text(verdict, encoding="utf-8")
+
+        import re as _re
+
+        match = _re.search(r"WINNER:\s*(\d+)", verdict)
+        winner = int(match.group(1)) if match else 0
+        if not 1 <= winner <= count:
+            winner = 1
+            self._activity(
+                state, "حكم المناظرة ماختارش رقم واضح — المتسابق 1 اتختار افتراضياً"
+            )
+        scores = _re.search(r"SCORES:[^\n]*", verdict)
+        self._activity(
+            state,
+            f"الحكم اختار المتسابق {winner} من {count}"
+            + (f" — {scores.group(0)}" if scores else ""),
+        )
+        header = (
+            f"Competition build: {count} candidates, judge picked candidate "
+            f"{winner}. Full verdict in candidates/judge-verdict.md; all "
+            "candidates kept under candidates/."
+        )
+        return header + "\n\n" + outputs[winner - 1], model
 
     # -- parallel developers ------------------------------------------------
 
