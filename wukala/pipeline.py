@@ -38,6 +38,7 @@ from .scholar import format_sources_ar, format_sources_for_prompt, search_litera
 from .validate import validate_stage_output
 from .codemap import build_map, language_of, map_from_sources
 from .parse import extract_files, parse_guided_verdict, strip_verdict, verdict_passed
+from .verifq import parse_answers, render_questions, targeted_questions
 from .staticgate import analyze as gate_analyze
 from .staticgate import errors_only as gate_errors
 from .staticgate import format_report as gate_format
@@ -996,6 +997,127 @@ class Pipeline:
             self.config.raw.get("pipeline", {}).get("file_expansion", True)
         )
 
+    def _targeted_verification_on(self) -> bool:
+        # AST-targeted verification questions on the build (CTV,
+        # arXiv:2405.13932 - M63). 1 answer call + at most 1 repair call
+        # per build attempt, and only when bug-prone nodes exist;
+        # pipeline.targeted_verification: false opts out.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("targeted_verification", True)
+        )
+
+    TVQ_FILE = "05g-targeted-verification.md"
+
+    def _run_targeted_verification(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Ask the dev targeted yes/no questions about bug-prone AST nodes
+        in its own code, then repair only the files a NO flags (Chain of
+        Targeted Verification Questions, Nguyen et al., arXiv:2405.13932 -
+        M63). Localized questions are what a small model answers reliably;
+        open-ended self-checks are not. No execution, no extra deps: the
+        questions come from a stdlib AST walk. Skipped entirely (zero
+        calls) when the build has no Python or no bug-prone nodes, and
+        during competition and dev-team builds (members already own one
+        file each)."""
+        questions = targeted_questions(output)
+        if not questions:
+            return output, model
+        system = base_messages[0]["content"]
+        context_msgs = [m for m in base_messages[1:]]
+        ask_msgs: List[Message] = [
+            {"role": "system", "content": system},
+            *context_msgs,
+            {"role": "assistant", "content": output},
+            {
+                "role": "user",
+                "content": (
+                    "TARGETED VERIFICATION (chain of targeted verification "
+                    "questions, arXiv:2405.13932). Each question points at "
+                    "one concrete spot in your code. Answer each on its own "
+                    "line, starting with 'Q<n>: YES' (the code is safe) or "
+                    "'Q<n>: NO' (a real bug), then one sentence of "
+                    "reasoning. Answer strictly from the code, not from "
+                    "intention:\n\n" + render_questions(questions)
+                ),
+            },
+        ]
+        self._activity(
+            state,
+            f"أسئلة تحقق موجهة: {len(questions)} سؤال عن نقاط في الكود "
+            "نفسه (targeted verification)",
+        )
+        answers_text, model = self._chat_with_fallback(
+            state, "dev", model, ask_msgs, temperature
+        )
+        bugs = parse_answers(answers_text, len(questions))
+        repaired: List[str] = []
+        rebuilt = output
+        if bugs:
+            affected = sorted({questions[i].path for i, _ in bugs})
+            fix_msgs: List[Message] = [
+                {"role": "system", "content": system},
+                *context_msgs,
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "Your verification answers confirmed real bugs in: "
+                        + ", ".join(affected)
+                        + ". The questions and your answers:\n\n"
+                        + render_questions(questions)
+                        + "\n\n"
+                        + answers_text[:3000]
+                        + "\n\nRewrite the COMPLETE corrected version of "
+                        "each affected file as one ```path:<path> code "
+                        "block per file. Fix exactly the flagged bugs - do "
+                        "not redesign anything else."
+                    ),
+                },
+            ]
+            self._activity(
+                state,
+                f"إصلاح موجه: {len(affected)} ملفات فيها أخطاء مؤكدة بتتصلح",
+            )
+            text, model = self._chat_with_fallback(
+                state, "dev", model, fix_msgs, temperature
+            )
+            files = extract_files(rebuilt)
+            bodies: Dict[str, str] = {}
+            order: List[str] = []
+            for path, body in files:
+                if path not in bodies:
+                    order.append(path)
+                bodies[path] = body
+            for new_path, new_body in extract_files(text):
+                if new_path in bodies and new_path in affected:
+                    bodies[new_path] = new_body
+                    repaired.append(new_path)
+            if repaired:
+                rebuilt = (
+                    "Implementation after targeted verification repair "
+                    "(CTV, arXiv:2405.13932).\n\n"
+                    + "\n\n".join(f"```path:{pp}\n{bodies[pp]}```" for pp in order)
+                )
+        self._save_artifact(
+            state,
+            "build",
+            self.TVQ_FILE,
+            "# Targeted verification questions (CTV, arXiv:2405.13932)\n\n"
+            "## Questions\n"
+            + render_questions(questions)
+            + "\n\n## Answers\n"
+            + answers_text
+            + "\n\n## Repaired files\n"
+            + (", ".join(repaired) if repaired else "none"),
+        )
+        return rebuilt, model
+
     def _run_file_expansion(
         self,
         state: RunState,
@@ -1516,6 +1638,15 @@ class Pipeline:
                 )
             if stage == "build" and not competition and self._self_refine_on():
                 output, model = self._run_self_refine(
+                    state, output, messages, model, temperature
+                )
+            if (
+                stage == "build"
+                and not competition
+                and self._dev_count() == 1
+                and self._targeted_verification_on()
+            ):
+                output, model = self._run_targeted_verification(
                     state, output, messages, model, temperature
                 )
             rec.model = model
