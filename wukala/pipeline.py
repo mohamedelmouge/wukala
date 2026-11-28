@@ -37,6 +37,9 @@ from .scholar import format_sources_ar, format_sources_for_prompt, search_litera
 from .validate import validate_stage_output
 from .codemap import build_map, language_of, map_from_sources
 from .parse import extract_files, strip_verdict, verdict_passed
+from .staticgate import analyze as gate_analyze
+from .staticgate import errors_only as gate_errors
+from .staticgate import format_report as gate_format
 from .roles import ROLE_BY_KEY
 from .stacks import detect_stack, extract_stack_tag, profile_for, valid_stack
 from .state import RunState, StageRecord
@@ -297,6 +300,47 @@ class Pipeline:
                 continue
             if stage == "review" and review_round:
                 review_round = 0
+            if stage == "qa" and self._static_gate_on():
+                gate_path = state.dir / "07b-static-gate.md"
+                findings = gate_analyze(state.dir / "deliverable")
+                errors = gate_errors(findings)
+                if findings:
+                    gate_path.write_text(gate_format(findings), encoding="utf-8")
+                    self._activity(
+                        state,
+                        f"البوابة الساكنة: {len(errors)} أخطاء و "
+                        f"{len(findings) - len(errors)} تحذيرات (تحليل بدون تنفيذ)",
+                    )
+                else:
+                    if gate_path.exists():
+                        gate_path.unlink()
+                    self._activity(state, "البوابة الساكنة سليمة (تحليل بدون تنفيذ) ✅")
+                if errors:
+                    fix_round += 1
+                    if fix_round > MAX_FIX_ROUNDS:
+                        state.status = "failed"
+                        state.save()
+                        self._activity(
+                            state,
+                            "فشلت التشغيلة: أخطاء البوابة الساكنة لسه موجودة "
+                            "بعد أقصى عدد محاولات إصلاح",
+                        )
+                        self.progress(
+                            "static gate errors remain after max fix rounds; "
+                            "run failed"
+                        )
+                        return state
+                    self._activity(
+                        state,
+                        f"البوابة الساكنة لقت أخطاء في واجهات الكود "
+                        f"(جولة إصلاح {fix_round}) - رجوع للمطور",
+                    )
+                    self.progress(
+                        f"static analysis found interface errors (fix round "
+                        f"{fix_round}); back to the dev"
+                    )
+                    idx = STAGES.index(("build", "dev"))
+                    continue
             if stage == "qa":
                 outcome, log = self._maybe_run_tests(state)
                 log_file = state.dir / "08-test-results.txt"
@@ -524,6 +568,17 @@ class Pipeline:
                         "so these pass):\n" + test_log,
                     }
                 )
+            gate_report_path = state.dir / "07b-static-gate.md"
+            if gate_report_path.exists():
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": "STATIC ANALYSIS FINDINGS TO FIX (execution-free - "
+                        "no code was run; these come from reading the code like a "
+                        "compiler front-end. Fix the referenced interfaces):\n"
+                        + gate_report_path.read_text(encoding="utf-8"),
+                    }
+                )
         if self._code_map_on():
             want_map = stage in ("review", "qa") or (
                 stage == "build" and bool(_artifact_text(state, "review"))
@@ -626,6 +681,9 @@ class Pipeline:
     # structural map instead of reading raw files. Pure-python v1.
     def _code_map_on(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("code_map", True))
+
+    def _static_gate_on(self) -> bool:
+        return bool(self.config.raw.get("pipeline", {}).get("static_gate", True))
 
     def _validate_retries(self) -> int:
         raw = self.config.raw.get("pipeline", {}).get("validate_retries", 2)
