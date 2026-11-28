@@ -1632,6 +1632,152 @@ class Pipeline:
             )
         return output, model
 
+    README_CHECK_FILE = "08a-readme-check.md"
+
+    _README_CODE_RE = re.compile(
+        r"```[^\n]*\n(.*?)```|`([^`\n]+)`", re.DOTALL
+    )
+    _README_PATH_RE = re.compile(
+        r"(?<![\w./-])([\w][\w./-]*\.(?:py|txt|md|js|jsx|ts|tsx|json|"
+        r"toml|cfg|ini|html|css|sh|yml|yaml))(?![\w/-])"
+    )
+
+    @staticmethod
+    def _readme_references(readme_text: str) -> List[str]:
+        """File paths referenced in the README's commands, in
+        first-appearance order (M71). Only fenced code blocks and inline
+        `code` spans are scanned - prose never counts - and URLs and
+        absolute paths are skipped."""
+        refs: List[str] = []
+        for m in Pipeline._README_CODE_RE.finditer(readme_text):
+            span = m.group(1) if m.group(1) is not None else m.group(2)
+            for tok in Pipeline._README_PATH_RE.findall(span):
+                if "://" in tok or tok.startswith("/"):
+                    continue
+                if tok.startswith("./"):
+                    tok = tok[2:]
+                if tok not in refs:
+                    refs.append(tok)
+        return refs
+
+    @staticmethod
+    def _deliverable_paths(state: RunState) -> Set[str]:
+        """Relative paths and basenames of every file in the
+        deliverable (M71)."""
+        paths: Set[str] = set()
+        deliv = state.dir / "deliverable"
+        if deliv.exists():
+            for p in deliv.rglob("*"):
+                if p.is_file() and not any(
+                    part in _SKIP_DIRS for part in p.parts
+                ):
+                    paths.add(p.relative_to(deliv).as_posix())
+                    paths.add(p.name)
+        return paths
+
+    def _readme_check_on(self) -> bool:
+        # README-bug gate (READU, Baek et al., arXiv:2607.15780 - M71):
+        # instructions referencing files the deliverable does not have
+        # are README bugs the client hits first. pipeline.readme_check:
+        # false opts out.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("readme_check", True)
+        )
+
+    def _run_readme_check(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Verify every file the README's commands reference exists in
+        the deliverable, and repair locally when one does not (the
+        internal consistency checker of READU, arXiv:2607.15780 - M71).
+        The README is the first thing the client runs; a small model
+        happily writes `python main.py` when the entry point is app.py.
+        Fully local: zero model calls when every reference resolves. A
+        run is never blocked: whatever stays broken is recorded in
+        08a-readme-check.md."""
+        refs = self._readme_references(output)
+        if not refs:
+            return output, model
+
+        def known_paths(text: str) -> Set[str]:
+            known = self._deliverable_paths(state)
+            for p, _ in extract_files(text):
+                known.add(p)
+                known.add(Path(p).name)
+            return known
+
+        missing = [r for r in refs if r not in known_paths(output)]
+        repaired = False
+        if missing:
+            rev_msgs = base_messages + [
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "README CHECK FAILED (documentation "
+                        "consistency). These files are referenced in "
+                        "your instructions but do not exist in the "
+                        "deliverable: "
+                        + ", ".join(missing)
+                        + ". Point the instructions at the real files "
+                        "(exact paths), add any missing packaging file "
+                        "(like requirements.txt), or drop the stale "
+                        "reference. Re-emit ALL packaging files in "
+                        "full."
+                    ),
+                },
+            ]
+            self._activity(
+                state,
+                "فحص التعليمات: ملفات مش موجودة في التسليم ("
+                + ", ".join(missing)
+                + ") - التسليم بيصلح",
+            )
+            text, model = self._chat_with_fallback(
+                state, "devops", model, rev_msgs, temperature
+            )
+            if text.strip() and extract_files(text):
+                output = text
+                repaired = True
+                known = known_paths(output)
+                missing = [
+                    r for r in self._readme_references(output)
+                    if r not in known
+                ]
+        lines = [
+            "# README check (READU, arXiv:2607.15780)",
+            "",
+        ]
+        for r in refs:
+            lines.append(
+                f"- {r}: {'exists' if r not in missing else 'MISSING'}"
+            )
+        lines += [
+            "",
+            "README repaired by the gate: " + ("yes" if repaired else "no"),
+        ]
+        self._save_artifact(
+            state, "delivery", self.README_CHECK_FILE, "\n".join(lines)
+        )
+        if missing:
+            self._activity(
+                state,
+                "فحص التعليمات: لسه فيه مراجع ناقصة بعد الإصلاح"
+                " - مسجل في 08a ومكملين",
+            )
+        elif repaired:
+            self._activity(
+                state, "فحص التعليمات: كل المراجع سليمة بعد الإصلاح"
+            )
+        else:
+            self._activity(state, "فحص التعليمات: كل المراجع موجودة")
+        return output, model
+
     def _targeted_verification_on(self) -> bool:
         # AST-targeted verification questions on the build (CTV,
         # arXiv:2405.13932 - M63). 1 answer call + at most 1 repair call
@@ -2330,6 +2476,10 @@ class Pipeline:
                 )
             if stage == "qa" and self._traceability_on():
                 output, model = self._run_qa_traceability_gate(
+                    state, output, messages, model, temperature
+                )
+            if stage == "delivery" and self._readme_check_on():
+                output, model = self._run_readme_check(
                     state, output, messages, model, temperature
                 )
             rec.model = model

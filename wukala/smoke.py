@@ -38,6 +38,7 @@ FAST_FLAGS = {
     "traceability": False,        # design+build+qa coverage checks + possible revisions off
     "dependency_check": False,     # package-hallucination guard + possible repair off
     "interface_grounding": False,    # design-interface grounding check + possible repair off
+    "readme_check": False,           # README/deliverable consistency check + possible repair off
 }
 
 
