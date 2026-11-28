@@ -1525,6 +1525,113 @@ class Pipeline:
             self._activity(state, "تأسيس الواجهات: الكود مطابق للتصميم")
         return output, model
 
+    QA_TRACE_FILE = "07a-qa-traceability.md"
+
+    @staticmethod
+    def _qa_trace_ids(qa_text: str) -> List[str]:
+        """Backlog ids cited in the QA's TEST TRACEABILITY section, in
+        first-appearance order (M70). Only ids between the section marker
+        and the Verdict line count."""
+        marker = re.search(r"TEST TRACEABILITY", qa_text, re.IGNORECASE)
+        if not marker:
+            return []
+        section = qa_text[marker.end():]
+        verdict = re.search(r"^Verdict:", section, re.MULTILINE)
+        if verdict:
+            section = section[: verdict.start()]
+        ids: List[str] = []
+        for n in re.findall(r"#(\d+)", section):
+            tag = "#" + n
+            if tag not in ids:
+                ids.append(tag)
+        return ids
+
+    def _run_qa_traceability_gate(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Verify the test suite traces every backlog item, and revise it
+        locally when it does not (requirements-based test generation -
+        Yang et al. survey, arXiv:2505.02015 - M70). This closes the
+        chain M66/M67 started: the design traces the backlog, the code
+        traces the backlog, and now the tests - the client-facing
+        evidence - trace it too. A story with no test is how a run
+        reaches PASS with an unverified requirement. Fully local: zero
+        model calls when coverage is complete. A run is never blocked:
+        whatever stays untraced is recorded in 07a-qa-traceability.md."""
+        sprint = _artifact_text(state, "sprint")
+        ids = self._backlog_ids(sprint)
+        if not ids:
+            return output, model
+        cited = set(self._qa_trace_ids(output))
+        missing = [i for i in ids if i not in cited]
+        revised = False
+        if missing:
+            rev_msgs = base_messages + [
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "QA TRACEABILITY GATE FAILED (requirements-based "
+                        "test coverage). Your tests do not trace backlog "
+                        "items "
+                        + ", ".join(missing)
+                        + ". Add the missing tests (at least one per "
+                        "uncovered item), then the criteria assessment, "
+                        "then a TEST TRACEABILITY section mapping every "
+                        "#n to its test, and keep the final Verdict "
+                        "line."
+                    ),
+                },
+            ]
+            self._activity(
+                state,
+                "بوابة تتبع الاختبارات: الاختبارات مش بتغطي "
+                + ", ".join(missing)
+                + " - الجودة بتراجع",
+            )
+            text, model = self._chat_with_fallback(
+                state, "qa", model, rev_msgs, temperature
+            )
+            if text.strip():
+                output = text
+                revised = True
+                cited = set(self._qa_trace_ids(output))
+                missing = [i for i in ids if i not in cited]
+        lines = [
+            "# Test traceability (requirements-based test generation, "
+            "arXiv:2505.02015)",
+            "",
+        ]
+        for i in ids:
+            lines.append(f"- {i}: {'covered' if i in cited else 'MISSING'}")
+        lines += [
+            "",
+            "QA revised by the gate: " + ("yes" if revised else "no"),
+        ]
+        self._save_artifact(state, "qa", self.QA_TRACE_FILE, "\n".join(lines))
+        if missing:
+            self._activity(
+                state,
+                "بوابة تتبع الاختبارات: لسه ناقص "
+                + ", ".join(missing)
+                + " بعد المراجعة - مسجل في 07a ومكملين",
+            )
+        elif revised:
+            self._activity(
+                state,
+                "بوابة تتبع الاختبارات: الاختبارات بتغطي كل العناصر بعد المراجعة",
+            )
+        else:
+            self._activity(
+                state, "بوابة تتبع الاختبارات: كل عناصر الباك لوج متختبرة"
+            )
+        return output, model
+
     def _targeted_verification_on(self) -> bool:
         # AST-targeted verification questions on the build (CTV,
         # arXiv:2405.13932 - M63). 1 answer call + at most 1 repair call
@@ -2219,6 +2326,10 @@ class Pipeline:
                 )
             if stage == "design" and self._traceability_on():
                 output, model = self._run_traceability_gate(
+                    state, output, messages, model, temperature
+                )
+            if stage == "qa" and self._traceability_on():
+                output, model = self._run_qa_traceability_gate(
                     state, output, messages, model, temperature
                 )
             rec.model = model

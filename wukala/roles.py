@@ -159,6 +159,8 @@ ROLES: List[Role] = [
         "match its real module and function names. "
         "3. After the test files, assess each acceptance criterion one by "
         "one: met or not, in one line each. "
+        "4. Add a TEST TRACEABILITY section: one line per backlog item, "
+        "`#n: test_name`, mapping each item to the test that covers it. "
         "End with 'Verdict: PASS' or 'Verdict: FAIL: <short reason>'. "
         "PASS requires every criterion covered by a test that would pass.",
     ),

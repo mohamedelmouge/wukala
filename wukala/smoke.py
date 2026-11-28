@@ -35,7 +35,7 @@ FAST_FLAGS = {
     "task_decomposition": False,  # 1 scrum-master call off
     "memory_cards": False,        # 1 reporter call off
     "targeted_verification": False,  # 1-2 dev calls off
-    "traceability": False,        # design+build coverage checks + possible revisions off
+    "traceability": False,        # design+build+qa coverage checks + possible revisions off
     "dependency_check": False,     # package-hallucination guard + possible repair off
     "interface_grounding": False,    # design-interface grounding check + possible repair off
 }
