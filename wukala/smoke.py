@@ -37,6 +37,7 @@ FAST_FLAGS = {
     "targeted_verification": False,  # 1-2 dev calls off
     "traceability": False,        # design+build coverage checks + possible revisions off
     "dependency_check": False,     # package-hallucination guard + possible repair off
+    "interface_grounding": False,    # design-interface grounding check + possible repair off
 }
 
 

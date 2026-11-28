@@ -1403,6 +1403,128 @@ class Pipeline:
             self._activity(state, "فحص الحزم: كل الاستيرادات مطابقة للتصميم")
         return output, model
 
+    IFACE_FILE = "05j-interface-grounding.md"
+
+    _IFACE_RE = re.compile(
+        r"^\s*[-*]\s*`?([A-Za-z_][\w]*)\s*\(", re.MULTILINE
+    )
+
+    @staticmethod
+    def _design_interfaces(design_text: str) -> List[str]:
+        """Interface names the design declares, in first-appearance order
+        (M69). Only bullet lines of the form `- name(...)` count: prose
+        and endpoint lines (`- GET /path`) never match."""
+        names: List[str] = []
+        for n in Pipeline._IFACE_RE.findall(design_text):
+            if n not in names:
+                names.append(n)
+        return names
+
+    @staticmethod
+    def _undefined_interfaces(names: List[str], build_text: str) -> List[str]:
+        """Declared interfaces the build never defines (M69). A def,
+        class, function or plain assignment all count as a definition -
+        the gate flags missing interfaces, not stylistic choices."""
+        missing: List[str] = []
+        for n in names:
+            pat = re.compile(
+                r"(?:def|class|function)\s+" + re.escape(n) + r"\b"
+                + r"|\b" + re.escape(n) + r"\s*=\s*[^=]"
+            )
+            if not pat.search(build_text):
+                missing.append(n)
+        return missing
+
+    def _interface_grounding_on(self) -> bool:
+        # Interface grounding gate (De-Hallucinator, Eghbali & Pradel,
+        # arXiv:2401.01701 - M69): ground the build in the project's own
+        # API reference - the design's interface list - instead of letting
+        # the dev invent variants. pipeline.interface_grounding: false
+        # opts out.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("interface_grounding", True)
+        )
+
+    def _run_interface_grounding(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Verify the build defines every interface the design declares,
+        and repair locally when it does not (iterative grounding in the
+        spirit of De-Hallucinator, arXiv:2401.01701 - M69): the design's
+        interface list is the project-specific API reference, and the
+        check grounds the build in it with at most one repair iteration.
+        Drift here is the failure a small model feels most: it renames or
+        drops a designed function, and the QA tests - written against the
+        design - then test a contract the code does not have. Fully local:
+        zero model calls when the interfaces match. A run is never
+        blocked: whatever stays undefined is recorded in
+        05j-interface-grounding.md."""
+        design = _artifact_text(state, "design")
+        names = self._design_interfaces(design)
+        if not names:
+            return output, model
+        missing = self._undefined_interfaces(names, output)
+        repaired = False
+        if missing:
+            rev_msgs = base_messages + [
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "INTERFACE GROUNDING FAILED (interface "
+                        "hallucination guard). The design declares these "
+                        "interfaces but your code does not define them: "
+                        + ", ".join(missing)
+                        + ". Define them exactly as designed, with the "
+                        "same names (if one exists under a different "
+                        "name, rename it). Re-emit ALL files in full."
+                    ),
+                },
+            ]
+            self._activity(
+                state,
+                "تأسيس الواجهات: الكود مش بيعرّف "
+                + ", ".join(missing)
+                + " - المطور بيصلح",
+            )
+            text, model = self._chat_with_fallback(
+                state, "dev", model, rev_msgs, temperature
+            )
+            if text.strip() and extract_files(text):
+                output = text
+                repaired = True
+                missing = self._undefined_interfaces(names, output)
+        lines = [
+            "# Interface grounding (De-Hallucinator, arXiv:2401.01701)",
+            "",
+        ]
+        for n in names:
+            lines.append(f"- {n}: {'defined' if n not in missing else 'MISSING'}")
+        lines += [
+            "",
+            "Build repaired by the gate: " + ("yes" if repaired else "no"),
+        ]
+        self._save_artifact(state, "build", self.IFACE_FILE, "\n".join(lines))
+        if missing:
+            self._activity(
+                state,
+                "تأسيس الواجهات: لسه ناقص "
+                + ", ".join(missing)
+                + " بعد الإصلاح - مسجل في 05j ومكملين",
+            )
+        elif repaired:
+            self._activity(
+                state, "تأسيس الواجهات: كل الواجهات متعرفة بعد الإصلاح"
+            )
+        else:
+            self._activity(state, "تأسيس الواجهات: الكود مطابق للتصميم")
+        return output, model
+
     def _targeted_verification_on(self) -> bool:
         # AST-targeted verification questions on the build (CTV,
         # arXiv:2405.13932 - M63). 1 answer call + at most 1 repair call
@@ -2084,6 +2206,15 @@ class Pipeline:
                 and self._dependency_check_on()
             ):
                 output, model = self._run_dependency_check(
+                    state, output, messages, model, temperature
+                )
+            if (
+                stage == "build"
+                and not competition
+                and self._dev_count() == 1
+                and self._interface_grounding_on()
+            ):
+                output, model = self._run_interface_grounding(
                     state, output, messages, model, temperature
                 )
             if stage == "design" and self._traceability_on():
