@@ -115,8 +115,25 @@ def extract_contract(text: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+# MetaGPT-style role subscriptions (M53, arXiv:2308.00352): each stage reads
+# only the artifacts its role actually consumes, like a role subscribing to a
+# shared message pool - smaller prompts, less dilution, faster runs. A stage
+# missing from the map keeps the old behavior (full history so far).
+_STAGE_SUBSCRIPTIONS = {
+    "product": ("research",),
+    "sprint": ("product",),
+    "design": ("product", "sprint"),
+    "build": ("sprint", "design"),
+    "review": ("design", "build"),
+    "qa": ("design", "build"),
+    "delivery": ("design", "build", "qa"),
+    "report": None,  # the client report summarizes the whole run
+}
+
+
 def _context(state: RunState, upto: str) -> str:
     parts = [f"CLIENT IDEA:\n{state.idea}"]
+    subscribe = _STAGE_SUBSCRIPTIONS.get(upto)  # None: full history
     labels = {
         "research": "RESEARCH NOTE",
         "product": "PRODUCT BRIEF AND USER STORIES",
@@ -131,6 +148,8 @@ def _context(state: RunState, upto: str) -> str:
     for stage, _ in STAGES:
         if stage == upto:
             break
+        if subscribe is not None and stage not in subscribe:
+            continue  # not a stage this role subscribes to (M53)
         if stage == "build":
             text = _deliverable_listing(state)
         else:
