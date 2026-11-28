@@ -16,6 +16,7 @@ stage produced code but no parseable block.
 from __future__ import annotations
 
 import re
+import json
 from typing import List, Tuple
 
 _FENCE_RE = re.compile(r"```([^\n`]*)\n(.*?)```", re.DOTALL)
@@ -49,6 +50,37 @@ def extract_files(text: str) -> List[Tuple[str, str]]:
         if path:
             files.append((_sanitize(path), body.rstrip() + "\n"))
     return files
+
+
+def parse_guided_verdict(text: str) -> Tuple[str, str]:
+    """Parse a guided-decoding verdict reply into (verdict, feedback).
+
+    Constrained decoding (Outlines, Willard & Louf, arXiv:2307.09702)
+    makes the model answer with one JSON object:
+    {"verdict": "APPROVED"|"CHANGES REQUESTED", "feedback": "..."}.
+    Returns ("", "") when the text is not such an object - the caller
+    then falls back to the classic verdict parser. Tolerates ```json
+    fences and prose around the object.
+    """
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end <= start:
+        return "", ""
+    try:
+        data = json.loads(text[start : end + 1])
+    except (ValueError, TypeError):
+        return "", ""
+    if not isinstance(data, dict):
+        return "", ""
+    verdict = str(data.get("verdict", "")).upper().replace("_", " ").strip()
+    if verdict.startswith("APPROVED"):
+        verdict = "APPROVED"
+    elif verdict.startswith("CHANGES REQUESTED"):
+        verdict = "CHANGES REQUESTED"
+    else:
+        return "", ""
+    feedback = str(data.get("feedback", "")).strip()
+    return verdict, feedback
 
 
 def strip_verdict(text: str) -> str:

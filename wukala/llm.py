@@ -47,6 +47,7 @@ class OpenAICompatibleClient:
         temperature: float = 0.2,
         max_tokens: Optional[int] = None,
         on_chunk: Optional[Callable[[str], None]] = None,
+        response_format: Optional[Dict[str, object]] = None,
     ) -> str:
         payload: Dict[str, object] = {
             "model": model,
@@ -56,6 +57,8 @@ class OpenAICompatibleClient:
         }
         if max_tokens:
             payload["max_tokens"] = max_tokens
+        if response_format:
+            payload["response_format"] = response_format
         if on_chunk:
             try:
                 streamed = self._chat_stream(payload, model, messages, on_chunk)
@@ -64,16 +67,16 @@ class OpenAICompatibleClient:
             except Exception:
                 pass  # server cannot stream: fall through to a plain request
             payload["stream"] = False
-        req = urllib.request.Request(
-            self.base_url + "/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
-            },
-            method="POST",
-        )
-        body = self._post_with_retry(req)
+        req = self._chat_request(payload)
+        try:
+            body = self._post_with_retry(req)
+        except LLMError:
+            if not response_format:
+                raise
+            # Older model servers reject response_format: retry the same
+            # call without it and let the classic parser handle prose.
+            payload.pop("response_format", None)
+            body = self._post_with_retry(self._chat_request(payload))
         try:
             content = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError) as exc:
@@ -90,6 +93,17 @@ class OpenAICompatibleClient:
             }
         )
         return content
+
+    def _chat_request(self, payload: Dict[str, object]) -> urllib.request.Request:
+        return urllib.request.Request(
+            self.base_url + "/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.api_key}",
+            },
+            method="POST",
+        )
 
     def _post_with_retry(self, req: urllib.request.Request) -> Dict[str, object]:
         """POST with retry on transient failures only.
@@ -204,8 +218,15 @@ class MockLLM:
         temperature: float = 0.2,
         max_tokens: Optional[int] = None,
         on_chunk: Optional[Callable[[str], None]] = None,
+        response_format: Optional[Dict[str, object]] = None,
     ) -> str:
-        self.calls.append({"model": model, "messages": messages})
+        self.calls.append(
+            {
+                "model": model,
+                "messages": messages,
+                "response_format": response_format,
+            }
+        )
         system = next((m["content"] for m in messages if m["role"] == "system"), "")
         out = self.responder(system, messages)
         if on_chunk:

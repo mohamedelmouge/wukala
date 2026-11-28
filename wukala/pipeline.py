@@ -37,7 +37,7 @@ from .market import format_market_ar, format_market_for_prompt, search_web
 from .scholar import format_sources_ar, format_sources_for_prompt, search_literature
 from .validate import validate_stage_output
 from .codemap import build_map, language_of, map_from_sources
-from .parse import extract_files, strip_verdict, verdict_passed
+from .parse import extract_files, parse_guided_verdict, strip_verdict, verdict_passed
 from .staticgate import analyze as gate_analyze
 from .staticgate import errors_only as gate_errors
 from .staticgate import format_report as gate_format
@@ -531,6 +531,7 @@ class Pipeline:
         messages: List[Message],
         temperature: float,
         on_chunk=None,
+        response_format=None,
     ):
         """chat() over the role's model chain: primary, then each fallback.
 
@@ -546,7 +547,11 @@ class Pipeline:
         for candidate in chain:
             try:
                 out = self.llm.chat(
-                    candidate, messages, temperature=temperature, on_chunk=on_chunk
+                    candidate,
+                    messages,
+                    temperature=temperature,
+                    on_chunk=on_chunk,
+                    response_format=response_format,
                 )
                 if candidate != model:
                     self._activity(
@@ -658,8 +663,16 @@ class Pipeline:
             final, model = self._vote_verdict(state, revise_messages, model, votes)
         else:
             final, model = self._chat_with_fallback(
-                state, "reviewer", model, revise_messages, temperature
+                state,
+                "reviewer",
+                model,
+                revise_messages + [self.GUIDED_SUFFIX],
+                temperature,
+                response_format=self.VERDICT_SCHEMA,
             )
+            verdict, feedback = parse_guided_verdict(final)
+            if verdict:
+                final = feedback + "\n\nVerdict: " + verdict
         trail = (
             "# Review verification trail (CoVe, arXiv:2309.11495)\n\n"
             "## Draft review\n" + draft + "\n\n"
@@ -751,6 +764,42 @@ class Pipeline:
     # reviewer's usual careful setting.
     VOTE_TEMPERATURE = 0.7
 
+    # Constrained/guided decoding on the gating verdict (Outlines, Willard
+    # & Louf, arXiv:2307.09702 - M62): the model server enforces this JSON
+    # schema at decoding time, so a small model can no longer lose the
+    # verdict to formatting (an unparseable sample used to be dropped, and
+    # a fully unparseable round cost a whole build+review retry). Servers
+    # too old for response_format fall back to prose and the classic
+    # parser, so nothing breaks on older Ollama.
+    VERDICT_SCHEMA: Dict[str, object] = {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "review_verdict",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "verdict": {
+                        "type": "string",
+                        "enum": ["APPROVED", "CHANGES REQUESTED"],
+                    },
+                    "feedback": {"type": "string"},
+                },
+                "required": ["verdict", "feedback"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+    GUIDED_SUFFIX: Message = {
+        "role": "user",
+        "content": (
+            "GUIDED VERDICT. Reply ONLY as one JSON object, no prose around "
+            'it: {"verdict": "APPROVED" or "CHANGES REQUESTED", "feedback": '
+            '"your full corrected review"}.'
+        ),
+    }
+
     def _vote_verdict(
         self,
         state: RunState,
@@ -763,12 +812,27 @@ class Pipeline:
         arXiv:2203.11171 - M57). One noisy sample can no longer flip a run
         from approve to reject; the tally and every sample are kept in
         06b-verdict-votes.md."""
+        guided = revise_messages + [self.GUIDED_SUFFIX]
         samples: List[str] = []
+        schema_hits = 0
         for _ in range(votes):
             text, model = self._chat_with_fallback(
-                state, "reviewer", model, revise_messages, self.VOTE_TEMPERATURE
+                state,
+                "reviewer",
+                model,
+                guided,
+                self.VOTE_TEMPERATURE,
+                response_format=self.VERDICT_SCHEMA,
             )
-            samples.append(text)
+            verdict, feedback = parse_guided_verdict(text)
+            if verdict:
+                schema_hits += 1
+                # Rebuild a full review: feedback + a verdict line that is
+                # always exactly one of the two gated values, so the
+                # downstream gate can never lose it to formatting.
+                samples.append(feedback + "\n\nVerdict: " + verdict)
+            else:
+                samples.append(text)  # prose: the classic parser below decides
 
         def norm(text: str) -> str:
             verdict = strip_verdict(text).upper()
@@ -786,6 +850,8 @@ class Pipeline:
             final = samples[0]  # nothing parseable; validation retry decides
         doc = (
             "# Verdict self-consistency vote (Wang et al., arXiv:2203.11171)\n\n"
+            f"Guided decoding (Outlines, arXiv:2307.09702): {schema_hits}/{votes} "
+            "samples schema-valid.\n\n"
             f"Votes: {votes} -> "
             + (", ".join(f"{k}: {n}" for k, n in tally.most_common()) or "none parseable")
             + "\n\n"
