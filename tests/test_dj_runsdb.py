@@ -255,3 +255,28 @@ def test_run_detail_page_unknown_run_is_404(tmp_path, monkeypatch):
     with hosts:
         resp = client.get("/app/runs/20990101-000000-zzzzzz/")
         assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# M88: start-a-run form on the native page
+
+
+def test_start_run_form_starts_a_run(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    client, hosts = _client()
+    with hosts:
+        resp = client.post("/app/start/", {"idea": "تطبيق مصاريف"})
+        assert resp.status_code == 302
+        assert resp["Location"].startswith("/app/runs/")
+        run_id = resp["Location"].rstrip("/").rsplit("/", 1)[-1]
+        assert (tmp_path / "runs" / run_id).is_dir()
+
+
+def test_start_run_form_rejects_get_and_empty(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    client, hosts = _client()
+    with hosts:
+        assert client.get("/app/start/").status_code == 405
+        resp = client.post("/app/start/", {"idea": "   "})
+        assert resp.status_code == 302
+        assert resp["Location"] == "/app/"

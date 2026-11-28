@@ -51,6 +51,7 @@ def run_setup(
     pull_models: bool = True,
     runner: Callable = subprocess.run,
     out: Callable[[str], None] = print,
+    confirm: Optional[Callable[[List[str]], bool]] = None,
 ) -> Dict[str, str]:
     """Run the setup steps in order; returns {step: status}. Never raises:
     every failure becomes an Arabic status line the user can act on."""
@@ -81,6 +82,15 @@ def run_setup(
             out("ℹ️  Ollama مش متسطب على الجهاز ده.")
             out("   نزّله من https://ollama.com/download وبعدين شغّل: ollama serve")
             out("   وبعدها نزّل الموديلات: " + " ; ".join(f"ollama pull {m}" for m in wanted))
+        elif confirm is not None and not confirm(wanted):
+            # M88: setup asks before downloading (user feedback: an
+            # unannounced multi-GB pull was a nasty surprise). Declining
+            # is a clean skip, never a failure - he can pull his own
+            # model or point `wukala init` at one already installed.
+            results["models"] = "اتخطّى باختيارك"
+            out("⏭️  اتخطّى تحميل الموديلات باختيارك.")
+            out("   لو عندك موديل متسطب أصلاً وصّله بـ: python3 -m wukala init")
+            out("   أو نزّل واحد بنفسك: " + " ; ".join(f"ollama pull {m}" for m in wanted))
         else:
             for name in wanted:
                 out(f"🧠 بتحميل الموديل {name} (أول مرة ممكن تاخد وقت)...")

@@ -77,3 +77,48 @@ def test_run_setup_reports_failure_without_raising(monkeypatch):
     results = run_setup(models=["m"], runner=runner, out=lines.append)
     assert results["model:m"] == "فشل التحميل"
     assert any("⚠️" in l for l in lines)
+
+
+# ---------------------------------------------------------------------------
+# M88: setup asks before downloading models (user feedback: the silent
+# multi-GB pull was a nasty surprise)
+
+
+def test_run_setup_declined_confirm_skips_the_pull(monkeypatch):
+    monkeypatch.setattr("wukala.setupenv.ollama_available", lambda: True)
+    lines = []
+    runner = FakeRunner()
+    results = run_setup(
+        models=["m"],
+        install_python_libs=False,
+        runner=runner,
+        out=lines.append,
+        confirm=lambda wanted: False,
+    )
+    assert results["models"] == "اتخطّى باختيارك"
+    assert not any("pull" in " ".join(c) for c in runner.commands)
+    assert any("wukala init" in l for l in lines)
+
+
+def test_run_setup_accepted_confirm_pulls(monkeypatch):
+    monkeypatch.setattr("wukala.setupenv.ollama_available", lambda: True)
+    runner = FakeRunner()
+    results = run_setup(
+        models=["m"],
+        install_python_libs=False,
+        runner=runner,
+        out=lambda l: None,
+        confirm=lambda wanted: True,
+    )
+    assert results["model:m"] == "اتحمّل"
+    assert runner.commands[0] == ["ollama", "pull", "m"]
+
+
+def test_run_setup_no_confirm_keeps_old_behavior(monkeypatch):
+    monkeypatch.setattr("wukala.setupenv.ollama_available", lambda: True)
+    runner = FakeRunner()
+    results = run_setup(
+        models=["m"], install_python_libs=False,
+        runner=runner, out=lambda l: None,
+    )
+    assert results["model:m"] == "اتحمّل"

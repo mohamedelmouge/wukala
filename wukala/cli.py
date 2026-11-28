@@ -130,10 +130,23 @@ def main(argv=None) -> int:
 
         cfg_raw = getattr(config, "raw", {}) if config else {}
         models = args.model or configured_models(cfg_raw)
+        def _confirm_pull(wanted):
+            # M88: never download gigabytes unannounced. On a terminal,
+            # ask first; anywhere else (scripts, CI) keep the explicit
+            # flags: --no-pull skips, --model picks.
+            if not sys.stdin.isatty():
+                return True
+            print("setup هينزّل الموديلات دي من النت (ممكن تكون كبيرة):")
+            for name in wanted:
+                print("  -", name)
+            ans = input("ماشي؟ [y/N] ").strip().lower()
+            return ans in ("y", "yes", "نعم", "اه", "أه", "ايوه")
+
         results = run_setup(
             models=models,
             install_python_libs=not args.no_pip,
             pull_models=not args.no_pull,
+            confirm=_confirm_pull,
         )
         return 0 if all("فشل" not in v and "مش متسطب" not in v and "مش موجود" not in v
                         for v in results.values()) else 1

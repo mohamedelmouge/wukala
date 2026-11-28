@@ -2,6 +2,18 @@
 {% block title %}الجولات - وكالة{% endblock %}
 {% block content %}
 <h2>الجولات</h2>
+<div class="card">
+  <form method="post" action="{% url 'runsdb-start-run' %}">
+    {% csrf_token %}
+    <input type="text" name="idea" placeholder="اكتب فكرة التطبيق..."
+           style="width: 70%; padding: 8px;" required>
+    <button type="submit" style="padding: 8px 16px;">ابدأ جولة</button>
+  </form>
+  <p style="color: #55606d; font-size: 12px; margin-bottom: 0;">
+    الجولة بتشتغل جوه السيرفر نفسه (مفيش طابور مهام) - مناسب لاستخدامك
+    لوحدك على جهازك، مش لعدة مستخدمين.
+  </p>
+</div>
 {% if runs %}
 <table>
   <tr><th>الجولة</th><th>الفكرة</th><th>الحالة</th><th>الفريق</th><th>بدأت</th></tr>

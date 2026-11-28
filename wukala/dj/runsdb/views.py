@@ -8,8 +8,8 @@ admin keeps its own.
 """
 from __future__ import annotations
 
-from django.http import Http404
-from django.shortcuts import render
+from django.http import Http404, HttpResponseNotAllowed
+from django.shortcuts import redirect, render
 
 from ..context import CTX
 from ...state import RunState
@@ -47,6 +47,20 @@ def run_list_page(request):
     _refresh()
     runs = [_label(r) for r in Run.objects.all()[:200]]
     return render(request, "runsdb/run_list.html", {"runs": runs})
+
+
+def start_run_page(request):
+    """POST form on /app/: start a run natively (M88). Uses the same
+    Ops service the JSON API uses - the run executes IN-PROCESS on the
+    threading WSGI server (no task queue): fine solo, not multi-user.
+    """
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    idea = request.POST.get("idea", "").strip()
+    if not idea:
+        return redirect("runsdb-run-list-page")
+    run_id = CTX.ops.start_run(idea)
+    return redirect("runsdb-run-detail-page", run_id=run_id)
 
 
 def run_detail_page(request, run_id: str):
