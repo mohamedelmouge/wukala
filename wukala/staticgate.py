@@ -469,3 +469,78 @@ def shallow_test_functions(files) -> List[Tuple[str, str]]:
             ):
                 shallow.append((path, node.name))
     return shallow
+
+
+# ---------------------------------------------------------------------------
+# M80: stub-function check - the classic static-analysis rule "functions
+# should not be empty" (SonarQube S1186; pylint W0107). A stub body
+# (`pass`, `...`, a bare `return`, or `raise NotImplementedError`) passes
+# syntax, imports, traceability and interface grounding - the name IS
+# defined - yet does nothing, and with execution off by default nothing
+# downstream catches it. Deterministic to detect without running anything.
+
+_STUB_DECORATORS = ("abstractmethod", "abstractproperty", "overload")
+
+
+def _is_stub_body(body: List[ast.stmt]) -> bool:
+    stmts = list(body)
+    if stmts and isinstance(stmts[0], ast.Expr) and isinstance(
+        stmts[0].value, ast.Constant
+    ) and isinstance(stmts[0].value.value, str):
+        stmts = stmts[1:]  # a lone docstring does not make a body real
+    if not stmts:
+        return True  # docstring-only
+    for st in stmts:
+        if isinstance(st, ast.Pass):
+            continue
+        if isinstance(st, ast.Expr) and isinstance(st.value, ast.Constant) and st.value.value is Ellipsis:
+            continue
+        if isinstance(st, ast.Return) and (st.value is None or (
+            isinstance(st.value, ast.Constant) and st.value.value is None
+        )):
+            continue
+        if isinstance(st, ast.Raise):
+            exc = st.exc
+            if isinstance(exc, ast.Call):
+                exc = exc.func
+            if isinstance(exc, ast.Name) and exc.id == "NotImplementedError":
+                continue
+        return False
+    return True
+
+
+def stub_functions(files) -> List[Tuple[str, str]]:
+    """(path, function) pairs whose body does nothing.
+
+    files: (path, body) pairs as extract_files returns them. Skips test
+    modules (the test-depth check, M79, owns those), dunder methods,
+    abstract/overload declarations, and unparseable files (the gate's
+    syntax check owns those).
+    """
+    stubs: List[Tuple[str, str]] = []
+    for path, body in files:
+        name = Path(path).name
+        if not name.endswith(".py"):
+            continue
+        if name.startswith("test_") or name.endswith("_test.py"):
+            continue
+        try:
+            tree = ast.parse(body)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if node.name.startswith("__") and node.name.endswith("__"):
+                continue
+            decorators = {
+                d.attr if isinstance(d, ast.Attribute) else (
+                    d.id if isinstance(d, ast.Name) else ""
+                )
+                for d in node.decorator_list
+            }
+            if decorators & set(_STUB_DECORATORS):
+                continue
+            if _is_stub_body(node.body):
+                stubs.append((path, node.name))
+    return stubs

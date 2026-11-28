@@ -16,12 +16,12 @@ from wukala.pipeline import Pipeline
 
 BROKEN = (
     "Implementation draft.\n\n"
-    "```path:store.py\nclass HabitStore:\n    def add(self):\n        pass\n```\n\n"
+    "```path:store.py\nclass HabitStore:\n    def add(self, entry):\n        return entry\n```\n\n"
     "```path:cli.py\nfrom store import Missing\n```\n"
 )
 FIXED = (
     "Implementation redrafted.\n\n"
-    "```path:store.py\nclass HabitStore:\n    def add(self):\n        pass\n```\n\n"
+    "```path:store.py\nclass HabitStore:\n    def add(self, entry):\n        return entry\n```\n\n"
     "```path:cli.py\nfrom store import HabitStore\n```\n"
 )
 

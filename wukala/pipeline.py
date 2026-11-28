@@ -49,6 +49,7 @@ from .parse import (
 from .verifq import parse_answers, render_questions, targeted_questions
 from .staticgate import analyze as gate_analyze
 from .staticgate import shallow_test_functions
+from .staticgate import stub_functions
 from .staticgate import errors_only as gate_errors
 from .staticgate import format_report as gate_format
 from .runmem import build_memory_context
@@ -2206,6 +2207,106 @@ class Pipeline:
             )
         return output, model
 
+    def _stub_check_on(self) -> bool:
+        # Stub-function check on the build output (M80). Zero model calls
+        # when every function is implemented; one targeted dev repair when
+        # stubs are found. pipeline.stub_check: false opts out.
+        return bool(self.config.raw.get("pipeline", {}).get("stub_check", True))
+
+    def _run_stub_check(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+        role_key: str,
+    ):
+        """Flag functions whose body does nothing and send them back to
+        the dev once (SonarQube S1186 / pylint W0107 - M80). A stub body
+        (`pass`, `...`, a bare `return`, `raise NotImplementedError`)
+        passes syntax, imports, traceability and interface grounding -
+        the name IS defined - yet does nothing, and with execution off
+        by default nothing downstream catches it. Runs LAST in the build
+        hook chain so file expansion (whose prompt already fights
+        truncation) had its chance on the substantial files first. Fully
+        local check, one bounded repair, never blocks a run: whatever
+        stays a stub is recorded in 05n-stub-check.md."""
+        files = extract_files(output)
+        stubs = stub_functions(files)
+        if not stubs:
+            return output, model
+        detail = "\n".join(f"- {p}: {fn}()" for p, fn in stubs)
+        self._activity(
+            state,
+            f"فحص الدوال الفاضية: {len(stubs)} دوال جسمها فارغ - "
+            "المطور بيكمّلها",
+        )
+        system = base_messages[0]["content"]
+        context_msgs = [m for m in base_messages[1:]]
+        fix_msgs: List[Message] = [
+            {"role": "system", "content": system},
+            *context_msgs,
+            {"role": "assistant", "content": output},
+            {
+                "role": "user",
+                "content": (
+                    "STUB CHECK (static analysis, SonarQube S1186). These "
+                    "functions have an empty or placeholder body (pass, "
+                    "..., bare return, raise NotImplementedError) - they "
+                    "define the name but do NOTHING:\n" + detail
+                    + "\n\nImplement each one fully and correctly. If "
+                    "one is truly unnecessary, remove it and every call "
+                    "to it. Reply with one ```path:<path> block per "
+                    "fixed file only - do not touch anything else."
+                ),
+            },
+        ]
+        text, model = self._chat_with_fallback(
+            state, role_key, model, fix_msgs, temperature
+        )
+        repaired: List[str] = []
+        bodies: Dict[str, str] = {}
+        order: List[str] = []
+        for path, body in files:
+            if path not in bodies:
+                order.append(path)
+            bodies[path] = body
+        for new_path, new_body in extract_files(text):
+            if new_path in bodies:
+                bodies[new_path] = new_body
+                repaired.append(new_path)
+        if repaired:
+            output = re.sub(
+                r"```path:[^\n]*\n.*?```", "", output, flags=re.DOTALL
+            ).rstrip()
+            output = (
+                output
+                + "\n\n"
+                + "\n\n".join(
+                    f"```path:{p}\n{bodies[p]}```" for p in order
+                )
+            )
+        remaining = stub_functions([(p, bodies[p]) for p in order])
+        doc = (
+            "# Stub-function check (SonarQube S1186 / pylint W0107)\n\n"
+            "Stub functions found:\n" + detail + "\n\n"
+            "Repaired files: " + (", ".join(repaired) or "none") + "\n"
+            "Still stubs after the repair: "
+            + ("none" if not remaining else ", ".join(
+                f"{p}:{fn}" for p, fn in remaining
+            ))
+            + "\n"
+        )
+        self._save_artifact(state, "build", "05n-stub-check.md", doc)
+        if remaining:
+            self._activity(
+                state,
+                "فحص الدوال الفاضية: لسه فيه دوال فاضية بعد الإصلاح - "
+                "متسجلة في 05n-stub-check.md",
+            )
+        return output, model
+
     def _run_security_steering(
         self,
         state: RunState,
@@ -3126,6 +3227,15 @@ class Pipeline:
             ):
                 output, model = self._run_security_steering(
                     state, output, messages, model, temperature
+                )
+            if (
+                stage == "build"
+                and not competition
+                and self._dev_count() == 1
+                and self._stub_check_on()
+            ):
+                output, model = self._run_stub_check(
+                    state, output, messages, model, temperature, role_key
                 )
             if stage == "design" and self._traceability_on():
                 output, model = self._run_traceability_gate(
