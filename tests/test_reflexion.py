@@ -39,8 +39,10 @@ def _flaky_reviewer(llm_holder):
             and "VERIFICATION RESULTS" in user_text
         )
         if is_revise:
+            # with verdict voting (M57) a round is 3 revise calls; reject
+            # the whole first round, approve everything after
             llm_holder["reviews"] = llm_holder.get("reviews", 0) + 1
-            if llm_holder["reviews"] == 1:
+            if llm_holder["reviews"] <= 3:
                 return "Problems found.\n\nVerdict: CHANGES REQUESTED"
             return "Looks good.\n\nVerdict: APPROVED"
         return MockLLM._default_response(system, messages)
@@ -71,7 +73,7 @@ def test_lessons_flow_into_rebuild_after_rejection(tmp_path, monkeypatch):
     )
     state = pipe.start("تطبيق عادات بسيط")
     assert state.status == "done"
-    assert holder["reviews"] == 2
+    assert holder["reviews"] == 6  # 3 verdict votes per review round (M57)
 
     # the reflection memory landed on disk with the lesson
     refl = (state.dir / "05c-reflections.md").read_text(encoding="utf-8")

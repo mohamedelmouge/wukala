@@ -50,7 +50,7 @@ def test_verification_overrides_a_wrong_draft(tmp_path, monkeypatch):
             next(m["content"] for m in c["messages"] if m["role"] == "system"),
         )
     ]
-    assert len(review_calls) == 4  # draft, plan, answers, revise
+    assert len(review_calls) == 6  # draft, plan, answers, 3 verdict votes (M57)
 
     # the VERIFIED review is the stage artifact, not the draft
     review = (state.dir / "06-review.md").read_text(encoding="utf-8")

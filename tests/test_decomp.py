@@ -71,7 +71,9 @@ def test_decomposition_can_be_disabled(tmp_path, monkeypatch):
 
 
 def test_plan_is_reused_across_fix_rounds(tmp_path, monkeypatch):
-    verdicts = iter(["CHANGES REQUESTED", "APPROVED"])
+    # 3 verdict votes per review round (M57): round 1 all reject, round 2
+    # all approve
+    verdicts = iter(["CHANGES REQUESTED"] * 3 + ["APPROVED"] * 3)
 
     def responder(system, messages):
         user_text = "\n".join(m["content"] for m in messages if m["role"] == "user")

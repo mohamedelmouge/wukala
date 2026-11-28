@@ -27,6 +27,7 @@ import subprocess
 import threading
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -650,9 +651,13 @@ class Pipeline:
                 ),
             },
         ]
-        final, model = self._chat_with_fallback(
-            state, "reviewer", model, revise_messages, temperature
-        )
+        votes = self._verdict_votes()
+        if votes > 1:
+            final, model = self._vote_verdict(state, revise_messages, model, votes)
+        else:
+            final, model = self._chat_with_fallback(
+                state, "reviewer", model, revise_messages, temperature
+            )
         trail = (
             "# Review verification trail (CoVe, arXiv:2309.11495)\n\n"
             "## Draft review\n" + draft + "\n\n"
@@ -661,6 +666,80 @@ class Pipeline:
         )
         self._save_artifact(
             state, "review", "06a-review-verification.md", trail
+        )
+        return final, model
+
+    def _verdict_votes(self) -> int:
+        # Self-consistency voting on the gating review verdict (M57). Odd
+        # count 1..5, default 3; pipeline.verdict_votes: 1 restores the
+        # single revise call. Applies to the CoVe revise step (the default
+        # gating verdict); the CoVe-off path stays a single review call.
+        raw = self.config.raw.get("pipeline", {}).get("verdict_votes", 3)
+        try:
+            votes = int(raw)
+        except (TypeError, ValueError):
+            return 3
+        votes = max(1, min(votes, 5))
+        if votes > 1 and votes % 2 == 0:
+            votes -= 1
+        return votes
+
+    # Self-consistency needs DIVERSE samples (Wang et al., arXiv:2203.11171),
+    # so the verdict vote samples at a higher temperature than the
+    # reviewer's usual careful setting.
+    VOTE_TEMPERATURE = 0.7
+
+    def _vote_verdict(
+        self,
+        state: RunState,
+        revise_messages: List[Message],
+        model: str,
+        votes: int,
+    ):
+        """Sample the final corrected review N times and let the MAJORITY
+        verdict gate the build (self-consistency, Wang et al.,
+        arXiv:2203.11171 - M57). One noisy sample can no longer flip a run
+        from approve to reject; the tally and every sample are kept in
+        06b-verdict-votes.md."""
+        samples: List[str] = []
+        for _ in range(votes):
+            text, model = self._chat_with_fallback(
+                state, "reviewer", model, revise_messages, self.VOTE_TEMPERATURE
+            )
+            samples.append(text)
+
+        def norm(text: str) -> str:
+            verdict = strip_verdict(text).upper()
+            if verdict.startswith("APPROVED"):
+                return "APPROVED"
+            if verdict.startswith("CHANGES REQUESTED"):
+                return "CHANGES REQUESTED"
+            return ""
+
+        tally = Counter(v for v in (norm(s) for s in samples) if v)
+        if tally:
+            winner = tally.most_common(1)[0][0]
+            final = next(s for s in samples if norm(s) == winner)
+        else:
+            final = samples[0]  # nothing parseable; validation retry decides
+        doc = (
+            "# Verdict self-consistency vote (Wang et al., arXiv:2203.11171)\n\n"
+            f"Votes: {votes} -> "
+            + (", ".join(f"{k}: {n}" for k, n in tally.most_common()) or "none parseable")
+            + "\n\n"
+            + "\n\n".join(
+                f"## Sample {i + 1} (verdict: {norm(s) or 'unparseable'})\n" + s
+                for i, s in enumerate(samples)
+            )
+        )
+        self._save_artifact(state, "review", "06b-verdict-votes.md", doc)
+        self._activity(
+            state,
+            "تصويت الحكم: "
+            + str(votes)
+            + " عينات - الأغلبية "
+            + (tally.most_common(1)[0][0] if tally else "غير مقروء")
+            + " (self-consistency)",
         )
         return final, model
 
