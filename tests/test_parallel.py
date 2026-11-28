@@ -30,7 +30,7 @@ def make_pipeline(tmp_path, monkeypatch, dev_count, responder=team_responder):
     monkeypatch.delenv("WUKALA_BASE_URL", raising=False)
     monkeypatch.chdir(tmp_path)
     cfg_file = tmp_path / "c.json"
-    cfg_file.write_text(json.dumps({"pipeline": {"dev_count": dev_count}}))
+    cfg_file.write_text(json.dumps({"pipeline": {"dev_count": dev_count, "self_refine": False}}))
     return Pipeline(load_config(cfg_file), MockLLM(responder), runs_root=tmp_path / "runs")
 
 

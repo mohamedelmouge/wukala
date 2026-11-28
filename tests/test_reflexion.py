@@ -65,7 +65,10 @@ def _dev_calls(llm):
 def test_lessons_flow_into_rebuild_after_rejection(tmp_path, monkeypatch):
     holder = {}
     llm = MockLLM(_flaky_reviewer(holder))
-    pipe = make_pipeline(tmp_path, monkeypatch, llm)
+    # self-refine (M56) would multiply the dev calls this test counts
+    pipe = make_pipeline(
+        tmp_path, monkeypatch, llm, {"pipeline": {"self_refine": False}}
+    )
     state = pipe.start("تطبيق عادات بسيط")
     assert state.status == "done"
     assert holder["reviews"] == 2

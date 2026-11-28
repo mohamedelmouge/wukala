@@ -44,7 +44,10 @@ def test_build_snapshot_saved_per_review_round(tmp_path, monkeypatch):
     monkeypatch.delenv("WUKALA_MODEL", raising=False)
     monkeypatch.delenv("WUKALA_BASE_URL", raising=False)
     monkeypatch.chdir(tmp_path)
-    cfg = load_config(tmp_path / "missing.json")
+    # self-refine (M56) would consume the scripted dev outputs; pinned off
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"self_refine": False}}))
+    cfg = load_config(cfg_file)
     llm = MockLLM(_dev_rejecting_once_responder([_code(1), _code(2)]))
     state = Pipeline(cfg, llm, runs_root=tmp_path / "runs").start("idea")
 
@@ -111,7 +114,10 @@ def diff_server(tmp_path, monkeypatch):
     monkeypatch.delenv("WUKALA_MODEL", raising=False)
     monkeypatch.delenv("WUKALA_BASE_URL", raising=False)
     monkeypatch.chdir(tmp_path)
-    cfg = load_config(tmp_path / "missing.json")
+    # self-refine (M56) would consume the scripted dev outputs; pinned off
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"self_refine": False}}))
+    cfg = load_config(cfg_file)
     llm = MockLLM(_dev_rejecting_once_responder([_code(1), _code(2)]))
     Pipeline(cfg, llm, runs_root=tmp_path / "runs").start("idea")
     srv = CompanyServer(("127.0.0.1", 0), cfg, "mock", tmp_path / "runs")

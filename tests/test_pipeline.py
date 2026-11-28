@@ -108,7 +108,10 @@ def test_resume_skips_completed_stages(tmp_path, monkeypatch):
             raise RuntimeError("simulated crash")
         return MockLLM._default_response(system, messages)
 
-    cfg = load_config(tmp_path / "missing.json")
+    # self-refine (M56) would add dev calls after the resume; pinned off
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"self_refine": False}}))
+    cfg = load_config(cfg_file)
     try:
         Pipeline(cfg, MockLLM(stop_at_build), runs_root=tmp_path / "runs").start("idea")
         assert False, "should have raised"

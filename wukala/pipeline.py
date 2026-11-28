@@ -106,6 +106,7 @@ def _artifact_text(state: RunState, stage: str) -> str:
 
 REFLECTIONS_FILE = "05c-reflections.md"
 DECOMP_FILE = "05d-task-decomposition.md"
+SELFREFINE_FILE = "05e-build-selfrefine.md"
 
 _CONTRACT_RE = re.compile(r"```contract\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 
@@ -773,6 +774,81 @@ class Pipeline:
         self._activity(state, "نقاش التصميم خلص: التصميم النهائي دمج أقوى القرارين")
         return final, model
 
+    def _self_refine_on(self) -> bool:
+        # Self-refine on the build output (M56). Costs 2 extra dev calls per
+        # build attempt; pipeline.self_refine: false opts out. Skipped
+        # automatically while candidate competition is on - it already has
+        # its own quality mechanism.
+        return bool(self.config.raw.get("pipeline", {}).get("self_refine", True))
+
+    def _run_self_refine(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """The dev critiques its own just-written code, then rewrites the
+        complete implementation fixing every point found (Self-Refine,
+        Madaan et al., arXiv:2303.17651 - M56). One feedback call plus one
+        rewrite call per build attempt; the critique is kept in
+        05e-build-selfrefine.md so the team (and the client) can see what
+        the dev caught in its own work."""
+        system = base_messages[0]["content"]
+        context_msgs = [m for m in base_messages[1:]]
+
+        critique_msgs: List[Message] = [
+            {"role": "system", "content": system},
+            *context_msgs,
+            {"role": "assistant", "content": output},
+            {
+                "role": "user",
+                "content": (
+                    "SELF-CRITIQUE (Self-Refine). Re-read the code you just "
+                    "wrote as a strict reviewer of your own work: broken "
+                    "imports, files referenced but never written, unhandled "
+                    "errors, incomplete functions. List every concrete "
+                    "problem briefly. If a part is solid, do not mention it."
+                ),
+            },
+        ]
+        self._activity(
+            state, "المطور بيراجع كوده بنفسه قبل التسليم (self-refine)"
+        )
+        feedback, _ = self._chat_with_fallback(
+            state, "dev", model, critique_msgs, temperature
+        )
+
+        refine_msgs: List[Message] = [
+            {"role": "system", "content": system},
+            *context_msgs,
+            {"role": "assistant", "content": output},
+            {
+                "role": "user",
+                "content": (
+                    "Your self-critique found:\n"
+                    + feedback[:4000]
+                    + "\n\nRewrite the COMPLETE implementation fixing every "
+                    "point. Reply with the full corrected file set in the "
+                    "EXACT same format as before - every file, not only the "
+                    "changed ones."
+                ),
+            },
+        ]
+        refined, model = self._chat_with_fallback(
+            state, "dev", model, refine_msgs, temperature
+        )
+        self._save_artifact(
+            state,
+            "build",
+            SELFREFINE_FILE,
+            "# Self-refine (Madaan et al., arXiv:2303.17651)\n\n"
+            "## Self-critique\n" + feedback,
+        )
+        self._activity(state, "المطور حسّن كوده بناءً على مراجعته الذاتية")
+        return refined, model
+
     def _task_decomp_on(self) -> bool:
         # Least-to-most task decomposition (M55). Costs 1 scrum-master call
         # per run (the plan is reused across fix rounds);
@@ -1130,6 +1206,10 @@ class Pipeline:
             else:
                 output, model = self._chat_with_fallback(
                     state, role_key, model, messages, temperature, on_chunk=on_chunk
+                )
+            if stage == "build" and not competition and self._self_refine_on():
+                output, model = self._run_self_refine(
+                    state, output, messages, model, temperature
                 )
             rec.model = model
             if self._validate_outputs():

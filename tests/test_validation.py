@@ -84,7 +84,7 @@ def test_bounded_retries_then_proceed_recorded(tmp_path, monkeypatch):
     llm = AlwaysBareDevMock()
     pipe = make_pipeline(
         tmp_path, monkeypatch, llm,
-        {"pipeline": {"validate_retries": 2, "static_gate": False}},
+        {"pipeline": {"validate_retries": 2, "static_gate": False, "self_refine": False}},
     
     )
     state = pipe.start("تطبيق ملاحظات")
@@ -121,7 +121,9 @@ class BareDevMock(MockLLM):
 
 def test_build_without_files_gets_retried(tmp_path, monkeypatch):
     llm = BareDevMock()
-    pipe = make_pipeline(tmp_path, monkeypatch, llm, {})
+    pipe = make_pipeline(
+        tmp_path, monkeypatch, llm, {"pipeline": {"self_refine": False}}
+    )
     state = pipe.start("تطبيق ملاحظات")
     assert state.status == "done"
     assert llm.dev_calls == 2
@@ -132,7 +134,7 @@ def test_validation_can_be_disabled(tmp_path, monkeypatch):
     llm = AlwaysBareDevMock()
     pipe = make_pipeline(
         tmp_path, monkeypatch, llm,
-        {"pipeline": {"validate_outputs": False, "static_gate": False}},
+        {"pipeline": {"validate_outputs": False, "static_gate": False, "self_refine": False}},
     
     )
     state = pipe.start("تطبيق ملاحظات")
