@@ -19,6 +19,7 @@ state is persisted after each stage, and a failed run can be resumed with
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import shlex
@@ -29,7 +30,7 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from .config import Config
 from .llm import Message
@@ -1204,6 +1205,204 @@ class Pipeline:
             )
         return output, model
 
+    DEP_CHECK_FILE = "05i-dependency-check.md"
+
+    # import-name -> package-name aliases, so a design naming the package
+    # still clears the import (package-hallucination gate, M68).
+    _DEP_ALIASES = {
+        "yaml": "pyyaml",
+        "pil": "pillow",
+        "cv2": "opencv-python",
+        "sklearn": "scikit-learn",
+        "bs4": "beautifulsoup4",
+        "crypto": "pycryptodome",
+        "dotenv": "python-dotenv",
+        "jose": "python-jose",
+        "docx": "python-docx",
+    }
+    _NODE_BUILTINS = {
+        "assert", "buffer", "child_process", "cluster", "console",
+        "crypto", "dgram", "dns", "events", "fs", "http", "http2",
+        "https", "module", "net", "os", "path", "perf_hooks", "process",
+        "querystring", "readline", "repl", "stream", "string_decoder",
+        "timers", "tls", "tty", "url", "util", "v8", "vm", "zlib",
+    }
+    _JS_IMPORT_RE = re.compile(
+        r"(?:import(?:\s+[^'\"]+?\s+from)?|require\()\s*['\"]([^'\"]+)['\"]"
+    )
+
+    @staticmethod
+    def _third_party_imports(
+        path: str, content: str, local_stems: Set[str]
+    ) -> Set[str]:
+        """Third-party packages one deliverable file imports (M68).
+
+        Python: top-level module of absolute imports, minus stdlib and
+        sibling modules. JS/TS: the package of bare import/require
+        specifiers, minus node builtins and relative paths. Any other
+        language returns empty: the gate only judges what it can parse
+        with near-zero false positives."""
+        deps: Set[str] = set()
+        if path.endswith(".py"):
+            try:
+                tree = ast.parse(content)
+            except SyntaxError:
+                return deps  # the static gate owns syntax errors
+            names: Set[str] = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    names.update(a.name.split(".")[0] for a in node.names)
+                elif (
+                    isinstance(node, ast.ImportFrom)
+                    and node.level == 0
+                    and node.module
+                ):
+                    names.add(node.module.split(".")[0])
+            stdlib = sys.stdlib_module_names
+            deps = {
+                n for n in names if n not in stdlib and n not in local_stems
+            }
+        elif path.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs")):
+            for spec in Pipeline._JS_IMPORT_RE.findall(content):
+                if spec.startswith("node:"):
+                    spec = spec[5:]
+                if spec.startswith("."):
+                    continue
+                first = spec.split("/")[0]
+                if first in Pipeline._NODE_BUILTINS:
+                    continue
+                if spec.startswith("@"):
+                    deps.add("/".join(spec.split("/")[:2]))
+                else:
+                    deps.add(first)
+        return deps
+
+    @classmethod
+    def _unnamed_dependencies(cls, deps: Set[str], design_text: str) -> Set[str]:
+        """Imported packages the design never named (M68)."""
+        low = design_text.lower()
+        out: Set[str] = set()
+        for dep in deps:
+            names = {dep.lower()}
+            alias = cls._DEP_ALIASES.get(dep.lower())
+            if alias:
+                names.add(alias)
+            if not any(
+                re.search(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", low)
+                for n in names
+            ):
+                out.add(dep)
+        return out
+
+    def _dependency_check_on(self) -> bool:
+        # Package-hallucination gate (Spracklen et al., "We Have a Package
+        # for You!", arXiv:2406.10279 - M68): open-source models
+        # hallucinate ~21.7% of package names, so every third-party import
+        # must be one the design named (dev rule 5, now enforced).
+        # pipeline.dependency_check: false opts out.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("dependency_check", True)
+        )
+
+    def _run_dependency_check(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Verify every third-party import is one the design named, and
+        repair locally when it is not (package-hallucination mitigation,
+        Spracklen et al., arXiv:2406.10279 - M68). A hallucinated package
+        is not just a broken install: an attacker can publish the
+        invented name and turn the import into a supply-chain hole, so
+        the mitigation is a named-set policy, not a registry lookup. The
+        check is fully local (zero model calls when imports conform);
+        drift costs one targeted repair. A run is never blocked: whatever
+        stays unnamed is recorded in 05i-dependency-check.md."""
+        design = _artifact_text(state, "design")
+        if not design.strip() or not extract_files(output):
+            return output, model
+
+        def scan(text: str):
+            parsed = extract_files(text)
+            local = {Path(p).stem for p, _ in parsed if p.endswith(".py")}
+            by_file: Dict[str, Set[str]] = {}
+            for p, body in parsed:
+                deps = self._third_party_imports(p, body, local)
+                if deps:
+                    by_file[p] = deps
+            flat: Set[str] = set()
+            for deps in by_file.values():
+                flat |= deps
+            return by_file, self._unnamed_dependencies(flat, design)
+
+        by_file, violations = scan(output)
+        repaired = False
+        if violations:
+            rev_msgs = base_messages + [
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "DEPENDENCY CHECK FAILED (package-hallucination "
+                        "guard). These imports were never named in the "
+                        "design: "
+                        + ", ".join(sorted(violations))
+                        + ". Replace them with the dependencies the "
+                        "design named or with the standard library, then "
+                        "re-emit ALL files in full. If the design truly "
+                        "forgot a required dependency, use the standard "
+                        "library instead."
+                    ),
+                },
+            ]
+            self._activity(
+                state,
+                "فحص الحزم: استيرادات مش متسمية في التصميم ("
+                + ", ".join(sorted(violations))
+                + ") - المطور بيصلح",
+            )
+            text, model = self._chat_with_fallback(
+                state, "dev", model, rev_msgs, temperature
+            )
+            if text.strip() and extract_files(text):
+                output = text
+                repaired = True
+                by_file, violations = scan(output)
+        lines = [
+            "# Dependency check (package hallucination, arXiv:2406.10279)",
+            "",
+        ]
+        if by_file:
+            for p in sorted(by_file):
+                lines.append("- " + p + ": " + ", ".join(sorted(by_file[p])))
+        else:
+            lines.append("- (no third-party imports found)")
+        lines += [
+            "",
+            "Unnamed in the design: "
+            + (", ".join(sorted(violations)) if violations else "none"),
+            "Build repaired by the gate: " + ("yes" if repaired else "no"),
+        ]
+        self._save_artifact(
+            state, "build", self.DEP_CHECK_FILE, "\n".join(lines)
+        )
+        if violations:
+            self._activity(
+                state,
+                "فحص الحزم: لسه فيه استيرادات مش متسمية في التصميم"
+                " - مسجل في 05i ومكملين",
+            )
+        elif repaired:
+            self._activity(
+                state, "فحص الحزم: كل الاستيرادات من التصميم بعد الإصلاح"
+            )
+        else:
+            self._activity(state, "فحص الحزم: كل الاستيرادات مطابقة للتصميم")
+        return output, model
+
     def _targeted_verification_on(self) -> bool:
         # AST-targeted verification questions on the build (CTV,
         # arXiv:2405.13932 - M63). 1 answer call + at most 1 repair call
@@ -1876,6 +2075,15 @@ class Pipeline:
                 and self._traceability_on()
             ):
                 output, model = self._run_build_traceability_gate(
+                    state, output, messages, model, temperature
+                )
+            if (
+                stage == "build"
+                and not competition
+                and self._dev_count() == 1
+                and self._dependency_check_on()
+            ):
+                output, model = self._run_dependency_check(
                     state, output, messages, model, temperature
                 )
             if stage == "design" and self._traceability_on():

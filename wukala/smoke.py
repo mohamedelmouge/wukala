@@ -36,6 +36,7 @@ FAST_FLAGS = {
     "memory_cards": False,        # 1 reporter call off
     "targeted_verification": False,  # 1-2 dev calls off
     "traceability": False,        # design+build coverage checks + possible revisions off
+    "dependency_check": False,     # package-hallucination guard + possible repair off
 }
 
 
