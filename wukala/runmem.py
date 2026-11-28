@@ -39,6 +39,10 @@ CHUNK_OVERLAP = 120
 DEFAULT_MAX_CHUNKS = 3      # retrieved passages in the prompt
 MAX_BLOCK_CHARS = 3600      # hard cap for small local models
 
+# GraphRAG-style distilled memory (M58, Edge et al., arXiv:2404.16130): each completed run is summarized once into a structured memory card; retrieval prefers these dense global summaries over raw log fragments, exactly GraphRAG's claim that global answers need summarization, not chunk retrieval.
+MEMORY_CARD = "09-memory-card.md"
+MAX_CARDS = 2  # distilled summaries per prompt block
+
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 
 
@@ -162,6 +166,52 @@ def retrieve(
     return picked
 
 
+def _collect_cards(
+    runs_root: Path, exclude_run_id: Optional[str]
+) -> List[Tuple[str, str]]:
+    """(run_id, card text) for recent runs that have a memory card."""
+    cards: List[Tuple[str, str]] = []
+    if not runs_root.is_dir():
+        return cards
+    run_dirs = sorted(
+        (d for d in runs_root.iterdir() if d.is_dir()),
+        key=lambda d: d.stat().st_mtime,
+        reverse=True,
+    )
+    for run_dir in run_dirs[:MAX_RUNS_SCANNED]:
+        if exclude_run_id and run_dir.name == exclude_run_id:
+            continue
+        path = run_dir / MEMORY_CARD
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            continue
+        if text:
+            cards.append((run_dir.name, text))
+    return cards
+
+
+def retrieve_cards(
+    runs_root: Path,
+    query: str,
+    exclude_run_id: Optional[str] = None,
+    max_cards: int = MAX_CARDS,
+) -> List[Tuple[str, str]]:
+    """Top memory cards as (run_id, card text), best first (M58)."""
+    cards = _collect_cards(Path(runs_root), exclude_run_id)
+    if not cards or not query.strip():
+        return []
+    vectors, qvec = _tfidf_vectors([text for _, text in cards], query)
+    scored = [
+        (_cosine(vec, qvec), item) for vec, item in zip(vectors, cards)
+    ]
+    scored = [s for s in scored if s[0] > 0.0]
+    scored.sort(key=lambda s: s[0], reverse=True)
+    return [item for _, item in scored[:max_cards]]
+
+
 def build_memory_context(
     runs_root: Path,
     query: str,
@@ -169,8 +219,9 @@ def build_memory_context(
     max_chunks: int = DEFAULT_MAX_CHUNKS,
 ) -> str:
     """Bounded prompt block, or "" when nothing relevant exists."""
+    cards = retrieve_cards(runs_root, query, exclude_run_id)
     picked = retrieve(runs_root, query, exclude_run_id, max_chunks)
-    if not picked:
+    if not cards and not picked:
         return ""
     lines = [
         "RELEVANT MEMORY FROM PAST RUNS (the agency's own history - reuse "
@@ -178,6 +229,20 @@ def build_memory_context(
         "",
     ]
     total = 0
+    # distilled run summaries first (M58): denser and more reliable than
+    # raw fragments, then raw passages fill the remaining budget
+    for run_id, card in cards:
+        header = f"--- distilled summary of run {run_id} (memory card) ---"
+        body = card
+        room = MAX_BLOCK_CHARS - total - len(header) - 2
+        if room <= 200:
+            break
+        if len(body) > room:
+            body = body[:room].rstrip() + " ..."
+        lines.append(header)
+        lines.append(body)
+        lines.append("")
+        total += len(header) + len(body) + 2
     for run_id, artifact, chunk in picked:
         header = f"--- from run {run_id} ({artifact}) ---"
         body = chunk

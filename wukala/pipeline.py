@@ -451,6 +451,8 @@ class Pipeline:
         state.status = "done"
         state.save()
         self._activity(state, "التشغيلة خلصت بنجاح 🎉")
+        if self._memory_cards_on():
+            self._write_memory_card(state)
         self.progress(f"done -> {state.dir / 'deliverable'}")
         return state
 
@@ -668,6 +670,66 @@ class Pipeline:
             state, "review", "06a-review-verification.md", trail
         )
         return final, model
+
+    def _memory_cards_on(self) -> bool:
+        # Distilled cross-run memory cards (M58). Costs 1 reporter call per
+        # completed run; pipeline.memory_cards: false opts out.
+        return bool(self.config.raw.get("pipeline", {}).get("memory_cards", True))
+
+    def _write_memory_card(self, state: RunState) -> None:
+        """Distill the finished run into a structured memory card that
+        future runs retrieve instead of raw log fragments (GraphRAG-style
+        global summarization, Edge et al., arXiv:2404.16130 - M58). A failed
+        card call never breaks a finished run."""
+        role = ROLE_BY_KEY["reporter"]
+        digest_parts = [f"CLIENT IDEA:\n{state.idea}"]
+        if state.stack:
+            digest_parts.append(f"STACK: {state.stack}")
+        for stage in ("product", "design", "review", "report"):
+            text = _artifact_text(state, stage)
+            if text:
+                digest_parts.append(f"{stage.upper()}:\n{text[:1800]}")
+        messages: List[Message] = [
+            {"role": "system", "content": role.system_prompt},
+            {"role": "user", "content": "\n\n".join(digest_parts)},
+            {
+                "role": "user",
+                "content": (
+                    "Write the MEMORY CARD for this completed run - a dense "
+                    "summary a future team retrieves before starting similar "
+                    "work. Exactly this shape:\n"
+                    "IDEA: one line\n"
+                    "STACK: one line\n"
+                    "KEY DECISIONS: 3-5 bullets\n"
+                    "WHAT FAILED: bullets, or 'nothing'\n"
+                    "OUTCOME: one line\n"
+                    "Be specific: real technology names, real mistakes."
+                ),
+            },
+        ]
+        try:
+            card, _ = self._chat_with_fallback(
+                state,
+                "reporter",
+                self.config.model_for("reporter"),
+                messages,
+                self.config.temperature_for("reporter"),
+            )
+        except LLMError:
+            self._activity(
+                state,
+                "بطاقة الذاكرة: النداء فشل - اتخطّيت من غير تأثير على التشغيلة",
+            )
+            return
+        (state.dir / "09-memory-card.md").write_text(
+            "# Memory card (GraphRAG-style distillation, arXiv:2404.16130)\n\n"
+            + card,
+            encoding="utf-8",
+        )
+        self._activity(
+            state,
+            "بطاقة ذاكرة التشغيلة اتكتبت (memory card) - التشغيلات الجاية هتسترجعها",
+        )
 
     def _verdict_votes(self) -> int:
         # Self-consistency voting on the gating review verdict (M57). Odd
