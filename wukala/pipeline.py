@@ -39,7 +39,13 @@ from .market import format_market_ar, format_market_for_prompt, search_web
 from .scholar import format_sources_ar, format_sources_for_prompt, search_literature
 from .validate import validate_stage_output
 from .codemap import build_map, language_of, map_from_sources
-from .parse import extract_files, parse_guided_verdict, strip_verdict, verdict_passed
+from .parse import (
+    extract_files,
+    parse_guided_critique,
+    parse_guided_verdict,
+    strip_verdict,
+    verdict_passed,
+)
 from .verifq import parse_answers, render_questions, targeted_questions
 from .staticgate import analyze as gate_analyze
 from .staticgate import errors_only as gate_errors
@@ -832,6 +838,34 @@ class Pipeline:
             '"your full corrected review"}.'
         ),
     }
+
+    # Guided self-critique (M77): the Self-Refine loop stops when the
+    # feedback is empty (Madaan et al., arXiv:2303.17651) - a critique that
+    # finds no problems must not trigger a pointless rewrite. The schema
+    # lets a small model SAY "nothing found" reliably; older servers fall
+    # back to prose and the classic always-rewrite behavior.
+    CRITIQUE_SCHEMA: Dict[str, object] = {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "self_critique",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "problems_found": {"type": "boolean"},
+                    "critique": {"type": "string"},
+                },
+                "required": ["problems_found", "critique"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+    CRITIQUE_SUFFIX = (
+        " Reply ONLY as one JSON object, no prose around it: "
+        '{"problems_found": true or false, "critique": "your critique, '
+        'empty when nothing is wrong"}.'
+    )
 
     def _vote_verdict(
         self,
@@ -2476,15 +2510,45 @@ class Pipeline:
                     "imports, files referenced but never written, unhandled "
                     "errors, incomplete functions. List every concrete "
                     "problem briefly. If a part is solid, do not mention it."
-                ),
+                )
+                + self.CRITIQUE_SUFFIX,
             },
         ]
         self._activity(
             state, "المطور بيراجع كوده بنفسه قبل التسليم (self-refine)"
         )
-        feedback, _ = self._chat_with_fallback(
-            state, "dev", model, critique_msgs, temperature
+        raw_feedback, _ = self._chat_with_fallback(
+            state,
+            "dev",
+            model,
+            critique_msgs,
+            temperature,
+            response_format=self.CRITIQUE_SCHEMA,
         )
+        found, feedback = parse_guided_critique(raw_feedback)
+        if found is None:
+            # prose fallback (older server): keep the classic behavior
+            feedback = raw_feedback
+        if found is False:
+            # Self-Refine stops when the feedback is empty (M77): the dev
+            # found nothing to fix, so the rewrite call is skipped - one
+            # dev call saved per build attempt, and a pointless rewrite
+            # can no longer revert good code.
+            self._save_artifact(
+                state,
+                "build",
+                SELFREFINE_FILE,
+                "# Self-refine (Madaan et al., arXiv:2303.17651)\n\n"
+                "## Self-critique\n"
+                + (feedback or "(no problems reported)")
+                + "\n\nCritique found no problems - the rewrite call "
+                "was skipped (guided critique, M77).\n",
+            )
+            self._activity(
+                state,
+                "المطور راجع كوده بنفسه: مفيش مشاكل - وفّرنا نداء إعادة الكتابة",
+            )
+            return output, model
 
         refine_msgs: List[Message] = [
             {"role": "system", "content": system},

@@ -87,3 +87,81 @@ def test_self_refine_skipped_during_competition(tmp_path, monkeypatch):
     # competition is its own quality mechanism; no self-refine on top
     assert _critique_calls(llm) == []
     assert not (state.dir / "05e-build-selfrefine.md").exists()
+
+
+"""M77: Self-Refine's stopping criterion - a critique that finds no
+problems must not trigger a pointless rewrite (Madaan et al.,
+arXiv:2303.17651). Guided critique (CRITIQUE_SCHEMA) lets a small model
+say "nothing found" reliably; prose fallback keeps the classic
+always-rewrite behavior."""
+
+
+def _rewrite_calls(llm):
+    return [
+        c
+        for c in llm.calls
+        if any(
+            m["role"] == "user" and "Your self-critique found:" in m["content"]
+            for m in c["messages"]
+        )
+    ]
+
+
+def _clean_responder(system, messages):
+    user_text = "\n".join(m["content"] for m in messages if m["role"] == "user")
+    if re.search(r"Role key:\s*dev\b", system):
+        if "SELF-CRITIQUE (Self-Refine)" in user_text:
+            return '{"problems_found": false, "critique": ""}'
+        if "Rewrite the COMPLETE implementation" in user_text:
+            return "SHOULD NOT BE CALLED\n\n```path:main.py\nX = 2\n```\n"
+        return "Here is the implementation.\n\n```path:main.py\nX = 1\n```\n"
+    return MockLLM._default_response(system, messages)
+
+
+def test_clean_critique_skips_the_rewrite(tmp_path, monkeypatch):
+    llm = MockLLM(_clean_responder)
+    pipe = make_pipeline(tmp_path, monkeypatch, llm)
+    state = pipe.start("تطبيق عادات بسيط")
+    assert state.status == "done"
+    assert len(_critique_calls(llm)) == 1
+    assert not _rewrite_calls(llm)  # the rewrite never ran
+    # the original build is untouched
+    main = (state.dir / "deliverable" / "main.py").read_text(encoding="utf-8")
+    assert "X = 1" in main
+    doc = (state.dir / "05e-build-selfrefine.md").read_text(encoding="utf-8")
+    assert "rewrite call was skipped" in doc
+    log = (state.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "وفّرنا نداء إعادة الكتابة" in log
+
+
+def test_guided_critique_with_problems_still_rewrites(tmp_path, monkeypatch):
+    def responder(system, messages):
+        user_text = "\n".join(m["content"] for m in messages if m["role"] == "user")
+        if re.search(r"Role key:\s*dev\b", system):
+            if "SELF-CRITIQUE (Self-Refine)" in user_text:
+                return '{"problems_found": true, "critique": "main.py is empty."}'
+            if "Rewrite the COMPLETE implementation" in user_text:
+                return "FIXED.\n\n```path:main.py\nX = 2\n```\n"
+            return "Here is the implementation.\n\n```path:main.py\nX = 1\n```\n"
+        return MockLLM._default_response(system, messages)
+
+    llm = MockLLM(responder)
+    pipe = make_pipeline(tmp_path, monkeypatch, llm)
+    state = pipe.start("تطبيق عادات بسيط")
+    assert state.status == "done"
+    assert len(_rewrite_calls(llm)) == 1
+    main = (state.dir / "deliverable" / "main.py").read_text(encoding="utf-8")
+    assert "X = 2" in main
+    # the guided critique text is what the rewrite was fed
+    doc = (state.dir / "05e-build-selfrefine.md").read_text(encoding="utf-8")
+    assert "main.py is empty." in doc
+
+
+def test_prose_critique_keeps_classic_rewrite(tmp_path, monkeypatch):
+    # older servers without response_format answer in prose: the pipeline
+    # cannot know whether problems were found, so it must still rewrite
+    llm = MockLLM(_refine_responder)
+    pipe = make_pipeline(tmp_path, monkeypatch, llm)
+    state = pipe.start("تطبيق عادات بسيط")
+    assert state.status == "done"
+    assert len(_rewrite_calls(llm)) == 1

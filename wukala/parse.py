@@ -52,6 +52,33 @@ def extract_files(text: str) -> List[Tuple[str, str]]:
     return files
 
 
+def parse_guided_critique(text: str) -> Tuple[Optional[bool], str]:
+    """Parse a guided self-critique reply into (problems_found, critique).
+
+    Same constrained-decoding approach as the verdict (Outlines,
+    arXiv:2307.09702): the model answers with one JSON object
+    {"problems_found": true|false, "critique": "..."}.
+    Returns (None, "") when the text is not such an object (older servers
+    without response_format fall back to prose) - the caller then keeps
+    the classic behavior and always runs the rewrite. A missing
+    problems_found key counts as True (safe: the rewrite still runs).
+    """
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end <= start:
+        return None, ""
+    try:
+        data = json.loads(text[start : end + 1])
+    except (ValueError, TypeError):
+        return None, ""
+    if not isinstance(data, dict):
+        return None, ""
+    if "problems_found" not in data and "critique" not in data:
+        return None, ""
+    found = data.get("problems_found", True)
+    return bool(found), str(data.get("critique", ""))
+
+
 def parse_guided_verdict(text: str) -> Tuple[str, str]:
     """Parse a guided-decoding verdict reply into (verdict, feedback).
 
