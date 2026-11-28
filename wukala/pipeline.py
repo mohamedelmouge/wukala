@@ -2266,6 +2266,104 @@ class Pipeline:
         )
         return rebuilt, model
 
+    # Draft static gate (M76): a FrugalGPT-style cascade (Chen et al.,
+    # arXiv:2305.05176) - the cheapest component (execution-free static
+    # analysis) runs FIRST and only a clean draft is allowed to trigger the
+    # expensive components (per-file expansion, self-refine, the review
+    # round). A draft with broken imports or dangling paths would fail the
+    # qa static gate anyway, minutes later, after all those calls were paid.
+    DRAFT_GATE_MAX_REDRAFTS = 2
+
+    def _run_draft_gate(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Run the static gate on the raw build draft BEFORE expansion.
+        Errors go straight back to the dev for a bounded redraft; a draft
+        still broken after DRAFT_GATE_MAX_REDRAFTS proceeds anyway, so the
+        gate can never introduce a new way for a run to fail. Every round
+        is recorded in 05m-draft-gate.md."""
+        files = extract_files(output)
+        if not files:
+            return output, model
+        system = base_messages[0]["content"]
+        context_msgs = [m for m in base_messages[1:]]
+        rounds: List[str] = []
+        for attempt in range(self.DRAFT_GATE_MAX_REDRAFTS + 1):
+            scan = state.dir / ".draft-scan"
+            shutil.rmtree(scan, ignore_errors=True)
+            scan.mkdir(parents=True)
+            for rel, content in files:
+                fp = scan / rel
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_text(content, encoding="utf-8")
+            errors = gate_errors(gate_analyze(scan))
+            shutil.rmtree(scan, ignore_errors=True)
+            if not errors:
+                if rounds:
+                    doc = (
+                        "# Draft static gate (FrugalGPT cascade, "
+                        "arXiv:2305.05176)\n\n"
+                        + "\n\n".join(rounds)
+                        + f"\n\nDraft clean after redraft {attempt} - "
+                        "expansion and review proceed on the fixed draft.\n"
+                    )
+                    self._save_artifact(state, "build", "05m-draft-gate.md", doc)
+                return output, model
+            rounds.append(
+                f"## Round {attempt + 1}: {len(errors)} errors\n"
+                + gate_format(errors)
+            )
+            if attempt == self.DRAFT_GATE_MAX_REDRAFTS:
+                break
+            self._activity(
+                state,
+                f"بوابة المسودة: {len(errors)} أخطاء في المسودة - "
+                f"المطور بيصلّحها قبل التوسيع (جولة {attempt + 1})",
+            )
+            redraft_msgs: List[Message] = [
+                {"role": "system", "content": system},
+                *context_msgs,
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "STATIC ANALYSIS OF YOUR DRAFT found these "
+                        "structural errors (broken imports, paths "
+                        "referenced but never written, unbalanced "
+                        "braces). Rewrite the COMPLETE implementation "
+                        "with every error fixed, same file-fence "
+                        "format:\n" + gate_format(errors)
+                    ),
+                },
+            ]
+            output, model = self._chat_with_fallback(
+                state, "dev", model, redraft_msgs, temperature
+            )
+            files = extract_files(output)
+            if not files:
+                # an unparseable redraft: stop gating, the classic
+                # validation path downstream knows how to handle it
+                return output, model
+        doc = (
+            "# Draft static gate (FrugalGPT cascade, arXiv:2305.05176)\n\n"
+            + "\n\n".join(rounds)
+            + "\n\nDraft still has errors after "
+            f"{self.DRAFT_GATE_MAX_REDRAFTS} redrafts - proceeding "
+            "unchanged; review and the qa static gate decide.\n"
+        )
+        self._save_artifact(state, "build", "05m-draft-gate.md", doc)
+        self._activity(
+            state,
+            "بوابة المسودة: الأخطاء لسه موجودة بعد أقصى عدد إعادة مسودة - "
+            "مكملين بالمسودة والمراجعة هي اللي تحكم",
+        )
+        return output, model
+
     def _run_file_expansion(
         self,
         state: RunState,
@@ -2787,6 +2885,15 @@ class Pipeline:
             else:
                 output, model = self._chat_with_fallback(
                     state, role_key, model, messages, temperature, on_chunk=on_chunk
+                )
+            if (
+                stage == "build"
+                and not competition
+                and self._dev_count() == 1
+                and self._static_gate_on()
+            ):
+                output, model = self._run_draft_gate(
+                    state, output, messages, model, temperature
                 )
             if (
                 stage == "build"
