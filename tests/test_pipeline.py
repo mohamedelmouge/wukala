@@ -73,10 +73,12 @@ def test_review_rejection_loops_back_to_dev(tmp_path, monkeypatch):
         # CoVe (M54): the REVISED review carries the gating verdict
         user = "\n".join(m["content"] for m in messages if m["role"] == "user")
         if "Role key: reviewer" in system and "VERIFICATION RESULTS" in user:
-            # verdict voting (M57): a round is 3 revise calls; reject the
-            # whole first round, approve after
+            # verdict voting (M57) with ESC early-stopping (M74,
+            # arXiv:2401.10480): two agreeing samples end a round, so a
+            # round is 2 revise calls; reject the whole first round,
+            # approve after
             reviews.append(1)
-            if len(reviews) <= 3:
+            if len(reviews) <= 2:
                 return "Found a bug.\n\nVerdict: CHANGES REQUESTED: fix input validation"
             return "Looks good now.\n\nVerdict: APPROVED"
         return MockLLM._default_response(system, messages)
@@ -84,7 +86,7 @@ def test_review_rejection_loops_back_to_dev(tmp_path, monkeypatch):
     pipe = make_pipeline(tmp_path, llm=MockLLM(responder), monkeypatch=monkeypatch)
     state = pipe.start("idea")
     assert state.status == "done"
-    assert len(reviews) == 6  # 3 verdict votes per review round (M57)
+    assert len(reviews) == 4  # 2 votes per round after ESC early stop (M74)
     assert state.stages["build"].attempts == 2
 
 

@@ -826,11 +826,22 @@ class Pipeline:
         verdict gate the build (self-consistency, Wang et al.,
         arXiv:2203.11171 - M57). One noisy sample can no longer flip a run
         from approve to reject; the tally and every sample are kept in
-        06b-verdict-votes.md."""
+        06b-verdict-votes.md. Sampling stops early once the remaining
+        votes cannot change the majority (ESC, Li et al.,
+        arXiv:2401.10480 - M74): exact same winner, fewer calls."""
+        def norm(text: str) -> str:
+            verdict = strip_verdict(text).upper()
+            if verdict.startswith("APPROVED"):
+                return "APPROVED"
+            if verdict.startswith("CHANGES REQUESTED"):
+                return "CHANGES REQUESTED"
+            return ""
+
         guided = revise_messages + [self.GUIDED_SUFFIX]
         samples: List[str] = []
         schema_hits = 0
-        for _ in range(votes):
+        taken = 0
+        for i in range(votes):
             text, model = self._chat_with_fallback(
                 state,
                 "reviewer",
@@ -839,6 +850,7 @@ class Pipeline:
                 self.VOTE_TEMPERATURE,
                 response_format=self.VERDICT_SCHEMA,
             )
+            taken += 1
             verdict, feedback = parse_guided_verdict(text)
             if verdict:
                 schema_hits += 1
@@ -848,14 +860,22 @@ class Pipeline:
                 samples.append(feedback + "\n\nVerdict: " + verdict)
             else:
                 samples.append(text)  # prose: the classic parser below decides
-
-        def norm(text: str) -> str:
-            verdict = strip_verdict(text).upper()
-            if verdict.startswith("APPROVED"):
-                return "APPROVED"
-            if verdict.startswith("CHANGES REQUESTED"):
-                return "CHANGES REQUESTED"
-            return ""
+            # Early-stopping self-consistency (ESC, Li et al.,
+            # arXiv:2401.10480 - M74): once the unsampled votes cannot
+            # flip the majority, the winner is already decided - skip
+            # them. Exact same outcome, fewer calls: with the default 3
+            # votes, two agreeing samples save the third call, which on
+            # a small local model is the difference the round feels.
+            rest = votes - i - 1
+            if rest:
+                ranked = Counter(
+                    v for v in (norm(s) for s in samples) if v
+                ).most_common(2)
+                if ranked:
+                    lead = ranked[0][1]
+                    second = ranked[1][1] if len(ranked) > 1 else 0
+                    if lead - second > rest:
+                        break
 
         tally = Counter(v for v in (norm(s) for s in samples) if v)
         if tally:
@@ -863,11 +883,18 @@ class Pipeline:
             final = next(s for s in samples if norm(s) == winner)
         else:
             final = samples[0]  # nothing parseable; validation retry decides
+        esc_note = (
+            f"Early-stopping (ESC, arXiv:2401.10480): stopped after {taken} "
+            f"of {votes} samples - the rest could not change the majority.\n\n"
+            if taken < votes
+            else ""
+        )
         doc = (
             "# Verdict self-consistency vote (Wang et al., arXiv:2203.11171)\n\n"
-            f"Guided decoding (Outlines, arXiv:2307.09702): {schema_hits}/{votes} "
+            + esc_note
+            + f"Guided decoding (Outlines, arXiv:2307.09702): {schema_hits}/{taken} "
             "samples schema-valid.\n\n"
-            f"Votes: {votes} -> "
+            f"Votes: {taken} of {votes} -> "
             + (", ".join(f"{k}: {n}" for k, n in tally.most_common()) or "none parseable")
             + "\n\n"
             + "\n\n".join(
@@ -879,10 +906,12 @@ class Pipeline:
         self._activity(
             state,
             "تصويت الحكم: "
-            + str(votes)
+            + str(taken)
+            + (f" من {votes}" if taken < votes else "")
             + " عينات - الأغلبية "
             + (tally.most_common(1)[0][0] if tally else "غير مقروء")
-            + " (self-consistency)",
+            + " (self-consistency)"
+            + (" - إيقاف مبكر (ESC)" if taken < votes else ""),
         )
         return final, model
 

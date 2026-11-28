@@ -74,14 +74,15 @@ def test_majority_overrides_a_noisy_sample(tmp_path, monkeypatch):
 def test_majority_rejection_sends_back_to_build(tmp_path, monkeypatch):
     verdicts = ["APPROVED", "CHANGES REQUESTED", "CHANGES REQUESTED"] + [
         "APPROVED"
-    ] * 3
+    ] * 2
     llm = MockLLM(_flaky_revise_responder(verdicts))
     pipe = make_pipeline(tmp_path, monkeypatch, llm)
     state = pipe.start("تطبيق عادات بسيط")
     assert state.status == "done"
     # round 1 majority rejected -> a second build attempt happened
     assert state.stages["build"].attempts == 2
-    assert len(_revise_calls(llm)) == 6  # 3 votes per round
+    # round 1 splits (3 votes), round 2 agrees (ESC stops after 2)
+    assert len(_revise_calls(llm)) == 5
 
 
 def test_single_vote_restores_one_revise_call(tmp_path, monkeypatch):
@@ -93,3 +94,48 @@ def test_single_vote_restores_one_revise_call(tmp_path, monkeypatch):
     assert state.status == "done"
     assert len(_revise_calls(llm)) == 1
     assert not (state.dir / "06b-verdict-votes.md").exists()
+
+
+def test_esc_stops_after_two_agreeing_samples(tmp_path, monkeypatch):
+    """M74: with the default 3 votes, two agreeing samples make the third
+    provably irrelevant - it is skipped (ESC, Li et al.,
+    arXiv:2401.10480), the winner is unchanged, and the artifact and
+    activity log say so."""
+    llm = MockLLM(_flaky_revise_responder(["APPROVED", "APPROVED", "APPROVED"]))
+    pipe = make_pipeline(tmp_path, monkeypatch, llm)
+    state = pipe.start("تطبيق عادات بسيط")
+    assert state.status == "done"
+    assert len(_revise_calls(llm)) == 2  # the third call never happened
+    review = (state.dir / "06-review.md").read_text(encoding="utf-8")
+    assert "Verdict: APPROVED" in review
+    votes_doc = (state.dir / "06b-verdict-votes.md").read_text(encoding="utf-8")
+    assert "Early-stopping (ESC, arXiv:2401.10480)" in votes_doc
+    assert "Sample 3" not in votes_doc
+    log = (state.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "إيقاف مبكر (ESC)" in log
+
+
+def test_esc_still_samples_on_a_split(tmp_path, monkeypatch):
+    """A 1-1 split after two samples must take the third - ESC never
+    changes the winner, it only skips provably irrelevant calls."""
+    llm = MockLLM(
+        _flaky_revise_responder(["CHANGES REQUESTED", "APPROVED", "APPROVED"])
+    )
+    pipe = make_pipeline(tmp_path, monkeypatch, llm)
+    state = pipe.start("تطبيق عادات بسيط")
+    assert state.status == "done"
+    assert len(_revise_calls(llm)) == 3
+    votes_doc = (state.dir / "06b-verdict-votes.md").read_text(encoding="utf-8")
+    assert "Early-stopping" not in votes_doc
+
+
+def test_esc_scales_to_five_votes(tmp_path, monkeypatch):
+    """With 5 configured votes, three straight agreements decide the
+    majority (3 > 2 remaining), saving two calls."""
+    llm = MockLLM(_flaky_revise_responder(["APPROVED"] * 5))
+    pipe = make_pipeline(
+        tmp_path, monkeypatch, llm, {"pipeline": {"verdict_votes": 5}}
+    )
+    state = pipe.start("تطبيق عادات بسيط")
+    assert state.status == "done"
+    assert len(_revise_calls(llm)) == 3

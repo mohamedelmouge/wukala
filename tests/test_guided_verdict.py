@@ -53,7 +53,9 @@ def test_schema_sent_and_verdict_guaranteed(tmp_path, monkeypatch):
     state = pipe.start("تطبيق عادات بسيط")
     assert state.status == "done"
     guided = _guided_calls(llm)
-    assert len(guided) == 3  # default 3 verdict votes
+    # ESC (M74, arXiv:2401.10480): two agreeing APPROVED votes decide the
+    # round, so the third of the default 3 votes is never sampled
+    assert len(guided) == 2
     assert all(
         c["response_format"]["json_schema"]["name"] == "review_verdict"
         for c in guided
@@ -61,7 +63,7 @@ def test_schema_sent_and_verdict_guaranteed(tmp_path, monkeypatch):
     docs = list((tmp_path / "runs").rglob("06b-verdict-votes.md"))
     assert docs, "vote artifact missing"
     text = docs[0].read_text(encoding="utf-8")
-    assert "3/3 samples schema-valid" in text
+    assert "2/2 samples schema-valid" in text
 
 
 def test_json_rejection_reconstructs_the_verdict_line(tmp_path, monkeypatch):
@@ -75,7 +77,7 @@ def test_json_rejection_reconstructs_the_verdict_line(tmp_path, monkeypatch):
     docs = list((tmp_path / "runs").rglob("06b-verdict-votes.md"))
     text = docs[0].read_text(encoding="utf-8")
     assert "Corrected review body." in text
-    assert "CHANGES REQUESTED: 3" in text
+    assert "CHANGES REQUESTED: 2" in text  # ESC stops after 2 agreements
 
 
 def test_prose_fallback_still_gates(tmp_path, monkeypatch):

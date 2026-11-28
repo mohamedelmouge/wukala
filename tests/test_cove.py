@@ -50,7 +50,9 @@ def test_verification_overrides_a_wrong_draft(tmp_path, monkeypatch):
             next(m["content"] for m in c["messages"] if m["role"] == "system"),
         )
     ]
-    assert len(review_calls) == 6  # draft, plan, answers, 3 verdict votes (M57)
+    # draft, plan, answers, then verdict votes (M57): 2 not 3, because ESC
+    # (M74, arXiv:2401.10480) stops sampling once two votes agree
+    assert len(review_calls) == 5
 
     # the VERIFIED review is the stage artifact, not the draft
     review = (state.dir / "06-review.md").read_text(encoding="utf-8")
