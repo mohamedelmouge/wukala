@@ -280,3 +280,67 @@ def test_start_run_form_rejects_get_and_empty(tmp_path, monkeypatch):
         resp = client.post("/app/start/", {"idea": "   "})
         assert resp.status_code == 302
         assert resp["Location"] == "/app/"
+
+
+# ---------------------------------------------------------------------------
+# M89: live progress + in-browser artifact viewer on the native page
+
+
+def test_running_run_page_autorefreshes_and_shows_activity(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "p1")
+    state.status = "running"
+    (state.dir / "00-activity.log").write_text(
+        "خطوة 1: البحث\nخطوة 2: البناء\n", encoding="utf-8"
+    )
+    state.save()
+    client, hosts = _client()
+    with hosts:
+        resp = client.get(f"/app/runs/{state.run_id}/")
+        html = resp.content.decode("utf-8")
+        assert '<meta http-equiv="refresh" content="5">' in html
+        assert "خطوة 2: البناء" in html
+
+
+def test_done_run_page_does_not_autorefresh(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "p2")  # status done
+    client, hosts = _client()
+    with hosts:
+        resp = client.get(f"/app/runs/{state.run_id}/")
+        assert "http-equiv" not in resp.content.decode("utf-8")
+
+
+def test_artifact_page_renders_content_escaped(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "p3")
+    (state.dir / "07-qa.md").write_text(
+        "# QA <b>not bold</b>\nاختبارات ناجحة\n", encoding="utf-8"
+    )
+    state.save()
+    client, hosts = _client()
+    with hosts:
+        resp = client.get(f"/app/runs/{state.run_id}/files/07-qa.md")
+        html = resp.content.decode("utf-8")
+        assert resp.status_code == 200
+        assert "&lt;b&gt;not bold&lt;/b&gt;" in html  # autoescaped
+        assert "اختبارات ناجحة" in html
+        # the detail page links to the viewer
+        detail = client.get(f"/app/runs/{state.run_id}/")
+        assert f"/app/runs/{state.run_id}/files/07-qa.md" in detail.content.decode("utf-8")
+
+
+def test_artifact_page_unknown_and_escape_are_404(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "p4")
+    client, hosts = _client()
+    with hosts:
+        assert client.get(f"/app/runs/{state.run_id}/files/nope.md").status_code == 404
+        # tampered DB row cannot escape the run dir (same guard as admin)
+        Artifact.objects.create(
+            run=Run.objects.get(run_id=state.run_id),
+            name="../x.md", path=str(tmp_path / "x.md"),
+        )
+        (tmp_path / "x.md").write_text("secret", encoding="utf-8")
+        resp = client.get(f"/app/runs/{state.run_id}/files/..%2Fx.md")
+        assert resp.status_code in (404, 400)

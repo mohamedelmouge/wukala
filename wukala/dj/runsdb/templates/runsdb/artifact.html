@@ -1,0 +1,7 @@
+{% extends "runsdb/base.html" %}
+{% block title %}{{ artifact.name }} - {{ run.run_id }}{% endblock %}
+{% block content %}
+<h2>{{ artifact.name }}</h2>
+<p><a href="{% url 'runsdb-run-detail-page' run.run_id %}">ارجع للجولة {{ run.run_id }}</a></p>
+<pre class="card" style="white-space: pre-wrap; font-size: 13px;">{{ content }}</pre>
+{% endblock %}

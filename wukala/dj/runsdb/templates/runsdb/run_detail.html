@@ -1,5 +1,6 @@
 {% extends "runsdb/base.html" %}
 {% block title %}{{ run.run_id }} - وكالة{% endblock %}
+{% block extra_head %}{% if is_running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block content %}
 <h2>{{ run.run_id }}</h2>
 <div class="card">
@@ -26,11 +27,15 @@
   </tr>
   {% endfor %}
 </table>
+{% if activity %}
+<h3>آخر النشاط</h3>
+<pre class="card" style="white-space: pre-wrap; font-size: 12px;">{{ activity }}</pre>
+{% endif %}
 {% if artifacts %}
 <h3>الملفات</h3>
 <ul>
   {% for artifact in artifacts %}
-  <li>{{ artifact.name }} ({{ artifact.size }} بايت)</li>
+  <li><a href="{% url 'runsdb-artifact-page' run.run_id artifact.name %}">{{ artifact.name }}</a> ({{ artifact.size }} بايت)</li>
   {% endfor %}
 </ul>
 {% endif %}

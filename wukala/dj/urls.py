@@ -9,6 +9,7 @@ urlpatterns = [
     path("app/", runsdb_views.run_list_page, name="runsdb-run-list-page"),
     path("app/start/", runsdb_views.start_run_page, name="runsdb-start-run"),
     path("app/runs/<str:run_id>/", runsdb_views.run_detail_page, name="runsdb-run-detail-page"),
+    path("app/runs/<str:run_id>/files/<str:name>", runsdb_views.artifact_page, name="runsdb-artifact-page"),
     path("", views.index),
     path("static/admin/<path:rest>", views.admin_static),
     path("static/<str:name>", views.static_file),

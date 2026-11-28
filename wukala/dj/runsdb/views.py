@@ -8,6 +8,8 @@ admin keeps its own.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import redirect, render
 
@@ -80,8 +82,57 @@ def run_detail_page(request, run_id: str):
             stage.duration_label = "-"
         stages.append(stage)
     artifacts = list(run.artifacts.all())
+    activity = _activity_tail(run)
     return render(
         request,
         "runsdb/run_detail.html",
-        {"run": run, "stages": stages, "artifacts": artifacts},
+        {
+            "run": run,
+            "stages": stages,
+            "artifacts": artifacts,
+            "activity": activity,
+            "is_running": run.status == "running",
+        },
+    )
+
+
+def _activity_tail(run, lines: int = 30) -> str:
+    """Last lines of the run's live activity log (M89). The files stay
+    canonical - this reads 00-activity.log straight from the run dir.
+    """
+    try:
+        log = Path(run.run_dir) / "00-activity.log"
+        if not log.is_file():
+            return ""
+        tail = log.read_text(encoding="utf-8").splitlines()[-lines:]
+        return "\n".join(tail)
+    except Exception:
+        return ""
+
+
+def artifact_page(request, run_id: str, name: str):
+    """View one run artifact in the browser (M89), HTML-escaped in a
+    <pre>. The path is re-resolved under the run dir, same guard as the
+    admin download - a tampered name cannot escape it.
+    """
+    _refresh(run_id)
+    try:
+        run = Run.objects.get(run_id=run_id)
+    except Run.DoesNotExist:
+        raise Http404("run not found")
+    artifact = run.artifacts.filter(name=name).first()
+    if artifact is None:
+        raise Http404("artifact not found")
+    base = Path(run.run_dir).resolve()
+    target = (base / artifact.name).resolve()
+    if base not in target.parents or not target.is_file():
+        raise Http404("file not found")
+    try:
+        content = target.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, ValueError):
+        content = "(ملف ثنائي مش بيتعرض هنا)"
+    return render(
+        request,
+        "runsdb/artifact.html",
+        {"run": run, "artifact": artifact, "content": content},
     )
