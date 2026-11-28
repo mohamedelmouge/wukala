@@ -2,9 +2,12 @@ from django.contrib import admin
 from django.urls import path
 
 from . import views, views_company, views_insights, views_runs
+from .runsdb import views as runsdb_views
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("app/", runsdb_views.run_list_page),
+    path("app/runs/<str:run_id>/", runsdb_views.run_detail_page, name="runsdb-run-detail-page"),
     path("", views.index),
     path("static/admin/<path:rest>", views.admin_static),
     path("static/<str:name>", views.static_file),

@@ -194,3 +194,64 @@ def test_admin_changelist_renders(tmp_path):
         resp = client.get("/admin/runsdb/run/")
         assert resp.status_code == 200
         assert "m8" in resp.content.decode("utf-8")
+
+
+# ---------------------------------------------------------------------------
+# M87: native Django-template Arabic UI (first SPA-replacement pages)
+
+
+def _set_ctx(tmp_path, monkeypatch):
+    from wukala.config import load_config
+    from wukala.dj.context import set_context
+
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    cfg = load_config(tmp_path / "missing.json")
+    set_context(config=cfg, provider="mock", runs_root=tmp_path / "runs")
+
+
+def test_run_list_page_renders_rtl_and_runs(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "n1")
+    Run.objects.filter(run_id=state.run_id).delete()  # page syncs itself
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/")
+        assert resp.status_code == 200
+        html = resp.content.decode("utf-8")
+        assert 'dir="rtl"' in html and 'lang="ar"' in html
+        assert state.run_id in html
+        assert "خلصت" in html  # done status in Arabic
+
+
+def test_run_list_page_empty_state(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    Run.objects.all().delete()  # the module shares one test database
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/")
+        assert resp.status_code == 200
+        assert "مفيش جولات" in resp.content.decode("utf-8")
+
+
+def test_run_detail_page_shows_stages_and_download(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "n2")
+    (state.dir / "deliverable").mkdir(exist_ok=True)
+    (state.dir / "deliverable" / "app.py").write_text("x=1\n", encoding="utf-8")
+    client, hosts = _client()
+    with hosts:
+        resp = client.get(f"/app/runs/{state.run_id}/")
+        assert resp.status_code == 200
+        html = resp.content.decode("utf-8")
+        assert "build" in html
+        assert "تنزيل التسليم" in html
+        assert "05-build.md" in html
+        assert f"/api/runs/{state.run_id}/download" in html
+
+
+def test_run_detail_page_unknown_run_is_404(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/runs/20990101-000000-zzzzzz/")
+        assert resp.status_code == 404

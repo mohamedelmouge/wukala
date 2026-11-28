@@ -1,0 +1,37 @@
+{% extends "runsdb/base.html" %}
+{% block title %}{{ run.run_id }} - وكالة{% endblock %}
+{% block content %}
+<h2>{{ run.run_id }}</h2>
+<div class="card">
+  <p><strong>الفكرة:</strong> {{ run.idea }}</p>
+  <p><strong>الحالة:</strong> <span class="pill {{ run.status }}">{{ run.status_label }}</span>
+     <strong>الفريق:</strong> {{ run.stack|default:"-" }}
+     <strong>العميل:</strong> {{ run.client_name|default:"-" }}</p>
+  <p>
+    <a href="/api/runs/{{ run.run_id }}/download">تنزيل التسليم (zip)</a> |
+    <a href="{% url 'admin:runsdb_run_change' run.pk %}">افتح في الأدمن</a>
+  </p>
+</div>
+<h3>المراحل</h3>
+<table>
+  <tr><th>المرحلة</th><th>الدور</th><th>الحالة</th><th>المدة</th><th>محاولات التحقق</th><th>التوكنز</th></tr>
+  {% for stage in stages %}
+  <tr>
+    <td>{{ stage.stage }}</td>
+    <td>{{ stage.role }}</td>
+    <td><span class="pill {{ stage.status }}">{{ stage.status_label }}</span></td>
+    <td>{{ stage.duration_label }}</td>
+    <td>{{ stage.validation_retries }}</td>
+    <td>{{ stage.tokens_prompt }} / {{ stage.tokens_completion }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% if artifacts %}
+<h3>الملفات</h3>
+<ul>
+  {% for artifact in artifacts %}
+  <li>{{ artifact.name }} ({{ artifact.size }} بايت)</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

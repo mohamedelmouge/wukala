@@ -1,0 +1,73 @@
+"""Native Django-template Arabic UI (M87) - the first pages of the
+React-SPA replacement, built on the runsdb mirror with the official
+Django template language (docs.djangoproject.com/en/5.2/topics/
+templates/). The runs/ files stay canonical; the mirror is refreshed
+best-effort on each read so the page, the admin and the terminal never
+disagree. Loopback-local like the rest of the tool: no login here, the
+admin keeps its own.
+"""
+from __future__ import annotations
+
+from django.http import Http404
+from django.shortcuts import render
+
+from ..context import CTX
+from ...state import RunState
+from .models import Run
+from .sync import sync_all, sync_run
+
+_STATUS_AR = {
+    "running": "شغالة",
+    "done": "خلصت",
+    "failed": "فشلت",
+    "canceled": "اتلغت",
+    "pending": "مستنية",
+}
+
+
+def _label(obj):
+    obj.status_label = _STATUS_AR.get(obj.status, obj.status)
+    return obj
+
+
+def _refresh(run_id=None):
+    """Best-effort mirror refresh; a missing DB never breaks the page."""
+    try:
+        if run_id is None:
+            sync_all(CTX.ops.runs_root)
+        else:
+            run_dir = CTX.ops.runs_root / run_id
+            if (run_dir / "state.json").exists():
+                sync_run(RunState.load(run_dir))
+    except Exception:
+        pass
+
+
+def run_list_page(request):
+    _refresh()
+    runs = [_label(r) for r in Run.objects.all()[:200]]
+    return render(request, "runsdb/run_list.html", {"runs": runs})
+
+
+def run_detail_page(request, run_id: str):
+    _refresh(run_id)
+    try:
+        run = Run.objects.get(run_id=run_id)
+    except Run.DoesNotExist:
+        raise Http404("run not found")
+    _label(run)
+    stages = []
+    for stage in run.stages.all():
+        _label(stage)
+        if stage.started_at and stage.finished_at:
+            seconds = (stage.finished_at - stage.started_at).total_seconds()
+            stage.duration_label = f"{seconds:.0f} ث"
+        else:
+            stage.duration_label = "-"
+        stages.append(stage)
+    artifacts = list(run.artifacts.all())
+    return render(
+        request,
+        "runsdb/run_detail.html",
+        {"run": run, "stages": stages, "artifacts": artifacts},
+    )
