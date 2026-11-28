@@ -123,3 +123,74 @@ def test_run_detail_keeps_the_mirror_warm(tmp_path, monkeypatch):
     resp = views_runs.run_detail(Req(), state.run_id)
     assert resp.status_code == 200
     assert Run.objects.filter(run_id=state.run_id).exists()
+
+
+# ---------------------------------------------------------------------------
+# M86: styled admin on the CLI server + artifact downloads from the admin
+
+
+def _client():
+    from django.test import Client
+    from django.test.utils import override_settings
+
+    return Client(), override_settings(
+        ALLOWED_HOSTS=["testserver", "127.0.0.1", "localhost"]
+    )
+
+
+def test_admin_static_assets_served_without_debug(tmp_path):
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/static/admin/css/base.css")
+        assert resp.status_code == 200
+        assert "text/css" in resp["Content-Type"]
+        resp = client.get("/static/admin/../../etc/passwd")
+        assert resp.status_code == 404
+        resp = client.get("/static/admin/")
+        assert resp.status_code == 404
+
+
+def test_admin_artifact_download(tmp_path):
+    from django.contrib.auth.models import User
+    from django.urls import reverse
+
+    state = _make_run(tmp_path, "m6")
+    run = sync_run(state)
+    user = User.objects.create_superuser("admin6", password="x")
+    client, hosts = _client()
+    with hosts:
+        client.force_login(user)
+        url = reverse("admin:runsdb_run_artifact", args=[run.pk, "05-build.md"])
+        resp = client.get(url)
+        assert resp.status_code == 200
+        assert b"# build" in b"".join(resp.streaming_content)
+        assert "attachment" in resp["Content-Disposition"]
+
+
+def test_admin_artifact_download_cannot_escape_the_run_dir(tmp_path):
+    from django.contrib import admin as dj_admin
+    from django.http import HttpResponseNotFound
+
+    state = _make_run(tmp_path, "m7")
+    run = sync_run(state)
+    secret = tmp_path / "secret.txt"
+    secret.write_text("top secret", encoding="utf-8")
+    Artifact.objects.create(run=run, name="../secret.txt", path=str(secret))
+    # the <str:name> URL converter cannot even express a slash, so call
+    # the guard directly as a tampered DB row would reach it
+    model_admin = dj_admin.site._registry[Run]
+    resp = model_admin.artifact_download(None, run.pk, "../secret.txt")
+    assert isinstance(resp, HttpResponseNotFound)
+
+
+def test_admin_changelist_renders(tmp_path):
+    from django.contrib.auth.models import User
+
+    sync_run(_make_run(tmp_path, "m8"))
+    user = User.objects.create_superuser("admin8", password="x")
+    client, hosts = _client()
+    with hosts:
+        client.force_login(user)
+        resp = client.get("/admin/runsdb/run/")
+        assert resp.status_code == 200
+        assert "m8" in resp.content.decode("utf-8")

@@ -33,6 +33,28 @@ def static_file(request, name: str):
     return HttpResponse(target.read_bytes(), content_type=content_type)
 
 
+def admin_static(request, rest: str):
+    """Serve django.contrib.admin static assets on the CLI's wsgiref
+    server (M86). DEBUG is off by default, so Django's own dev static
+    serving is out; the admin pages would load unstyled. Limited to the
+    admin asset namespace through staticfiles finders (Django static
+    files how-to, docs.djangoproject.com/en/5.2/howto/static-files/);
+    read-only, no traversal.
+    """
+    import mimetypes
+
+    from django.contrib.staticfiles import finders
+    from django.http import FileResponse, HttpResponseNotFound
+
+    if not rest or ".." in rest or rest.startswith("/"):
+        return HttpResponseNotFound("not found")
+    target = finders.find("admin/" + rest)
+    if not target or not target.endswith(rest.split("/")[-1]):
+        return HttpResponseNotFound("not found")
+    content_type = mimetypes.guess_type(target)[0] or "application/octet-stream"
+    return FileResponse(open(target, "rb"), content_type=content_type)
+
+
 def health(request):
     ops = CTX.ops
     if ops.provider == "mock":

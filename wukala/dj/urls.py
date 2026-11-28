@@ -6,6 +6,7 @@ from . import views, views_company, views_insights, views_runs
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("", views.index),
+    path("static/admin/<path:rest>", views.admin_static),
     path("static/<str:name>", views.static_file),
     path("api/health", views.health),
     path("api/config", views_insights.config_view),
