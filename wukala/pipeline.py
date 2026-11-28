@@ -539,6 +539,116 @@ class Pipeline:
                     )
         raise last_exc
 
+    def _design_debate_on(self) -> bool:
+        # Two-architect design debate (M52). Costs 5 architect calls instead
+        # of 1 per run; set pipeline.design_debate: false on tight machines.
+        return bool(self.config.raw.get("pipeline", {}).get("design_debate", True))
+
+    def _run_design_debate(
+        self,
+        state: RunState,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Two independent architects design, see each other's proposal and
+        update, then a lead merges the strongest decisions (multi-agent
+        debate, Du et al., arXiv:2305.14325 - M52). The debate transcript is
+        preserved as 04a-design-debate.md; the merged design is the stage
+        output, so everything downstream (contract extraction, build) works
+        unchanged."""
+        context = base_messages[1]["content"]
+        extra = [m for m in base_messages[2:]]
+        system = base_messages[0]["content"]
+
+        def propose(variant: str) -> str:
+            msgs: List[Message] = [
+                {
+                    "role": "system",
+                    "content": system
+                    + (
+                        f" You are architect {variant} of TWO independent "
+                        "architects designing the same system. Propose your "
+                        "BEST design on your own; another architect reviews "
+                        "it next."
+                    ),
+                },
+                {"role": "user", "content": context},
+                *extra,
+            ]
+            text, _ = self._chat_with_fallback(
+                state, "architect", model, msgs, temperature
+            )
+            return text
+
+        def update(own: str, other: str) -> str:
+            msgs = [
+                {"role": "system", "content": system},
+                {"role": "user", "content": context},
+                *extra,
+                {"role": "assistant", "content": own},
+                {
+                    "role": "user",
+                    "content": (
+                        "EXCHANGE ROUND. The OTHER architect proposed this "
+                        "design:\n\n"
+                        + other[:6000]
+                        + "\n\nCritique their design honestly, then present "
+                        "your UPDATED complete design: adopt their stronger "
+                        "ideas, defend your better ones. Reply with the full "
+                        "updated design only."
+                    ),
+                },
+            ]
+            text, _ = self._chat_with_fallback(
+                state, "architect", model, msgs, temperature
+            )
+            return text
+
+        self._activity(
+            state, "نقاش التصميم: معماريان مستقلان بيصمّموا وبيتناقشوا"
+        )
+        self.progress("design debate: 2 proposals, 1 exchange round, merge")
+        prop_a = propose("A")
+        prop_b = propose("B")
+        upd_a = update(prop_a, prop_b)
+        upd_b = update(prop_b, prop_a)
+        merge_messages: List[Message] = [
+            {
+                "role": "system",
+                "content": system
+                + " You are the LEAD architect merging two debated designs.",
+            },
+            {"role": "user", "content": context},
+            *extra,
+            {
+                "role": "user",
+                "content": (
+                    "Two architects debated and produced these two updated "
+                    "designs:\n\n===== ARCHITECT A (after debate) =====\n"
+                    + upd_a[:6000]
+                    + "\n\n===== ARCHITECT B (after debate) =====\n"
+                    + upd_b[:6000]
+                    + "\n\nWrite the FINAL technical design combining the "
+                    "strongest decisions from both. This is the design the "
+                    "team will build."
+                ),
+            },
+        ]
+        final, model = self._chat_with_fallback(
+            state, "architect", model, merge_messages, temperature
+        )
+        debate_doc = (
+            "# Design debate (Du et al., arXiv:2305.14325)\n\n"
+            "## Proposal A (initial)\n" + prop_a + "\n\n"
+            "## Proposal B (initial)\n" + prop_b + "\n\n"
+            "## Architect A after the debate round\n" + upd_a + "\n\n"
+            "## Architect B after the debate round\n" + upd_b
+        )
+        self._save_artifact(state, "design", "04a-design-debate.md", debate_doc)
+        self._activity(state, "نقاش التصميم خلص: التصميم النهائي دمج أقوى القرارين")
+        return final, model
+
     def _reflect(self, state: RunState, kind: str, signal: str) -> None:
         """Verbal self-reflection after a failed attempt (Reflexion, Shinn
         et al., arXiv:2303.11366 - M51): distill 2-4 concrete lessons and
@@ -806,7 +916,11 @@ class Pipeline:
 
         competition = stage == "build" and self._candidate_count() > 1
         try:
-            if competition:
+            if stage == "design" and self._design_debate_on():
+                output, model = self._run_design_debate(
+                    state, messages, model, temperature
+                )
+            elif competition:
                 output, model = self._run_competition(
                     state, messages, model, temperature
                 )

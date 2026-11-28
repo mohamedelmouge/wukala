@@ -50,6 +50,9 @@ DEFAULTS: Dict[str, Any] = {
         "webhook_timeout": 5,
     },
     "pipeline": {
+        # Two architects debate the design before the build (5 design calls
+        # instead of 1). Quality up, wall-clock up; false on tight machines.
+        "design_debate": True,
         "max_retries": 2,
         "request_timeout": 600,
         # Executing AI-generated tests means running AI-generated code.
