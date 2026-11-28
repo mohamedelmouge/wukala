@@ -53,6 +53,7 @@
     "test_runner": "none",
     "allow_host_execution": false,
     "test_timeout": 300,
-    "static_gate": true
+    "static_gate": true,
+    "run_memory": true
   }
 }

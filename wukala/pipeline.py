@@ -40,6 +40,7 @@ from .parse import extract_files, strip_verdict, verdict_passed
 from .staticgate import analyze as gate_analyze
 from .staticgate import errors_only as gate_errors
 from .staticgate import format_report as gate_format
+from .runmem import build_memory_context
 from .roles import ROLE_BY_KEY
 from .stacks import detect_stack, extract_stack_tag, profile_for, valid_stack
 from .state import RunState, StageRecord
@@ -510,6 +511,19 @@ class Pipeline:
                     "work to this client):\n" + state.client,
                 }
             )
+        if stage in ("research", "product", "sprint", "design") and self._run_memory_on():
+            memory = build_memory_context(
+                self.runs_root,
+                state.idea + "\n" + (state.client or ""),
+                exclude_run_id=state.run_id,
+            )
+            if memory:
+                messages.append({"role": "user", "content": memory})
+                self._activity(
+                    state,
+                    "ذاكرة الوكالة: استرجعت مقتطفات من تشغيلات سابقة لمرحلة "
+                    f"{STAGE_TITLES_AR[stage]}",
+                )
         research_sources: List[dict] = []
         research_provider = ""
         market_results: List[dict] = []
@@ -684,6 +698,9 @@ class Pipeline:
 
     def _static_gate_on(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("static_gate", True))
+
+    def _run_memory_on(self) -> bool:
+        return bool(self.config.raw.get("pipeline", {}).get("run_memory", True))
 
     def _validate_retries(self) -> int:
         raw = self.config.raw.get("pipeline", {}).get("validate_retries", 2)
