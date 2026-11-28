@@ -541,6 +541,11 @@ class Pipeline:
                     state,
                     f"بحث السوق: {len(market_results)} نتائج حقيقية عبر {market_provider}",
                 )
+            elif market_provider:
+                self._activity(
+                    state,
+                    f"بحث السوق: نتائج {market_provider} مش مرتبطة بالفكرة - اتفلترت",
+                )
             else:
                 self._activity(state, "بحث السوق: لا توجد نتائج حية (لا إنترنت أو حجب)")
         if stage == "research":

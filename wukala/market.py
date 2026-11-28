@@ -1,6 +1,14 @@
 """Market & competitor research: a general web search to complement the
 academic literature search (scholar.py).
 
+Search is language-aware and relevance-gated: Arabic ideas query the Arabic
+market/region endpoints (cross-language IR practice; Nie, "Cross-Language
+Information Retrieval", 2010), and every provider's results pass a BM25
+relevance filter (Robertson & Zaragoza, "The Probabilistic Relevance
+Framework: BM25 and Beyond", FnTIR 2009) - a result that shares no
+vocabulary with the idea is dropped instead of polluting prompts, and when
+everything is filtered the pipeline says so honestly.
+
 Uses DuckDuckGo's HTML endpoint with the stdlib only. Everything here fails
 soft: no network, a blocked request or a changed page shape means "no market
 sources", and the pipeline says so honestly in the artifact.
@@ -74,8 +82,18 @@ def _fetch(url: str, data: bytes = None, timeout: float = 6.0) -> str:
         return resp.read().decode("utf-8", errors="replace")
 
 
+_ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
+
+
+def _has_arabic(text: str) -> bool:
+    return bool(_ARABIC_RE.search(text))
+
+
 def _search_ddg(query: str, limit: int, timeout: float) -> List[Result]:
-    body = urllib.parse.urlencode({"q": query}).encode("utf-8")
+    params = {"q": query}
+    if _has_arabic(query):
+        params["kl"] = "eg-ar"  # route Arabic ideas to the Arabic index
+    body = urllib.parse.urlencode(params).encode("utf-8")
     parser = _ResultsParser()
     parser.feed(_fetch(DDG_HTML, data=body, timeout=timeout))
     results = []
@@ -143,7 +161,10 @@ class _BingParser(HTMLParser):
 
 
 def _search_bing(query: str, limit: int, timeout: float) -> List[Result]:
-    url = BING_HTML + "?" + urllib.parse.urlencode({"q": query, "count": str(limit * 2)})
+    params = {"q": query, "count": str(limit * 2)}
+    if _has_arabic(query):
+        params.update({"setlang": "ar", "mkt": "ar-EG", "cc": "EG"})
+    url = BING_HTML + "?" + urllib.parse.urlencode(params)
     parser = _BingParser()
     parser.feed(_fetch(url, timeout=timeout))
     results = []
@@ -154,19 +175,106 @@ def _search_bing(query: str, limit: int, timeout: float) -> List[Result]:
     return results[:limit]
 
 
-def search_web(query: str, limit: int = 5, timeout: float = 6.0):
-    """General web results for the idea: (results, provider). ([], "") on failure.
+_TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 
-    DuckDuckGo first, Bing as fallback - home/residential IPs usually get
-    through one of them; datacenter IPs are often blocked by both.
+# Arabic light-stem affixes (Larkey et al., SIGIR 2002): without them,
+# 'المصاريف' and 'مصاريف' or 'لتتبع' and 'تتبع' count as different words
+# and the relevance gate would drop on-topic Arabic results.
+_AR_PREFIXES = ("\u0648\u0627\u0644", "\u0641\u0627\u0644", "\u0628\u0627\u0644",
+                "\u0643\u0627\u0644", "\u0644\u0644", "\u0627\u0644",
+                "\u0648", "\u0641", "\u0628", "\u0643", "\u0644")
+_AR_SUFFIXES = ("\u0629", "\u0647\u0627", "\u0647\u0645", "\u0646\u0627", "\u0643\u0645")
+
+
+def _light_stem(token: str) -> str:
+    """Conservative Arabic light stem; Latin tokens pass through."""
+    if not _ARABIC_RE.search(token):
+        return token
+    for pre in _AR_PREFIXES:
+        if token.startswith(pre) and len(token) - len(pre) >= 3:
+            token = token[len(pre):]
+            break
+    for suf in _AR_SUFFIXES:
+        if token.endswith(suf) and len(token) - len(suf) >= 3:
+            token = token[: -len(suf)]
+            break
+    return token
+
+
+def _tokens(text: str) -> List[str]:
+    return [
+        stemmed
+        for t in _TOKEN_RE.findall(text.lower())
+        if len(t) > 1
+        for stemmed in [_light_stem(t)]
+        if len(stemmed) > 1
+    ]
+
+
+def filter_relevant(query: str, results: List[Result], limit: int) -> List[Result]:
+    """BM25 relevance gate: rank results against the idea, drop zero-overlap.
+
+    A result that shares no token with the query is noise (it happens often
+    when an English-index provider answers an Arabic query) and must not
+    reach the models. Returns at most `limit` results, best first.
     """
+    query_terms = _tokens(query)
+    if not query_terms or not results:
+        return []
+    import math
+    from collections import Counter
+
+    docs = []
+    for r in results:
+        # titles carry more meaning than snippets: triple their tokens
+        docs.append(_tokens(r["title"]) * 3 + _tokens(r.get("snippet", "")))
+    n_docs = len(docs)
+    avgdl = sum(len(d) for d in docs) / max(1, n_docs) or 1.0
+    df: Counter = Counter()
+    for d in docs:
+        for tok in set(d):
+            df[tok] += 1
+    k1, b = 1.2, 0.75
+
+    scored = []
+    for idx, d in enumerate(docs):
+        tf = Counter(d)
+        score = 0.0
+        for term in query_terms:
+            if term not in tf:
+                continue
+            idf = math.log((n_docs - df[term] + 0.5) / (df[term] + 0.5) + 1.0)
+            denom = tf[term] + k1 * (1 - b + b * len(d) / avgdl)
+            score += idf * (tf[term] * (k1 + 1)) / denom
+        if score > 0.0:
+            scored.append((score, idx))
+    scored.sort(key=lambda s: s[0], reverse=True)
+    return [results[idx] for _, idx in scored[:limit]]
+
+
+def search_web(query: str, limit: int = 5, timeout: float = 6.0):
+    """General web results for the idea: (results, provider).
+
+    ([], "") on failure; ([], "<provider> (filtered)") when results came
+    back but none shared vocabulary with the idea, so the pipeline can say
+    honestly that results were filtered instead of claiming no internet.
+    DuckDuckGo first, Bing as fallback.
+    """
+    filtered_from = ""
     for provider, fn in ((DDG, _search_ddg), (BING, _search_bing)):
         try:
-            results = fn(query, limit, timeout)
+            raw = fn(query, limit * 2, timeout)
         except Exception:
-            results = []
-        if results:
-            return results, provider
+            raw = []
+        if not raw:
+            continue
+        relevant = filter_relevant(query, raw, limit)
+        if relevant:
+            return relevant, provider
+        if not filtered_from:
+            filtered_from = provider
+    if filtered_from:
+        return [], f"{filtered_from} (filtered)"
     return [], ""
 
 
