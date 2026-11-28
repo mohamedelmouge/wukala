@@ -105,6 +105,18 @@ def main(argv=None) -> int:
     p_init.add_argument("--force", action="store_true", help="overwrite an existing config file")
     p_init.add_argument("--no-probe", action="store_true", help="skip the Ollama reachability check")
     sub.add_parser("doctor", help="check the model server")
+    p_smoke = sub.add_parser(
+        "smoke", help="real end-to-end check on YOUR model server: one tiny idea, full pipeline, per-stage timings"
+    )
+    p_smoke.add_argument("--idea", help="override the built-in tiny idea")
+    p_smoke.add_argument(
+        "--fast", action="store_true",
+        help="flip the quality extras off (debate, CoVe, voting, self-refine, expansion) for a quick check",
+    )
+    p_smoke.add_argument(
+        "--provider", choices=["openai", "mock"], default="openai",
+        help="openai = your model server (Ollama/vLLM); mock = offline demo",
+    )
     p_setup = sub.add_parser("setup", help="install python libs + pull Ollama models (one-time)")
     p_setup.add_argument("--no-pip", action="store_true", help="skip the pip install step")
     p_setup.add_argument("--no-pull", action="store_true", help="skip the ollama pull step")
@@ -320,6 +332,14 @@ def main(argv=None) -> int:
             model = config.model_for(role.key)
             print(f"{role.key:13s} {role.title_ar:14s} {role.title:15s} model={model}")
         return 0
+
+    if args.command == "smoke":
+        from .smoke import SMOKE_IDEA, run_smoke
+
+        llm = MockLLM() if args.provider == "mock" else None
+        return run_smoke(
+            config, llm=llm, idea=args.idea or SMOKE_IDEA, fast=args.fast
+        )
 
     if args.command == "doctor":
         client = OpenAICompatibleClient(config.base_url, api_key=config.api_key)
