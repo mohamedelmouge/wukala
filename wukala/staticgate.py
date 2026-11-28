@@ -686,6 +686,27 @@ def _security_python(path: str, tree: ast.AST) -> List[SecurityFinding]:
                             "ALLOWED_HOSTS مفتوحة لأي دومين - اكتب "
                             "الدومينات الحقيقية",
                         )
+                if target.id == "MIDDLEWARE" and isinstance(value, ast.List):
+                    entries = [
+                        e.value
+                        for e in value.elts
+                        if isinstance(e, ast.Constant)
+                        and isinstance(e.value, str)
+                    ]
+                    if entries and not any(
+                        "SecurityMiddleware" in e for e in entries
+                    ):
+                        add(
+                            "missing_security_middleware", node.lineno,
+                            "MIDDLEWARE is configured without Django's "
+                            "SecurityMiddleware - the secure headers "
+                            "(SECURE_* / X-Content-Type-Options) never "
+                            "reach responses (Django docs, "
+                            "docs.djangoproject.com/en/5.2/ref/middleware/)",
+                            "ميدلوير الأمان بتاع جانجو مش موجود في "
+                            "MIDDLEWARE - الهيدرز الآمنة مش هتوصل "
+                            "للمستخدم",
+                        )
                 if (
                     target.id in _SECURE_FLAG_NAMES
                     and isinstance(value, ast.Constant)

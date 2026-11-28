@@ -257,6 +257,20 @@ def test_unit_test_files_and_env_file():
     assert checks == ["env_file_committed"]
 
 
+def test_unit_missing_security_middleware():
+    bad = [("settings.py",
+            'MIDDLEWARE = ["django.middleware.common.CommonMiddleware"]\n')]
+    assert [f.check for f in security_checklist(bad)] == [
+        "missing_security_middleware"
+    ]
+    good = [("settings.py",
+             'MIDDLEWARE = '
+             '["django.middleware.security.SecurityMiddleware"]\n')]
+    assert security_checklist(good) == []
+    partial = [("settings.py", "DEBUG = False\n")]  # no MIDDLEWARE: no noise
+    assert security_checklist(partial) == []
+
+
 def test_optional_scanners_never_raise():
     lines = optional_security_scanners([("app.py", "x = 1\n")])
     assert any("semgrep" in line for line in lines)

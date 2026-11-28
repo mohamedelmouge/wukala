@@ -172,6 +172,11 @@ def test_docker_cmd_flags_fixed_in_code(tmp_path, monkeypatch):
     prefix = cmd[:image_i]
     for flag in ("--network", "none", "--read-only", "--tmpfs", "/tmp:rw,noexec"):
         assert flag in prefix
+    # M82: sandbox resource caps + hardening flags, pinned in code too
+    for flag in ("--memory", "512m", "--cpus", "2", "--pids-limit", "256",
+                 "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                 "--user", "65534:65534"):
+        assert flag in prefix
     assert f"{(state.dir / 'deliverable').resolve()}:/work:ro" in prefix
     # the custom command lands only AFTER the image name
     assert cmd[image_i + 1:] == ["--privileged", "python", "-m", "pytest"]
@@ -199,3 +204,38 @@ def test_docker_test_command_accepts_string(tmp_path, monkeypatch):
     cmd = calls[0]
     image_i = cmd.index("python:3.11-slim")
     assert cmd[image_i + 1:] == ["python", "-m", "pytest", "-q"]
+
+
+def test_docker_timeout_force_removes_container(tmp_path, monkeypatch):
+    """M82: killing the docker CLI on timeout does NOT stop the
+    container - the runner names it and force-removes it."""
+    monkeypatch.setattr(
+        pipeline_mod.shutil, "which", lambda name: "/usr/bin/docker"
+    )
+    calls = []
+
+    def _run(cmd, **kw):
+        calls.append(cmd)
+        if cmd[1] == "run":
+            raise pipeline_mod.subprocess.TimeoutExpired(cmd, 300)
+
+        class P:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        return P()
+
+    monkeypatch.setattr(pipeline_mod.subprocess, "run", _run)
+    pipe = make_pipeline(
+        tmp_path, monkeypatch, qa_responder(0), dict(DOCKER_EXEC)
+    )
+    state = pipe.start("calculator")
+    # every attempt times out, so the fix loop exhausts and the run fails
+    assert state.status == "failed"
+    rm_calls = [c for c in calls if c[1:3] == ["rm", "-f"]]
+    assert len(rm_calls) >= 1  # the fix loop can retry; every retry cleans up
+    for c in rm_calls:
+        assert c[3].startswith("wukala-test-")
+    run_calls = [c for c in calls if c[1] == "run"]
+    assert all("--name" in c for c in run_calls)

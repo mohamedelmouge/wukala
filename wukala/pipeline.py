@@ -3982,6 +3982,25 @@ class Pipeline:
     # flags, because docker parses flags only before the image name.
     _DOCKER_IMAGE = "python:3.11-slim"
     _DOCKER_DEFAULT_CMD = ["python", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"]
+    # M82: sandbox resource caps and hardening flags, pinned in code
+    # like every other docker flag (OWASP Docker Security Cheat Sheet,
+    # RULE #2 unprivileged user, RULE #3 --cap-drop ALL +
+    # no-new-privileges, RULE #7 limit resources; Docker's own resource
+    # constraints docs). A runaway generated test - infinite loop,
+    # fork bomb, memory eater - must never take the host down with it
+    # (CWE-770 on the tool itself). Declined plainly: an explicit
+    # seccomp profile (docker's default profile already restricts
+    # syscalls; a custom one breaks legitimate test code), and --init
+    # (extra daemon dependency; the timeout force-remove below owns
+    # cleanup).
+    _DOCKER_LIMITS = [
+        "--memory", "512m",      # OOM kills the container, not the host
+        "--cpus", "2",           # CPU cap: a spin loop costs 2 cores max
+        "--pids-limit", "256",   # fork-bomb cap
+        "--cap-drop", "ALL",     # no linux capabilities at all
+        "--security-opt", "no-new-privileges",  # no setuid escalation
+        "--user", "65534:65534",  # nobody: unprivileged inside
+    ]
 
     def _run_tests_docker(self, state: RunState, pipe: dict) -> tuple:
         docker = shutil.which("docker")
@@ -3998,11 +4017,14 @@ class Pipeline:
         elif isinstance(container_cmd, str):
             container_cmd = shlex.split(container_cmd)
         container_cmd = [str(arg) for arg in container_cmd]
+        name = f"wukala-test-{state.dir.name}"
         cmd = [
             docker, "run", "--rm",
+            "--name", name,
             "--network", "none",          # no internet for generated code
             "--read-only",                # immutable root fs
             "--tmpfs", "/tmp:rw,noexec",
+            *self._DOCKER_LIMITS,
             "-v", f"{deliv}:/work:ro",    # the deliverable, read-only
             "-w", "/work",
             self._DOCKER_IMAGE,
@@ -4013,7 +4035,20 @@ class Pipeline:
         except FileNotFoundError as exc:
             return "skipped", f"SKIPPED: could not start the docker runner ({exc}).\n"
         except subprocess.TimeoutExpired:
-            return "failed", "test run timed out inside the container\n"
+            # M82: killing the docker CLI does NOT stop the container -
+            # a timed-out test would keep spinning forever. Force-remove
+            # the named container (best effort).
+            try:
+                subprocess.run(
+                    [docker, "rm", "-f", name],
+                    capture_output=True,
+                    timeout=30,
+                )
+            except Exception:
+                pass
+            return "failed", (
+                "test run timed out; the container was force-removed\n"
+            )
         log = proc.stdout + proc.stderr
         if "Ran 0 tests" in log:
             return "skipped", log + "\n(no automated tests found in the deliverable)\n"
