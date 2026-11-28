@@ -48,6 +48,7 @@ from .parse import (
 )
 from .verifq import parse_answers, render_questions, targeted_questions
 from .staticgate import analyze as gate_analyze
+from .staticgate import shallow_test_functions
 from .staticgate import errors_only as gate_errors
 from .staticgate import format_report as gate_format
 from .runmem import build_memory_context
@@ -2096,6 +2097,115 @@ class Pipeline:
             self.config.raw.get("pipeline", {}).get("security_steering", True)
         )
 
+    def _test_depth_on(self) -> bool:
+        # Test-depth check on the qa output (M79). Zero model calls when
+        # every test has real assertions; one targeted QA repair when
+        # shallow ones are found. pipeline.test_depth: false opts out.
+        return bool(self.config.raw.get("pipeline", {}).get("test_depth", True))
+
+    def _run_test_depth_check(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+        role_key: str,
+    ):
+        """Flag test functions with no real assertion and send them back
+        to the QA engineer once (mutation-testing adequacy, Petrović et
+        al., arXiv:2102.11378 - M79). Mutation analysis is the strongest
+        test-adequacy criterion, and its degenerate failure is visible
+        without executing anything: a constant assertion (`assert True`)
+        or no assertion at all kills zero mutants. Small models emit
+        exactly those tests when they run out of steam, and the suite
+        then PASSES while verifying nothing - a fake quality signal in
+        the shipped deliverable. Fully local check, one bounded repair,
+        never blocks a run: whatever stays shallow is recorded in
+        07c-test-depth.md."""
+        files = extract_files(output)
+        shallow = shallow_test_functions(files)
+        if not shallow:
+            return output, model
+        detail = "\n".join(f"- {p}: {fn}()" for p, fn in shallow)
+        self._activity(
+            state,
+            f"عمق الاختبارات: {len(shallow)} اختبارات من غير تأكيدات "
+            "حقيقية - مهندس الجودة بيصلحها",
+        )
+        system = base_messages[0]["content"]
+        context_msgs = [m for m in base_messages[1:]]
+        fix_msgs: List[Message] = [
+            {"role": "system", "content": system},
+            *context_msgs,
+            {"role": "assistant", "content": output},
+            {
+                "role": "user",
+                "content": (
+                    "TEST DEPTH CHECK (mutation-testing adequacy, "
+                    "arXiv:2102.11378). These test functions contain no "
+                    "real assertion - a constant assertion like "
+                    "`assert True` kills no mutants and verifies "
+                    "nothing:\n" + detail + "\n\nRewrite the COMPLETE "
+                    "content of each listed test file with real "
+                    "assertions that check the behavior the design's "
+                    "contract promises. Reply with one ```path:<path> "
+                    "block per fixed file only - do not touch anything "
+                    "else."
+                ),
+            },
+        ]
+        text, model = self._chat_with_fallback(
+            state, role_key, model, fix_msgs, temperature
+        )
+        repaired: List[str] = []
+        bodies: Dict[str, str] = {}
+        order: List[str] = []
+        for path, body in files:
+            if path not in bodies:
+                order.append(path)
+            bodies[path] = body
+        for new_path, new_body in extract_files(text):
+            if new_path in bodies:
+                bodies[new_path] = new_body
+                repaired.append(new_path)
+        if repaired:
+            rebuilt_files = [(p, bodies[p]) for p in order]
+            output = re.sub(
+                r"```path:[^\n]*\n.*?```",
+                "",
+                output,
+                flags=re.DOTALL,
+            ).rstrip()
+            output = (
+                output
+                + "\n\n"
+                + "\n\n".join(
+                    f"```path:{p}\n{b}```" for p, b in rebuilt_files
+                )
+            )
+        remaining = shallow_test_functions(
+            [(p, bodies[p]) for p in order]
+        )
+        doc = (
+            "# Test-depth check (mutation testing, arXiv:2102.11378)\n\n"
+            "Shallow tests found:\n" + detail + "\n\n"
+            "Repaired files: " + (", ".join(repaired) or "none") + "\n"
+            "Still shallow after the repair: "
+            + ("none" if not remaining else ", ".join(
+                f"{p}:{fn}" for p, fn in remaining
+            ))
+            + "\n"
+        )
+        self._save_artifact(state, "qa", "07c-test-depth.md", doc)
+        if remaining:
+            self._activity(
+                state,
+                "عمق الاختبارات: لسه فيه اختبارات ضحلة بعد الإصلاح - "
+                "متسجلة في 07c-test-depth.md",
+            )
+        return output, model
+
     def _run_security_steering(
         self,
         state: RunState,
@@ -3024,6 +3134,10 @@ class Pipeline:
             if stage == "qa" and self._traceability_on():
                 output, model = self._run_qa_traceability_gate(
                     state, output, messages, model, temperature
+                )
+            if stage == "qa" and self._test_depth_on():
+                output, model = self._run_test_depth_check(
+                    state, output, messages, model, temperature, role_key
                 )
             if stage == "delivery" and self._readme_check_on():
                 output, model = self._run_readme_check(

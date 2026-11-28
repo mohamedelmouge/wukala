@@ -32,7 +32,7 @@ import ast
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 CODE_EXTS = {
     ".py", ".js", ".jsx", ".ts", ".tsx", ".php", ".dart", ".kt", ".kts",
@@ -403,3 +403,69 @@ def format_report(findings: List[Finding]) -> str:
         lines += [f"- {f.render()}" for f in warns]
         lines.append("")
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# M79: test-depth check (mutation-testing adequacy - Petrović et al.,
+# arXiv:2102.11378). Mutation analysis is the strongest test-adequacy
+# criterion: a test that cannot kill any mutant verifies nothing. The
+# degenerate case is deterministic to catch without executing anything:
+# a test function with NO real assertion (or only a constant one like
+# `assert True`) kills zero mutants by construction. Small models emit
+# exactly these when they run out of steam on the test file.
+
+_ASSERTION_CTX_MANAGERS = ("raises", "warns", "deprecated_call")
+
+
+def _has_real_assertion(func: ast.AST) -> bool:
+    for n in ast.walk(func):
+        if isinstance(n, ast.Assert):
+            t = n.test
+            if isinstance(t, ast.Constant) and bool(t.value):
+                continue  # assert True / assert 1 verifies nothing
+            return True
+        if isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Attribute) and f.attr.startswith("assert"):
+                return True  # self.assertEqual(...) and friends
+            if isinstance(f, ast.Name) and f.id.startswith("assert"):
+                return True
+        if isinstance(n, (ast.With, ast.AsyncWith)):
+            for item in n.items:
+                call = item.context_expr
+                if isinstance(call, ast.Call):
+                    cf = call.func
+                    if (
+                        isinstance(cf, ast.Attribute)
+                        and cf.attr in _ASSERTION_CTX_MANAGERS
+                    ):
+                        return True  # with pytest.raises(...)
+    return False
+
+
+def shallow_test_functions(files) -> List[Tuple[str, str]]:
+    """(path, test function) pairs with no real assertion.
+
+    files: (path, body) pairs as extract_files returns them. Only python
+    test modules count (test_*.py / *_test.py, conftest excluded).
+    Unparseable files are skipped - the gate's syntax check owns those.
+    """
+    shallow: List[Tuple[str, str]] = []
+    for path, body in files:
+        name = Path(path).name
+        if not name.endswith(".py") or name == "conftest.py":
+            continue
+        if not (name.startswith("test_") or name.endswith("_test.py")):
+            continue
+        try:
+            tree = ast.parse(body)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name.startswith("test")
+                and not _has_real_assertion(node)
+            ):
+                shallow.append((path, node.name))
+    return shallow

@@ -42,7 +42,7 @@ BUILD_TRACED = (
 QA_PARTIAL = (
     "```path:tests/test_app.py\n"
     "def test_add():\n"
-    "    assert True\n"
+    "    assert add('x') == 'x'\n"
     "```\n\n"
     "Criterion #1: met.\n\n"
     "TEST TRACEABILITY\n"
@@ -52,10 +52,10 @@ QA_PARTIAL = (
 QA_FULL = (
     "```path:tests/test_app.py\n"
     "def test_add():\n"
-    "    assert True\n"
+    "    assert add('x') == 'x'\n"
     "\n"
     "def test_report():\n"
-    "    assert True\n"
+    "    assert report('m') == ['m']\n"
     "```\n\n"
     "Criterion #1: met.\nCriterion #2: met.\n\n"
     "TEST TRACEABILITY\n"
