@@ -155,3 +155,86 @@ def test_single_stack_run_untouched(tmp_path, monkeypatch):
     assert state.stack_frontend == ""
     assert state.stack_api is False
     assert not (state.dir / "04b-api-contract.md").exists()
+
+
+def test_detect_stacks_mobile_composition():
+    # M50 ("ضيف" 3:27 AM): backend + native mobile composes like frontend
+    assert detect_stacks("جانجو باك اند مع اندرويد") == ["django", "android"]
+    assert detect_stacks("fastapi backend with a flutter app") == ["fastapi", "flutter"]
+    # mobile alone stays a single mobile team; react still wins over flutter
+    assert detect_stacks("تطبيق اندرويد") == ["android"]
+    assert detect_stacks("جانجو مع فلاتر وريأكت") == ["django", "react"]
+
+
+def _mobile_responder(system, messages):
+    user_text = "\n".join(m["content"] for m in messages if m["role"] == "user")
+    if "TWO-TEAM BUILD" in user_text:
+        return (
+            "TECHNICAL DESIGN\n"
+            "```contract\n"
+            "GET /api/habits/ -> list of habits\n"
+            "POST /api/habits/ {name} -> habit\n"
+            "```"
+        )
+    if "FILE PLAN REQUEST" in user_text:
+        return json.dumps(
+            [
+                {"path": "habits/models.py", "description": "django models"},
+                {"path": "habits/serializers.py", "description": "drf serializers"},
+                {
+                    "path": "app/src/main/java/com/habit/MainActivity.kt",
+                    "description": "main activity screen",
+                },
+                {
+                    "path": "app/src/main/java/com/habit/data/ApiClient.kt",
+                    "description": "api client for the backend",
+                },
+            ]
+        )
+    if "YOUR ASSIGNED FILES" in user_text:
+        assigned = re.findall(
+            r"^- ([\w./]+):", user_text.split("YOUR ASSIGNED FILES:")[1], re.M
+        )
+        blocks = []
+        for p in assigned:
+            if p.endswith(".py"):
+                blocks.append(f"```path:{p}\n# {p}\nVALUE = '{p}'\n```")
+            else:
+                blocks.append(f"```path:{p}\n// {p}\n```")
+        return "\n".join(blocks)
+    return MockLLM._default_response(system, messages)
+
+
+def test_backend_plus_android_run(tmp_path, monkeypatch):
+    llm = MockLLM(_mobile_responder)
+    pipe = make_pipeline(tmp_path, monkeypatch, llm, {"pipeline": {"dev_count": 4}})
+    state = pipe.start("جانجو باك اند مع تطبيق اندرويد لتتبع العادات")
+    assert state.status == "done"
+    assert state.stack == "django"
+    assert state.stack_frontend == "android"
+    assert state.stack_api is True
+
+    # contract wording generalizes to the mobile team
+    design_call = next(
+        "\n".join(m["content"] for m in c["messages"] if m["role"] == "user")
+        for c in llm.calls
+        if any("TWO-TEAM BUILD" in m["content"] for m in c["messages"])
+    )
+    assert "mobile app team" in design_call
+    assert "frontend will call" not in design_call
+
+    # .kt files route to android members even with backend-ish names
+    calls = _member_calls(llm)
+    assert len(calls) == 4
+    by_file = {c[0][0]: c for c in calls}
+    api_kt = "app/src/main/java/com/habit/data/ApiClient.kt"
+    assert "API CONTRACT" in by_file[api_kt][1]
+    assert "GET /api/habits/" in by_file[api_kt][1]
+    assert "API CONTRACT" in by_file["app/src/main/java/com/habit/MainActivity.kt"][1]
+    assert "API CONTRACT" not in by_file["habits/models.py"][1]
+    assert "API CONTRACT" not in by_file["habits/serializers.py"][1]
+
+    log = (state.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "فريق الموبايل" in log and "وضع API" in log
+    saved = json.loads((state.dir / "state.json").read_text(encoding="utf-8"))
+    assert saved["stack_frontend"] == "android"

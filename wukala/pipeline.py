@@ -209,10 +209,16 @@ class Pipeline:
         self._activity(state, f"فريق التقنية: {profile.title_ar} ({origin})")
         if state.stack_frontend:
             front = profile_for(state.stack_frontend)
-            self._activity(
-                state,
-                f"فريق الواجهة: {front.title_ar} - تشغيلة بفريقين (باك اند + فرونت إند)",
-            )
+            if front.tier == "mobile":
+                self._activity(
+                    state,
+                    f"فريق الموبايل: {front.title_ar} - تشغيلة بفريقين (باك اند + موبايل)",
+                )
+            else:
+                self._activity(
+                    state,
+                    f"فريق الواجهة: {front.title_ar} - تشغيلة بفريقين (باك اند + فرونت إند)",
+                )
         if state.stack_api:
             self._activity(
                 state, "وضع API: الفريق الخلفي بيرجّع JSON بس (من غير قوالب)"
@@ -315,7 +321,7 @@ class Pipeline:
                 else:
                     self._activity(
                         state,
-                        "المعماري ما كتبش عقد API - الفرونت إند هيشتغل من خريطة الكود",
+                        "المعماري ما كتبش عقد API - الفريق التاني هيشتغل من خريطة الكود",
                     )
             verdict = strip_verdict(output)
             rec = state.stages[stage]
@@ -528,6 +534,14 @@ class Pipeline:
                     )
         raise last_exc
 
+    def _second_team_label(self, state: RunState) -> str:
+        """Prompt label for the composed second team: 'frontend team' for a
+        web UI, 'mobile app team' for android/flutter (M50)."""
+        if not state.stack_frontend:
+            return ""
+        tier = profile_for(state.stack_frontend).tier
+        return "mobile app team" if tier == "mobile" else "frontend team"
+
     def _stack_suffix(self, state: RunState) -> str:
         """Combined stack guidance for role prompts (M49): in a two-team
         build every stack-aware role hears BOTH teams' conventions."""
@@ -536,7 +550,9 @@ class Pipeline:
         suffix = profile_for(state.stack, api=state.stack_api).prompt_suffix
         if state.stack_frontend:
             suffix += (
-                " FRONTEND PART: a second team builds the UI against this API."
+                " SECOND TEAM: a "
+                + self._second_team_label(state)
+                + " builds the client app against this API."
                 + profile_for(state.stack_frontend).prompt_suffix
             )
         return suffix
@@ -582,18 +598,23 @@ class Pipeline:
                     f"{STAGE_TITLES_AR[stage]}",
                 )
         if stage == "design" and state.stack_frontend:
+            team_label = self._second_team_label(state)
             messages.append(
                 {
                     "role": "user",
                     "content": (
                         "TWO-TEAM BUILD: a backend team ("
                         + state.stack
-                        + ", JSON API only) and a frontend team ("
+                        + ", JSON API only) and a "
+                        + team_label
+                        + " ("
                         + state.stack_frontend
                         + ") build this product together. End your design with a "
                         "fenced code block opening with ```contract that lists "
-                        "EVERY API endpoint the frontend will call: METHOD /path, "
-                        "request fields, and response fields, one per line."
+                        "EVERY API endpoint the "
+                        + team_label
+                        + " will call: METHOD /path, request fields, and "
+                        "response fields, one per line."
                     ),
                 }
             )
@@ -923,7 +944,9 @@ class Pipeline:
                         + state.stack
                         + " backend (JSON API) and a "
                         + state.stack_frontend
-                        + " frontend - plan files for both, backend files first."
+                        + " "
+                        + self._second_team_label(state)
+                        + " - plan files for both, backend files first."
                         if state.stack_frontend
                         else ""
                     )
@@ -980,7 +1003,14 @@ class Pipeline:
                                 f_hit = mi
                     if b_hit >= 0 and f_hit >= 0:
                         path_l = item["path"].lower()
-                        if path_l.endswith((".py", ".php")) or re.search(
+                        # client-side extensions always stay with the second
+                        # team, even under backend-looking dirs (M50: a
+                        # flutter models/ dir must never route to Django)
+                        if path_l.endswith(
+                            (".kt", ".kts", ".dart", ".jsx", ".tsx", ".swift")
+                        ):
+                            target = f_hit
+                        elif path_l.endswith((".py", ".php")) or re.search(
                             r"(^|/)(routes?|controllers?|models?|serializers?|viewsets?)(/|\.)",
                             path_l,
                         ):
@@ -989,6 +1019,7 @@ class Pipeline:
                             target = f_hit
                     else:
                         target = b_hit if b_hit >= 0 else f_hit
+                    # (tie resolved above)
                 else:
                     for mi, member in enumerate(roster):
                         if any(kw in haystack for kw in member.route_keywords):

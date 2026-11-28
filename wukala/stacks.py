@@ -419,9 +419,11 @@ def detect_stacks(text: str) -> List[str]:
     if not hits:
         return [DEFAULT_STACK]
     backends = [k for k in hits if STACKS[k].tier in ("backend", "fullstack")]
-    frontends = [k for k in hits if STACKS[k].tier == "frontend"]
-    if backends and frontends:
-        return [backends[0], frontends[0]]
+    # composable second team: a web frontend OR a native mobile app (M50,
+    # user steering "ضيف" 3:27 AM) - the API contract flows to either
+    seconds = [k for k in hits if STACKS[k].tier in ("frontend", "mobile")]
+    if backends and seconds:
+        return [backends[0], seconds[0]]
     return [hits[0]]
 
 
