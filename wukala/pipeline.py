@@ -104,6 +104,8 @@ def _artifact_text(state: RunState, stage: str) -> str:
     return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
+REFLECTIONS_FILE = "05c-reflections.md"
+
 _CONTRACT_RE = re.compile(r"```contract\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 
 
@@ -347,6 +349,7 @@ class Pipeline:
                     return state
                 self._activity(state, f"المراجعة طلبت تعديلات (جولة {review_round}) - رجوع للمطور")
                 self.progress(f"review requested changes (round {review_round}); back to the dev")
+                self._reflect(state, "المراجعة", output)
                 idx = STAGES.index(("build", "dev"))
                 continue
             if stage == "review" and review_round:
@@ -390,6 +393,7 @@ class Pipeline:
                         f"static analysis found interface errors (fix round "
                         f"{fix_round}); back to the dev"
                     )
+                    self._reflect(state, "البوابة الساكنة", gate_format(findings))
                     idx = STAGES.index(("build", "dev"))
                     continue
             if stage == "qa":
@@ -411,6 +415,7 @@ class Pipeline:
                     self.progress(
                         f"automated tests failed (fix round {fix_round}); back to the dev"
                     )
+                    self._reflect(state, "الاختبارات الآلية", log[-2000:])
                     idx = STAGES.index(("build", "dev"))
                     continue
                 if outcome == "passed":
@@ -534,6 +539,62 @@ class Pipeline:
                     )
         raise last_exc
 
+    def _reflect(self, state: RunState, kind: str, signal: str) -> None:
+        """Verbal self-reflection after a failed attempt (Reflexion, Shinn
+        et al., arXiv:2303.11366 - M51): distill 2-4 concrete lessons and
+        append them to the run's reflection memory. Every later build
+        attempt reads ALL accumulated lessons, so a mistake made once is
+        not repeated in the next round. A failed reflection call never
+        breaks the run."""
+        try:
+            model = self.config.model_for("dev")
+            temperature = self.config.temperature_for("dev")
+            path = state.dir / REFLECTIONS_FILE
+            prior = path.read_text(encoding="utf-8") if path.exists() else ""
+            messages: List[Message] = [
+                {
+                    "role": "system",
+                    "content": (
+                        ROLE_BY_KEY["dev"].system_prompt
+                        + " You are now the team's self-reflection. Read why the "
+                        "last attempt failed and write 2-4 SHORT bullet lessons "
+                        "for the next attempt: what concretely went wrong and "
+                        "what to do differently. Name exact files and "
+                        "interfaces. No apologies, no restating the task."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"SELF-REFLECTION REQUEST. The last attempt failed at: {kind}.\n"
+                        f"FAILURE SIGNAL (truncated):\n{signal[:2000]}\n\n"
+                        + (
+                            f"LESSONS ALREADY RECORDED:\n{prior}\n\n"
+                            if prior
+                            else ""
+                        )
+                        + "Write ONLY the new lessons, each starting with '- '."
+                    ),
+                },
+            ]
+            text, _ = self._chat_with_fallback(
+                state, "dev", model, messages, temperature
+            )
+            lessons = "\n".join(
+                line for line in text.splitlines() if line.strip().startswith("-")
+            ).strip() or text.strip()[:600]
+            stamp = time.strftime("%H:%M:%S")
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(f"\n## {stamp} - {kind}\n{lessons}\n")
+            count = lessons.count("\n-") + (1 if lessons.startswith("-") else 0)
+            self._activity(
+                state,
+                f"تأمل ذاتي: {count} دروس اتسجلت من فشل «{kind}» - "
+                "المحاولة الجاية هتقراهم قبل ما تبني",
+            )
+        except Exception:  # noqa: BLE001 - reflection is advisory
+            self.progress("self-reflection call failed; continuing without it")
+
     def _second_team_label(self, state: RunState) -> str:
         """Prompt label for the composed second team: 'frontend team' for a
         web UI, 'mobile app team' for android/flutter (M50)."""
@@ -584,6 +645,23 @@ class Pipeline:
                     "work to this client):\n" + state.client,
                 }
             )
+        if stage == "build":
+            # Reflexion (M51): every rebuild reads the lessons the team
+            # verbalized after earlier failed attempts
+            refl_path = state.dir / REFLECTIONS_FILE
+            if refl_path.exists():
+                lessons = refl_path.read_text(encoding="utf-8").strip()
+                if lessons:
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "LESSONS FROM YOUR TEAM'S PREVIOUS FAILED ATTEMPTS "
+                                "- these mistakes were already made; do NOT repeat "
+                                "them (Reflexion memory):\n" + lessons
+                            ),
+                        }
+                    )
         if stage in ("research", "product", "sprint", "design") and self._run_memory_on():
             memory = build_memory_context(
                 self.runs_root,
