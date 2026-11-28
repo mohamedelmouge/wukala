@@ -208,6 +208,50 @@ def _context(state: RunState, upto: str) -> str:
 _SKIP_DIRS = {"__pycache__", ".pytest_cache", ".git", "node_modules", ".venv", "venv"}
 
 
+# M83: report grounding (ALCE citation recall, Gao et al.,
+# arXiv:2305.14627 - even the best systems leave statements without
+# citation support ~50% of the time). The client report is the run's
+# user-facing surface, and a small local reporter can invent file
+# names. The deterministic part of citation recall: every path-like
+# token in the report must name a file that actually exists.
+_REPORT_PATH_RE = re.compile(
+    r"`([^`\s]+)`"
+    r"|(?<![\w/.])([\w][\w./-]*\.(?:py|jsx?|tsx?|html?|css|json|ya?ml"
+    r"|toml|txt|md|sql|env|sh|php|dart|kt|ini|cfg|example))\b"
+)
+_CODE_EXTS = (
+    ".py", ".js", ".jsx", ".ts", ".tsx", ".html", ".htm", ".css",
+    ".json", ".yml", ".yaml", ".toml", ".txt", ".md", ".sql", ".env",
+    ".sh", ".php", ".dart", ".kt", ".ini", ".cfg", ".example",
+)
+
+
+def _phantom_report_paths(report_text: str, real_names: Set[str]) -> List[str]:
+    """Path-like tokens in the report that name no real file.
+
+    real_names holds deliverable relative paths, deliverable basenames
+    and run-artifact basenames. Backticked tokens count only with "/"
+    or a code extension; bare tokens need a code extension. URLs never
+    count.
+    """
+    found: List[str] = []
+    seen: Set[str] = set()
+    for match in _REPORT_PATH_RE.finditer(report_text or ""):
+        token = (match.group(1) or match.group(2) or "").strip()
+        token = token.strip("(),;:\"'")
+        if not token or "://" in token or token.startswith("www."):
+            continue
+        base = token.split("/")[-1]
+        if "." not in base or not base.endswith(_CODE_EXTS):
+            continue
+        if token in real_names or base in real_names:
+            continue
+        if token not in seen:
+            seen.add(token)
+            found.append(token)
+    return found
+
+
 def _deliverable_listing(state: RunState) -> str:
     deliv = state.dir / "deliverable"
     if not deliv.exists():
@@ -2116,6 +2160,16 @@ class Pipeline:
             self.config.raw.get("pipeline", {}).get("security_steering", True)
         )
 
+    def _report_grounding_on(self) -> bool:
+        # Report grounding on the client report (ALCE citation recall,
+        # arXiv:2305.14627 - M83): every file the report mentions must
+        # exist in the deliverable or the run artifacts. Fully local
+        # check, one bounded reporter repair, never blocks.
+        # pipeline.report_grounding: false opts out.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("report_grounding", True)
+        )
+
     def _security_checklist_on(self) -> bool:
         # Mohamed's 7-point security checklist on the build output (M81,
         # OWASP Top 10): secrets in env files, object-level
@@ -2334,6 +2388,90 @@ class Pipeline:
                 "فحص الدوال الفاضية: لسه فيه دوال فاضية بعد الإصلاح - "
                 "متسجلة في 05n-stub-check.md",
             )
+        return output, model
+
+    REPORT_GROUNDING_FILE = "09a-report-grounding.md"
+
+    def _run_report_grounding(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Every file the client report mentions must exist (ALCE
+        citation recall, arXiv:2305.14627 - M83). The client report is
+        the run's user-facing surface; a small local reporter can
+        invent file names, and Mohamed reads this report. Fully local
+        deterministic check against the deliverable + run artifacts,
+        one bounded reporter repair, never blocks: whatever stays
+        phantom is recorded in 09a-report-grounding.md."""
+        deliv = state.dir / "deliverable"
+        real: Set[str] = set()
+        if deliv.exists():
+            for f in deliv.rglob("*"):
+                if f.is_file():
+                    real.add(f.relative_to(deliv).as_posix())
+                    real.add(f.name)
+        for f in state.dir.glob("*.md"):
+            real.add(f.name)
+        phantoms = _phantom_report_paths(output, real)
+        repaired = False
+        if phantoms:
+            self._activity(
+                state,
+                f"فحص التقرير: التقرير بيذكر {len(phantoms)} ملف مش "
+                "موجود في التسليم - المراسل بيصحح",
+            )
+            listing = ", ".join(sorted(real)[:40])
+            fix_msgs = base_messages + [
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "REPORT GROUNDING (attribution check, ALCE). "
+                        "You mentioned files that do NOT exist: "
+                        + ", ".join(phantoms)
+                        + ". The real files are: " + listing
+                        + ". Rewrite the COMPLETE report mentioning "
+                        "only real files - same language, same "
+                        "structure."
+                    ),
+                },
+            ]
+            text, model = self._chat_with_fallback(
+                state, "reporter", model, fix_msgs, temperature
+            )
+            if text.strip():
+                output = text
+                repaired = True
+                phantoms = _phantom_report_paths(output, real)
+        lines = [
+            "# Report grounding (ALCE citation recall, arXiv:2305.14627)",
+            "",
+        ]
+        if phantoms:
+            lines += [
+                "Phantom files still mentioned after the check:",
+            ] + [f"- {p}" for p in phantoms]
+        else:
+            lines.append("- (no phantom files - every mention is real)")
+        lines.append(
+            ""
+            "Report rewritten by the gate: " + ("yes" if repaired else "no")
+        )
+        self._save_artifact(
+            state, "report", self.REPORT_GROUNDING_FILE, "\n".join(lines)
+        )
+        if phantoms:
+            self._activity(
+                state,
+                "فحص التقرير: لسه فيه ملفات مش موجودة بعد التصحيح - "
+                "متسجلة في 09a-report-grounding.md",
+            )
+        elif repaired:
+            self._activity(state, "فحص التقرير: التقرير اتصحح")
         return output, model
 
     def _run_security_checklist(
@@ -3461,6 +3599,10 @@ class Pipeline:
                 )
             if stage == "delivery" and self._readme_check_on():
                 output, model = self._run_readme_check(
+                    state, output, messages, model, temperature
+                )
+            if stage == "report" and self._report_grounding_on():
+                output, model = self._run_report_grounding(
                     state, output, messages, model, temperature
                 )
             rec.model = model
