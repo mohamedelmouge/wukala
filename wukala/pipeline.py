@@ -1778,6 +1778,183 @@ class Pipeline:
             self._activity(state, "فحص التعليمات: كل المراجع موجودة")
         return output, model
 
+    SEC_STEER_FILE = "05k-security-steering.md"
+
+    @staticmethod
+    def _security_alerts(path: str, content: str) -> List[Tuple[str, int, str]]:
+        """Near-zero-false-positive security smells with a known LOCAL
+        fix (static-analysis guidance, arXiv:2611.26312 - M72; the paper
+        shows guidance pays off exactly on local-fix rules, so those are
+        the only rules here). Returns (path, line, message) triples."""
+        alerts: List[Tuple[str, int, str]] = []
+
+        def full_name(func) -> str:
+            if isinstance(func, ast.Name):
+                return func.id
+            parts: List[str] = []
+            node = func
+            while isinstance(node, ast.Attribute):
+                parts.append(node.attr)
+                node = node.value
+            if isinstance(node, ast.Name):
+                parts.append(node.id)
+            return ".".join(reversed(parts))
+
+        def kw_is(node, name, val) -> bool:
+            for kw in node.keywords:
+                if (
+                    kw.arg == name
+                    and isinstance(kw.value, ast.Constant)
+                    and kw.value.value is val
+                ):
+                    return True
+            return False
+
+        if path.endswith(".py"):
+            try:
+                tree = ast.parse(content)
+            except SyntaxError:
+                return alerts  # the static gate owns syntax errors
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                full = full_name(node.func)
+                if full in ("eval", "exec"):
+                    alerts.append((path, node.lineno,
+                        "eval/exec on dynamic input - parse data with "
+                        "ast.literal_eval or a real parser"))
+                elif full == "os.system":
+                    alerts.append((path, node.lineno,
+                        "os.system runs a shell - use subprocess with an "
+                        "argument list"))
+                elif full in ("pickle.load", "pickle.loads"):
+                    alerts.append((path, node.lineno,
+                        "pickle deserializes arbitrary objects - use "
+                        "json for data"))
+                elif full == "yaml.load":
+                    safe = any(
+                        "SafeLoader" in ast.dump(a) for a in node.args[1:]
+                    ) or any(
+                        kw.arg == "Loader" and "SafeLoader" in ast.dump(kw.value)
+                        for kw in node.keywords
+                    )
+                    if not safe:
+                        alerts.append((path, node.lineno,
+                            "yaml.load without SafeLoader - use "
+                            "yaml.safe_load"))
+                elif full.startswith("subprocess.") and kw_is(node, "shell", True):
+                    alerts.append((path, node.lineno,
+                        "subprocess with shell=True - pass an argument "
+                        "list instead"))
+                elif full.startswith("requests.") and kw_is(node, "verify", False):
+                    alerts.append((path, node.lineno,
+                        "requests with verify=False disables TLS "
+                        "verification - remove the argument"))
+        elif path.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs")):
+            for i, line in enumerate(content.splitlines(), 1):
+                if re.search(r"\beval\s*\(", line):
+                    alerts.append((path, i,
+                        "eval on dynamic input - use JSON.parse or a "
+                        "real parser"))
+                elif re.search(r"rejectUnauthorized\s*:\s*false", line):
+                    alerts.append((path, i,
+                        "rejectUnauthorized:false disables TLS "
+                        "verification - remove it"))
+        return alerts
+
+    def _security_steering_on(self) -> bool:
+        # Security steering gate (static-analysis guidance,
+        # arXiv:2611.26312 - M72): pass analyzer alerts to the dev in the
+        # user message ("Steering") - cheap and effective on local-fix
+        # rules, at a fraction of an iterative repair loop's tokens.
+        # pipeline.security_steering: false opts out.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("security_steering", True)
+        )
+
+    def _run_security_steering(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Scan the build for near-zero-FP security smells with local
+        fixes, and steer the dev once when any fire (static-analysis
+        guidance, arXiv:2611.26312 - M72). Zero model calls when the
+        code is clean. The paper's caution - models follow the analyzer
+        even when it contradicts the task - is why only local-fix rules
+        are scanned and why a run is never blocked: whatever stays
+        flagged is recorded in 05k-security-steering.md."""
+        files = extract_files(output)
+        if not files:
+            return output, model
+
+        def scan(text: str) -> List[Tuple[str, int, str]]:
+            found: List[Tuple[str, int, str]] = []
+            for p, body in extract_files(text):
+                found.extend(self._security_alerts(p, body))
+            return found
+
+        alerts = scan(output)
+        steered = False
+        if alerts:
+            detail = "; ".join(
+                f"{p}:{line} - {msg}" for p, line, msg in alerts
+            )
+            rev_msgs = base_messages + [
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "SECURITY STEERING (static analysis). The "
+                        "analyzer flagged: " + detail + ". Fix each one "
+                        "with the local fix named above. If a flag truly "
+                        "contradicts the task, leave that line and add "
+                        "one comment saying why. Re-emit ALL files in "
+                        "full."
+                    ),
+                },
+            ]
+            self._activity(
+                state,
+                f"توجيه أمني: المحلل الساكن لاقى {len(alerts)} ملاحظة - المطور بيصلح",
+            )
+            text, model = self._chat_with_fallback(
+                state, "dev", model, rev_msgs, temperature
+            )
+            if text.strip() and extract_files(text):
+                output = text
+                steered = True
+                alerts = scan(output)
+        lines = [
+            "# Security steering (static-analysis guidance, arXiv:2611.26312)",
+            "",
+        ]
+        if alerts:
+            for p, line, msg in alerts:
+                lines.append(f"- {p}:{line}: {msg}")
+        else:
+            lines.append("- (no alerts)")
+        lines += [
+            "",
+            "Build steered by the gate: " + ("yes" if steered else "no"),
+        ]
+        self._save_artifact(
+            state, "build", self.SEC_STEER_FILE, "\n".join(lines)
+        )
+        if alerts:
+            self._activity(
+                state,
+                "توجيه أمني: لسه فيه ملاحظات بعد الإصلاح - مسجلة في 05k ومكملين",
+            )
+        elif steered:
+            self._activity(state, "توجيه أمني: الكود نضيف بعد الإصلاح")
+        else:
+            self._activity(state, "توجيه أمني: مفيش ملاحظات")
+        return output, model
+
     def _targeted_verification_on(self) -> bool:
         # AST-targeted verification questions on the build (CTV,
         # arXiv:2405.13932 - M63). 1 answer call + at most 1 repair call
@@ -2468,6 +2645,15 @@ class Pipeline:
                 and self._interface_grounding_on()
             ):
                 output, model = self._run_interface_grounding(
+                    state, output, messages, model, temperature
+                )
+            if (
+                stage == "build"
+                and not competition
+                and self._dev_count() == 1
+                and self._security_steering_on()
+            ):
+                output, model = self._run_security_steering(
                     state, output, messages, model, temperature
                 )
             if stage == "design" and self._traceability_on():
