@@ -1441,10 +1441,23 @@ class Pipeline:
                             ),
                         }
                     )
-        if stage in ("research", "product", "sprint", "design") and self._run_memory_on():
+        memory_stages = ("research", "product", "sprint", "design", "build")
+        if stage in memory_stages and self._run_memory_on():
+            query = state.idea + "\n" + (state.client or "")
+            if stage == "build":
+                # The dev learns from past builds too (Voyager's skill
+                # library, Fan et al., arXiv:2305.16291 - M65): retrieve by
+                # the technical content (stack + design), not just the idea,
+                # so yesterday's fence or contract mistake is in the prompt
+                # BEFORE the model repeats it - every avoided mistake is a
+                # retry round saved.
+                query += (
+                    "\n" + (state.stack or "")
+                    + "\n" + _artifact_text(state, "design")[:600]
+                )
             memory = build_memory_context(
                 self.runs_root,
-                state.idea + "\n" + (state.client or ""),
+                query,
                 exclude_run_id=state.run_id,
             )
             if memory:
