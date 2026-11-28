@@ -42,7 +42,14 @@ from .staticgate import errors_only as gate_errors
 from .staticgate import format_report as gate_format
 from .runmem import build_memory_context
 from .roles import ROLE_BY_KEY
-from .stacks import detect_stack, extract_stack_tag, profile_for, valid_stack
+from .stacks import (
+    detect_api_mode,
+    detect_stack,
+    detect_stacks,
+    extract_stack_tag,
+    profile_for,
+    valid_stack,
+)
 from .state import RunState, StageRecord
 
 STAGES: List[Tuple[str, str]] = [
@@ -95,6 +102,15 @@ def _artifact_text(state: RunState, stage: str) -> str:
         return ""
     path = state.dir / rec.artifact
     return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+_CONTRACT_RE = re.compile(r"```contract\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
+
+
+def extract_contract(text: str) -> str:
+    """Pull the API-contract block out of an architect's design (M49)."""
+    match = _CONTRACT_RE.search(text or "")
+    return match.group(1).strip() if match else ""
 
 
 def _context(state: RunState, upto: str) -> str:
@@ -177,12 +193,30 @@ class Pipeline:
                 state.idea = cleaned_idea
                 origin = f"تاج #{tag}"
             else:
-                state.stack = detect_stack(idea + "\n" + (client or ""))
+                keys = detect_stacks(idea + "\n" + (client or ""))
+                state.stack = keys[0]
+                if len(keys) > 1:
+                    state.stack_frontend = keys[1]
                 origin = "تشخيص تلقائي"
+        if state.stack_frontend:
+            # a two-team build: the backend team exposes a JSON API
+            state.stack_api = True
+        elif state.stack and detect_api_mode(idea + "\n" + (client or "")):
+            state.stack_api = True
         state.save()
         self._activity(state, f"تشغيلة جديدة بدأت: {state.idea}")
         profile = profile_for(state.stack)
         self._activity(state, f"فريق التقنية: {profile.title_ar} ({origin})")
+        if state.stack_frontend:
+            front = profile_for(state.stack_frontend)
+            self._activity(
+                state,
+                f"فريق الواجهة: {front.title_ar} - تشغيلة بفريقين (باك اند + فرونت إند)",
+            )
+        if state.stack_api:
+            self._activity(
+                state, "وضع API: الفريق الخلفي بيرجّع JSON بس (من غير قوالب)"
+            )
         if client_name:
             self._activity(state, f"العميل: {client_name}")
         return self._execute(state)
@@ -273,6 +307,16 @@ class Pipeline:
                     state, stage, ARTIFACT_NAMES.get(stage, f"{stage}.md"), output
                 )
 
+            if stage == "design" and state.stack_frontend:
+                contract = extract_contract(output)
+                if contract:
+                    self._save_artifact(state, stage, "04b-api-contract.md", contract)
+                    self._activity(state, "عقد الـ API اتكتب: 04b-api-contract.md")
+                else:
+                    self._activity(
+                        state,
+                        "المعماري ما كتبش عقد API - الفرونت إند هيشتغل من خريطة الكود",
+                    )
             verdict = strip_verdict(output)
             rec = state.stages[stage]
             rec.status = "done"
@@ -484,6 +528,19 @@ class Pipeline:
                     )
         raise last_exc
 
+    def _stack_suffix(self, state: RunState) -> str:
+        """Combined stack guidance for role prompts (M49): in a two-team
+        build every stack-aware role hears BOTH teams' conventions."""
+        if not state.stack:
+            return ""
+        suffix = profile_for(state.stack, api=state.stack_api).prompt_suffix
+        if state.stack_frontend:
+            suffix += (
+                " FRONTEND PART: a second team builds the UI against this API."
+                + profile_for(state.stack_frontend).prompt_suffix
+            )
+        return suffix
+
     def _run_stage(self, state: RunState, stage: str, role_key: str) -> str:
         role = ROLE_BY_KEY[role_key]
         model = self.config.model_for(role_key)
@@ -498,7 +555,7 @@ class Pipeline:
 
         system_prompt = role.system_prompt
         if role_key in STACK_ROLES and state.stack:
-            system_prompt += profile_for(state.stack).prompt_suffix
+            system_prompt += self._stack_suffix(state)
         messages: List[Message] = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": _context(state, upto=stage)},
@@ -524,6 +581,22 @@ class Pipeline:
                     "ذاكرة الوكالة: استرجعت مقتطفات من تشغيلات سابقة لمرحلة "
                     f"{STAGE_TITLES_AR[stage]}",
                 )
+        if stage == "design" and state.stack_frontend:
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        "TWO-TEAM BUILD: a backend team ("
+                        + state.stack
+                        + ", JSON API only) and a frontend team ("
+                        + state.stack_frontend
+                        + ") build this product together. End your design with a "
+                        "fenced code block opening with ```contract that lists "
+                        "EVERY API endpoint the frontend will call: METHOD /path, "
+                        "request fields, and response fields, one per line."
+                    ),
+                }
+            )
         research_sources: List[dict] = []
         research_provider = ""
         market_results: List[dict] = []
@@ -829,9 +902,7 @@ class Pipeline:
         """
         context = base_messages[1]["content"]
         extra = [m for m in base_messages[2:]]
-        stack_suffix = (
-            profile_for(state.stack).prompt_suffix if state.stack else ""
-        )
+        stack_suffix = self._stack_suffix(state)
         plan_messages: List[Message] = [
             {
                 "role": "system",
@@ -847,6 +918,15 @@ class Pipeline:
                     "FILE PLAN REQUEST. Reply with ONLY a JSON array of "
                     '{\"path\": \"relative/path\", \"description\": \"one line\"} '
                     "covering every file the team must write. No prose."
+                    + (
+                        " The build has TWO parts: a "
+                        + state.stack
+                        + " backend (JSON API) and a "
+                        + state.stack_frontend
+                        + " frontend - plan files for both, backend files first."
+                        if state.stack_frontend
+                        else ""
+                    )
                 ),
             },
         ]
@@ -861,8 +941,25 @@ class Pipeline:
                 state, "dev", model, base_messages, temperature
             )
 
-        profile = profile_for(state.stack) if state.stack else None
-        roster = list(profile.members) if profile and profile.members else []
+        back_profile = (
+            profile_for(state.stack, api=state.stack_api) if state.stack else None
+        )
+        back_roster = (
+            list(back_profile.members)
+            if back_profile and back_profile.members
+            else []
+        )
+        front_roster = (
+            list(profile_for(state.stack_frontend).members)
+            if state.stack_frontend
+            else []
+        )
+        # one merged roster, backend members first (M49): file routing then
+        # prefers the backend member on .py/.php paths and backend-style
+        # dirs, the frontend member otherwise - so "api" inside src/api.js
+        # never steals a React file into a Django bucket
+        roster = back_roster + front_roster
+        back_count = len(back_roster)
         if roster:
             # route every planned file to its responsible member over the
             # full roster; unmatched files round-robin across matched members
@@ -872,10 +969,31 @@ class Pipeline:
             for item in plan:
                 haystack = (item["path"] + " " + item.get("description", "")).lower()
                 target = -1
-                for mi, member in enumerate(roster):
-                    if any(kw in haystack for kw in member.route_keywords):
-                        target = mi
-                        break
+                if front_roster:
+                    b_hit = f_hit = -1
+                    for mi, member in enumerate(roster):
+                        if any(kw in haystack for kw in member.route_keywords):
+                            if mi < back_count:
+                                if b_hit < 0:
+                                    b_hit = mi
+                            elif f_hit < 0:
+                                f_hit = mi
+                    if b_hit >= 0 and f_hit >= 0:
+                        path_l = item["path"].lower()
+                        if path_l.endswith((".py", ".php")) or re.search(
+                            r"(^|/)(routes?|controllers?|models?|serializers?|viewsets?)(/|\.)",
+                            path_l,
+                        ):
+                            target = b_hit
+                        else:
+                            target = f_hit
+                    else:
+                        target = b_hit if b_hit >= 0 else f_hit
+                else:
+                    for mi, member in enumerate(roster):
+                        if any(kw in haystack for kw in member.route_keywords):
+                            target = mi
+                            break
                 if target < 0:
                     pool = matched or list(range(len(roster)))
                     target = pool[robin % len(pool)]
@@ -895,12 +1013,14 @@ class Pipeline:
                 assigned[smallest] = []
             members = [roster[i] for i in used]
             buckets = [assigned[i] for i in used]
+            member_front = [i >= back_count for i in used]
         else:
             members = []
             buckets = [[] for _ in range(dev_count)]
             for i, item in enumerate(plan):
                 buckets[i % dev_count].append(item)
             buckets = [b for b in buckets if b]
+            member_front = []
         if members:
             roster = "، ".join(
                 f"{m.title_ar} ({len(buckets[i])} ملف)"
@@ -909,10 +1029,21 @@ class Pipeline:
             )
             self._activity(state, f"فريق البناء: {roster}")
 
+        contract_text = ""
+        if front_roster:
+            cpath = state.dir / "04b-api-contract.md"
+            if cpath.exists():
+                contract_text = cpath.read_text(encoding="utf-8")
+
         results: List[Optional[str]] = [None] * len(buckets)
         errors: List[Optional[BaseException]] = [None] * len(buckets)
 
-        def work(i: int, files: List[dict], map_snapshot: str = "") -> None:
+        def work(
+            i: int,
+            files: List[dict],
+            map_snapshot: str = "",
+            is_frontend: bool = False,
+        ) -> None:
             assignment = "\n".join(f"- {f['path']}: {f.get('description', '')}" for f in files)
             if members:
                 member = members[i]
@@ -939,6 +1070,17 @@ class Pipeline:
             ]
             if map_snapshot:
                 messages.append({"role": "user", "content": map_snapshot})
+            if is_frontend and contract_text:
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "API CONTRACT - the backend team built exactly these "
+                            "endpoints. Call them as written and do not invent "
+                            "others:\n" + contract_text
+                        ),
+                    }
+                )
             try:
                 results[i], _ = self._chat_with_fallback(
                     state, "dev", model, messages, temperature
@@ -970,7 +1112,7 @@ class Pipeline:
                         "redefine anything that exists here:"
                     ),
                 )
-                work(i, files, snapshot)
+                work(i, files, snapshot, member_front[i] if members else False)
                 if errors[i] is not None:
                     raise errors[i]
                 for rel, content in extract_files(results[i] or ""):
@@ -985,7 +1127,12 @@ class Pipeline:
                 )
         else:
             threads = [
-                threading.Thread(target=work, args=(i, files), daemon=True)
+                threading.Thread(
+                    target=work,
+                    args=(i, files),
+                    kwargs={"is_frontend": member_front[i] if members else False},
+                    daemon=True,
+                )
                 for i, files in enumerate(buckets)
             ]
             for t in threads:

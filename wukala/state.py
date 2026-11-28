@@ -42,6 +42,11 @@ class RunState:
     client_name: str = ""
     client: str = ""  # client brief snapshot at run start
     stack: str = ""  # tech-stack team key ("" on runs from before M38)
+    # M49 (team composition): a second, frontend team key when the idea
+    # names backend + frontend frameworks; stack_api marks backend-only
+    # mode (JSON API, no templates) - from composition or an explicit ask.
+    stack_frontend: str = ""
+    stack_api: bool = False
 
     @classmethod
     def new(

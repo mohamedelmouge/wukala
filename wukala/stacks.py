@@ -11,7 +11,8 @@ members, each owning exactly one responsibility.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace as dc_replace
 from typing import Dict, List
 
 
@@ -34,6 +35,13 @@ class StackProfile:
     keywords: List[str]
     prompt_suffix: str
     members: tuple = ()
+    # M49 (team composition): tier classifies the profile for multi-stack
+    # detection (backend | frontend | fullstack | mobile). api_members +
+    # api_suffix define the backend-only roster used when a run is in API
+    # mode (composition with a frontend team, or an explicit API request).
+    tier: str = "fullstack"
+    api_members: tuple = ()
+    api_suffix: str = ""
 
 
 _STACKS: List[StackProfile] = [
@@ -73,6 +81,29 @@ _STACKS: List[StackProfile] = [
                 ("test",),
             ),
         ),
+        api_suffix=(
+            " API MODE: this build is a JSON REST backend ONLY - no Django "
+            "templates, no static assets, no HTML responses. Use Django REST "
+            "framework style: serializers, API views or viewsets, and a "
+            "router in urls.py. Every endpoint returns JSON."
+        ),
+        api_members=(
+            MemberSpec(
+                "models", "Models & Migrations Dev", "مطور الموديلات",
+                "Django models, migrations, admin registration, and managers. Nothing else.",
+                ("model", "migration", "admin", "manager"),
+            ),
+            MemberSpec(
+                "api", "DRF API Dev", "مطور الـ API",
+                "DRF serializers, viewsets/API views, routers, and URL routing. Nothing else.",
+                ("serializer", "viewset", "view", "url", "api", "endpoint", "router"),
+            ),
+            MemberSpec(
+                "tests", "API Tests Dev", "مطور الاختبارات",
+                "API test suites (APITestCase) for the whole app. Nothing else.",
+                ("test",),
+            ),
+        ),
     ),
     StackProfile(
         key="flask",
@@ -109,6 +140,7 @@ _STACKS: List[StackProfile] = [
     ),
     StackProfile(
         key="fastapi",
+        tier="backend",
         title_en="FastAPI",
         title_ar="FastAPI (فاست إيه بي آي)",
         keywords=["fastapi", "فاست اي بي اي", "fast api"],
@@ -145,6 +177,7 @@ _STACKS: List[StackProfile] = [
         key="react",
         title_en="React",
         title_ar="React (ريأكت)",
+        tier="frontend",
         keywords=["react", "رياكت", "ريأكت", "ري اكت", "next.js", "nextjs", "نكست"],
         prompt_suffix=(
             " STACK: React (JavaScript). Use a Vite + React 18 layout: "
@@ -178,6 +211,7 @@ _STACKS: List[StackProfile] = [
     ),
     StackProfile(
         key="node",
+        tier="backend",
         title_en="Node.js",
         title_ar="Node.js (نود)",
         keywords=["node", "نود", "express", "اكسبرس", "إكسبريس", "javascript backend"],
@@ -247,6 +281,7 @@ _STACKS: List[StackProfile] = [
     ),
     StackProfile(
         key="android",
+        tier="mobile",
         title_en="Android (Kotlin)",
         title_ar="Android native (Kotlin)",
         keywords=["android", "أندرويد", "اندرويد", "kotlin", "كوتلن", "كوتلين"],
@@ -282,6 +317,7 @@ _STACKS: List[StackProfile] = [
     ),
     StackProfile(
         key="flutter",
+        tier="mobile",
         title_en="Flutter",
         title_ar="Flutter (فلاتر)",
         keywords=["flutter", "فلاتر", "فلتر", "dart", "دارت", "موبايل", "تطبيق موبايل", "mobile app"],
@@ -372,6 +408,37 @@ def detect_stack(text: str) -> str:
     return DEFAULT_STACK
 
 
+def detect_stacks(text: str) -> List[str]:
+    """Every team a run needs (M49). Returns [backend, frontend] when the
+    idea names a backend framework AND a frontend framework - the two teams
+    then build one deliverable together, backend exposing a JSON API. Any
+    other case returns a single-element list whose entry is exactly what
+    detect_stack() would have picked (registry order preserved)."""
+    haystack = (text or "").lower()
+    hits = [p.key for p in _STACKS if any(k in haystack for k in p.keywords)]
+    if not hits:
+        return [DEFAULT_STACK]
+    backends = [k for k in hits if STACKS[k].tier in ("backend", "fullstack")]
+    frontends = [k for k in hits if STACKS[k].tier == "frontend"]
+    if backends and frontends:
+        return [backends[0], frontends[0]]
+    return [hits[0]]
+
+
+# Word "api" must match on word boundaries: "capital" carries "api" inside
+# it and must never flip a run into API mode.
+_API_MODE_RE = re.compile(
+    r"\b(api|backend|back[- ]end|rest\s+api|restful)\b"
+    r"|باك\s*اند|باكند|واجهة\s*برمجية|بدون\s*واجهة|سيرفر",
+    re.IGNORECASE,
+)
+
+
+def detect_api_mode(text: str) -> bool:
+    """True when the idea explicitly asks for a backend-only / API build."""
+    return bool(_API_MODE_RE.search(text or ""))
+
+
 def extract_stack_tag(text: str):
     """Pull a #team tag out of the idea. Returns (stack_key, cleaned_text).
 
@@ -391,8 +458,17 @@ def extract_stack_tag(text: str):
     return key, cleaned
 
 
-def profile_for(key: str) -> StackProfile:
-    return STACKS.get(key) or STACKS[DEFAULT_STACK]
+def profile_for(key: str, api: bool = False) -> StackProfile:
+    profile = STACKS.get(key) or STACKS[DEFAULT_STACK]
+    # API mode swaps in the backend-only roster when the profile defines
+    # one (M49); profiles without an API roster build unchanged.
+    if api and profile.api_members:
+        return dc_replace(
+            profile,
+            members=profile.api_members,
+            prompt_suffix=profile.prompt_suffix + profile.api_suffix,
+        )
+    return profile
 
 
 def valid_stack(key: str) -> bool:
