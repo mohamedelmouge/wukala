@@ -121,6 +121,24 @@ def extract_contract(text: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+# Consensus early-stop for the design debate (M75; ReConcile, Chen et al.,
+# arXiv:2309.13007): discussion stops once the agents agree. Agreement is
+# strict on purpose - the API contract and the declared interfaces must
+# match exactly, and the prose must be near-identical - so a merge that
+# would have caught a real divergence is never skipped.
+_CONSENSUS_JACCARD = 0.9
+
+
+def _token_jaccard(a: str, b: str) -> float:
+    """Word-token Jaccard similarity; two empty texts count as identical."""
+    ta = set(re.findall(r"\w+", (a or "").lower()))
+    tb = set(re.findall(r"\w+", (b or "").lower()))
+    if not ta and not tb:
+        return 1.0
+    union = ta | tb
+    return len(ta & tb) / len(union) if union else 1.0
+
+
 # MetaGPT-style role subscriptions (M53, arXiv:2308.00352): each stage reads
 # only the artifacts its role actually consumes, like a role subscribing to a
 # shared message pool - smaller prompts, less dilution, faster runs. A stage
@@ -937,6 +955,8 @@ class Pipeline:
         extra = [m for m in base_messages[2:]]
         system = base_messages[0]["content"]
 
+        used_model = [model]
+
         def propose(variant: str) -> str:
             msgs: List[Message] = [
                 {
@@ -952,7 +972,7 @@ class Pipeline:
                 {"role": "user", "content": context},
                 *extra,
             ]
-            text, _ = self._chat_with_fallback(
+            text, used_model[0] = self._chat_with_fallback(
                 state, "architect", model, msgs, temperature
             )
             return text
@@ -976,7 +996,7 @@ class Pipeline:
                     ),
                 },
             ]
-            text, _ = self._chat_with_fallback(
+            text, used_model[0] = self._chat_with_fallback(
                 state, "architect", model, msgs, temperature
             )
             return text
@@ -987,8 +1007,50 @@ class Pipeline:
         self.progress("design debate: 2 proposals, 1 exchange round, merge")
         prop_a = propose("A")
         prop_b = propose("B")
+        if self._designs_agree(prop_a, prop_b):
+            debate_doc = (
+                "# Design debate (Du et al., arXiv:2305.14325)\n\n"
+                "## Proposal A (initial)\n" + prop_a + "\n\n"
+                "## Proposal B (initial)\n" + prop_b + "\n\n"
+                "## Consensus reached at proposal stage (ReConcile, "
+                "arXiv:2309.13007)\n"
+                "Both architects independently proposed the same decisions "
+                "(matching contract and interfaces, near-identical prose), "
+                "so the exchange round and the merge call were skipped."
+            )
+            self._save_artifact(
+                state, "design", "04a-design-debate.md", debate_doc
+            )
+            self._activity(
+                state,
+                "نقاش التصميم: المعماريان اتفقوا من أول تصميمين - "
+                "جولة التبادل والدمج اتخطّوا (ReConcile)",
+            )
+            return prop_a, used_model[0]
         upd_a = update(prop_a, prop_b)
         upd_b = update(prop_b, prop_a)
+        if self._designs_agree(upd_a, upd_b):
+            debate_doc = (
+                "# Design debate (Du et al., arXiv:2305.14325)\n\n"
+                "## Proposal A (initial)\n" + prop_a + "\n\n"
+                "## Proposal B (initial)\n" + prop_b + "\n\n"
+                "## Architect A after the debate round\n" + upd_a + "\n\n"
+                "## Architect B after the debate round\n" + upd_b + "\n\n"
+                "## Consensus reached after the exchange round (ReConcile, "
+                "arXiv:2309.13007)\n"
+                "The debated designs converged on the same decisions "
+                "(matching contract and interfaces, near-identical prose), "
+                "so the merge call was skipped."
+            )
+            self._save_artifact(
+                state, "design", "04a-design-debate.md", debate_doc
+            )
+            self._activity(
+                state,
+                "نقاش التصميم: اتفاق بعد جولة التبادل - "
+                "نداء الدمج اتخطّى (ReConcile)",
+            )
+            return upd_a, used_model[0]
         merge_messages: List[Message] = [
             {
                 "role": "system",
@@ -1461,6 +1523,20 @@ class Pipeline:
             if n not in names:
                 names.append(n)
         return names
+
+    def _designs_agree(self, a: str, b: str) -> bool:
+        """Consensus test for the design debate (M75; ReConcile, Chen et
+        al., arXiv:2309.13007). Strict on purpose: the load-bearing
+        decisions (the API contract and the declared interfaces) must
+        match exactly, and the prose must be near-identical (token
+        Jaccard >= _CONSENSUS_JACCARD) before discussion stops."""
+        if extract_contract(a) != extract_contract(b):
+            return False
+        if sorted(self._design_interfaces(a)) != sorted(
+            self._design_interfaces(b)
+        ):
+            return False
+        return _token_jaccard(a, b) >= _CONSENSUS_JACCARD
 
     @staticmethod
     def _undefined_interfaces(names: List[str], build_text: str) -> List[str]:
