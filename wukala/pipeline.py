@@ -915,6 +915,97 @@ class Pipeline:
         self._activity(state, "نقاش التصميم خلص: التصميم النهائي دمج أقوى القرارين")
         return final, model
 
+    # Skeleton-of-thought file expansion (M59): long files degrade when a
+    # small model emits the whole project in one shot, so every substantial
+    # file gets rewritten in its own focused call. Short files are already
+    # complete thoughts and are left as drafted.
+    EXPANSION_MIN_LINES = 30
+    EXPANSION_MAX_FILES = 6
+
+    def _file_expansion_on(self) -> bool:
+        # Costs up to EXPANSION_MAX_FILES extra dev calls per build attempt;
+        # pipeline.file_expansion: false opts out. Skipped for dev teams
+        # (members already write one file each) and during competition.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("file_expansion", True)
+        )
+
+    def _run_file_expansion(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Rewrite each substantial file from the draft build in its own
+        focused call, then reassemble the build output (skeleton-of-thought,
+        Ning et al., arXiv:2307.15337 - M59). The draft is the skeleton;
+        each expansion call has one file as its whole attention budget, the
+        same reason SoT expands skeleton points separately."""
+        files = extract_files(output)
+        targets = [
+            (path, body)
+            for path, body in files
+            if body.count("\n") + 1 >= self.EXPANSION_MIN_LINES
+        ][: self.EXPANSION_MAX_FILES]
+        if not targets:
+            return output, model
+        system = base_messages[0]["content"]
+        context_msgs = [m for m in base_messages[1:]]
+        bodies: Dict[str, str] = {}
+        order: List[str] = []
+        for path, body in files:
+            if path not in bodies:
+                order.append(path)
+            bodies[path] = body
+        expanded: List[str] = []
+        for path, _draft in targets:
+            msgs: List[Message] = [
+                {"role": "system", "content": system},
+                *context_msgs,
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        f"FILE EXPANSION (skeleton-of-thought): `{path}` is "
+                        "the largest, most error-prone part of your draft. "
+                        "Rewrite its COMPLETE final version now: every "
+                        "function finished, every import real, nothing "
+                        "truncated or left as a TODO. Reply with exactly one "
+                        f"```path:{path} code block and no other files."
+                    ),
+                },
+            ]
+            text, model = self._chat_with_fallback(
+                state, "dev", model, msgs, temperature
+            )
+            for new_path, new_body in extract_files(text):
+                if new_path == path:
+                    bodies[path] = new_body
+                    expanded.append(path)
+                    break
+        if not expanded:
+            return output, model
+        rebuilt = (
+            "Implementation expanded file by file (skeleton-of-thought, "
+            "arXiv:2307.15337).\n\n"
+            + "\n\n".join(f"```path:{p}\n{bodies[p]}```" for p in order)
+        )
+        self._save_artifact(
+            state,
+            "build",
+            "05f-file-expansion.md",
+            "# File expansion (skeleton-of-thought, arXiv:2307.15337)\n\n"
+            "Expanded files: " + ", ".join(expanded),
+        )
+        self._activity(
+            state,
+            f"توسيع الملفات: {len(expanded)} ملفات كبيرة اتكتبت لوحدها من "
+            "الأول (skeleton-of-thought)",
+        )
+        return rebuilt, model
+
     def _self_refine_on(self) -> bool:
         # Self-refine on the build output (M56). Costs 2 extra dev calls per
         # build attempt; pipeline.self_refine: false opts out. Skipped
@@ -1347,6 +1438,15 @@ class Pipeline:
             else:
                 output, model = self._chat_with_fallback(
                     state, role_key, model, messages, temperature, on_chunk=on_chunk
+                )
+            if (
+                stage == "build"
+                and not competition
+                and self._dev_count() == 1
+                and self._file_expansion_on()
+            ):
+                output, model = self._run_file_expansion(
+                    state, output, messages, model, temperature
                 )
             if stage == "build" and not competition and self._self_refine_on():
                 output, model = self._run_self_refine(
