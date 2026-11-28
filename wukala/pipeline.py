@@ -997,6 +997,105 @@ class Pipeline:
             self.config.raw.get("pipeline", {}).get("file_expansion", True)
         )
 
+    def _traceability_on(self) -> bool:
+        # Requirements traceability gate (ReqToCode, arXiv:2603.13999 -
+        # M66): zero calls when every backlog item is traced in the design,
+        # one targeted revision call when drift is found.
+        # pipeline.traceability: false opts out.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("traceability", True)
+        )
+
+    TRACE_FILE = "04c-traceability.md"
+
+    @staticmethod
+    def _backlog_ids(sprint_text: str) -> List[str]:
+        """Tagged backlog ids ('#1', '#2', ...) in first-appearance order.
+
+        The scrum master tags each story with a stable id; tags are
+        language-neutral and never collide with numbered report sections,
+        so the gate works on Arabic and English plans alike."""
+        ids: List[str] = []
+        for n in re.findall(r"#(\d+)", sprint_text):
+            tag = "#" + n
+            if tag not in ids:
+                ids.append(tag)
+        return ids
+
+    def _run_traceability_gate(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Verify the design traces every numbered backlog item, and revise
+        it locally when it does not (requirements traceability embedded at
+        generation time, ReqToCode, arXiv:2603.13999 - M66). Item numbers
+        are language-neutral, so the check works on Arabic and English
+        plans alike, and it is fully local: zero model calls when coverage
+        is complete. Drift caught here costs one revision; drift caught
+        after the build costs a whole build+review round. A run is never
+        blocked: whatever stays missing is recorded in 04c and the run
+        goes on."""
+        sprint = _artifact_text(state, "sprint")
+        ids = self._backlog_ids(sprint)
+        if not ids:
+            return output, model
+        cited = {"#" + n for n in re.findall(r"#(\d+)", output)}
+        missing = [i for i in ids if i not in cited]
+        revised = False
+        if missing:
+            rev_msgs = base_messages + [
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "TRACEABILITY CHECK FAILED (requirements "
+                        "traceability). Your design does not trace backlog "
+                        "items " + ", ".join(missing) + " to any file or "
+                        "interface. Extend the design so every backlog item "
+                        "is delivered, and end with a TRACEABILITY section "
+                        "mapping every #n item to the file or interface "
+                        "that implements it. Keep everything else as is."
+                    ),
+                },
+            ]
+            self._activity(
+                state,
+                "بوابة التتبع: التصميم مش بيغطي "
+                + ", ".join(missing)
+                + " - المعماري بيراجع",
+            )
+            text, model = self._chat_with_fallback(
+                state, "architect", model, rev_msgs, temperature
+            )
+            if text.strip():
+                output = text
+                revised = True
+                cited = {"#" + n for n in re.findall(r"#(\d+)", output)}
+                missing = [i for i in ids if i not in cited]
+        lines = [
+            "# Requirements traceability (ReqToCode, arXiv:2603.13999)",
+            "",
+        ]
+        for i in ids:
+            lines.append(f"- {i}: {'covered' if i in cited else 'MISSING'}")
+        lines += ["", "Design revised by the gate: " + ("yes" if revised else "no")]
+        self._save_artifact(state, "design", self.TRACE_FILE, "\n".join(lines))
+        if missing:
+            self._activity(
+                state,
+                "بوابة التتبع: لسه ناقص " + ", ".join(missing)
+                + " بعد المراجعة - مسجل في 04c ومكملين",
+            )
+        elif revised:
+            self._activity(state, "بوابة التتبع: التصميم بيغطي كل العناصر بعد المراجعة")
+        else:
+            self._activity(state, "بوابة التتبع: كل عناصر الباك لوج متغطية")
+        return output, model
+
     def _targeted_verification_on(self) -> bool:
         # AST-targeted verification questions on the build (CTV,
         # arXiv:2405.13932 - M63). 1 answer call + at most 1 repair call
@@ -1660,6 +1759,10 @@ class Pipeline:
                 and self._targeted_verification_on()
             ):
                 output, model = self._run_targeted_verification(
+                    state, output, messages, model, temperature
+                )
+            if stage == "design" and self._traceability_on():
+                output, model = self._run_traceability_gate(
                     state, output, messages, model, temperature
                 )
             rec.model = model

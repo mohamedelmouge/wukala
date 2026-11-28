@@ -35,6 +35,7 @@ FAST_FLAGS = {
     "task_decomposition": False,  # 1 scrum-master call off
     "memory_cards": False,        # 1 reporter call off
     "targeted_verification": False,  # 1-2 dev calls off
+    "traceability": False,        # design coverage check + possible revision off
 }
 
 
@@ -83,7 +84,7 @@ def run_smoke(
         config.raw.setdefault("pipeline", {}).update(FAST_FLAGS)
         out("وضع --fast: المزايا الإضافية مقفولة للفحص السريع (نقاش التصميم، "
             "تحقق المراجعة، تصويت الحكم، المراجعة الذاتية، توسيع الملفات، "
-            "تقسيم المهام، بطاقة الذاكرة، أسئلة التحقق الموجهة)")
+            "تقسيم المهام، بطاقة الذاكرة، أسئلة التحقق الموجهة، بوابة التتبع)")
 
     out(f"الفكرة: {idea}")
     out("الكود المتولّد مش بيتشغّل أثناء الفحص (الأمان الافتراضي).")

@@ -76,8 +76,9 @@ ROLES: List[Role] = [
         + " You are the Scrum Master. Given the user stories, produce the "
         "sprint plan with EXACTLY these parts: "
         "1. Sprint goal: one sentence, testable at the end of the sprint. "
-        "2. Ordered backlog: a numbered list of the stories; for each give a "
-        "size (S/M/L) and any dependency on another story ('depends on #2'). "
+        "2. Ordered backlog: the stories tagged with stable ids, one per "
+        "line: '#1: <story> (S/M/L)'. Note dependencies the same way "
+        "('depends on #2'). "
         "3. Risk note: the single most likely thing to make this sprint fail "
         "and how the team should handle it. "
         "Keep it tight: this plan is read by the architect and developers "
@@ -98,6 +99,8 @@ ROLES: List[Role] = [
         "endpoints, with types. "
         "4. Explicit simplifications: what a bigger team would build that you "
         "deliberately are not building. "
+        "5. Traceability: for each numbered backlog item (#1, #2, ...), one "
+        "line naming the file or interface that delivers it. "
         "Rule: the smallest design that satisfies every acceptance criterion "
         "wins. The developers implement exactly your file plan.",
     ),
