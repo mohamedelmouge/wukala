@@ -98,6 +98,12 @@ def run_detail(request, run_id: str):
     state = _load_state(run_id)
     if not state:
         return _not_found()
+    try:  # best-effort: keep the admin mirror (M85) warm on reads
+        from .runsdb.sync import sync_run
+
+        sync_run(state)
+    except Exception:
+        pass  # the files stay canonical; a missing DB never breaks the API
     return JsonResponse(_run_detail(state))
 
 
