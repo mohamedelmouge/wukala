@@ -105,6 +105,7 @@ def _artifact_text(state: RunState, stage: str) -> str:
 
 
 REFLECTIONS_FILE = "05c-reflections.md"
+DECOMP_FILE = "05d-task-decomposition.md"
 
 _CONTRACT_RE = re.compile(r"```contract\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 
@@ -772,6 +773,55 @@ class Pipeline:
         self._activity(state, "نقاش التصميم خلص: التصميم النهائي دمج أقوى القرارين")
         return final, model
 
+    def _task_decomp_on(self) -> bool:
+        # Least-to-most task decomposition (M55). Costs 1 scrum-master call
+        # per run (the plan is reused across fix rounds);
+        # pipeline.task_decomposition: false opts out.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("task_decomposition", True)
+        )
+
+    def _run_task_decomposition(
+        self, state: RunState, model: str, temperature: float
+    ) -> str:
+        """Break the build into ordered subtasks before any code is written
+        (least-to-most prompting, Zhou et al., arXiv:2205.10625 - M55). The
+        scrum master decomposes once per run; the plan is kept in
+        05d-task-decomposition.md and injected into every build attempt, so
+        the dev team implements foundations first instead of emitting all
+        files in one unordered shot."""
+        role = ROLE_BY_KEY["scrum_master"]
+        msgs: List[Message] = [
+            {"role": "system", "content": role.system_prompt},
+            {"role": "user", "content": _context(state, upto="build")},
+            {
+                "role": "user",
+                "content": (
+                    "TASK DECOMPOSITION - least-to-most (Zhou et al., "
+                    "arXiv:2205.10625). Before the team writes any code, "
+                    "break this build into 3-7 ORDERED subtasks, shared "
+                    "foundations first, each naming the exact files it "
+                    "produces. The developers will implement them strictly "
+                    "in this order, each subtask building on the previous "
+                    "ones. Reply with the numbered subtask list only."
+                ),
+            },
+        ]
+        self._activity(
+            state,
+            "السكرم ماستر بيقسّم البناء لمهام صغيرة مرتبة (least-to-most)",
+        )
+        text, _ = self._chat_with_fallback(
+            state, "scrum_master", model, msgs, temperature
+        )
+        self._save_artifact(
+            state,
+            "build",
+            DECOMP_FILE,
+            "# Task decomposition (least-to-most, arXiv:2205.10625)\n\n" + text,
+        )
+        return text
+
     def _reflect(self, state: RunState, kind: str, signal: str) -> None:
         """Verbal self-reflection after a failed attempt (Reflexion, Shinn
         et al., arXiv:2303.11366 - M51): distill 2-4 concrete lessons and
@@ -1001,6 +1051,30 @@ class Pipeline:
                         "no code was run; these come from reading the code like a "
                         "compiler front-end. Fix the referenced interfaces):\n"
                         + gate_report_path.read_text(encoding="utf-8"),
+                    }
+                )
+        if stage == "build" and self._task_decomp_on():
+            # Least-to-most (M55): decompose once per run, then reuse the
+            # saved plan on every fix round instead of paying a call per
+            # attempt.
+            decomp_path = state.dir / DECOMP_FILE
+            if decomp_path.exists():
+                decomp = decomp_path.read_text(encoding="utf-8")
+            else:
+                decomp = self._run_task_decomposition(
+                    state,
+                    self.config.model_for("scrum_master"),
+                    self.config.temperature_for("scrum_master"),
+                )
+            if decomp:
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "TASK PLAN - implement the subtasks in this exact "
+                            "order, each one fully working before the next "
+                            "(least-to-most decomposition):\n" + decomp
+                        ),
                     }
                 )
         if self._code_map_on():
