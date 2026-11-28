@@ -29,7 +29,11 @@ heuristic and not worth burning fix rounds on).
 from __future__ import annotations
 
 import ast
+import json
 import re
+import shutil
+import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
@@ -544,3 +548,439 @@ def stub_functions(files) -> List[Tuple[str, str]]:
             if _is_stub_body(node.body):
                 stubs.append((path, node.name))
     return stubs
+
+
+
+# ---------------------------------------------------------------------------
+# M81: Mohamed's 7-point security checklist (OWASP Top 10,
+# https://owasp.org/www-project-top-ten/). A fully local static scan of the
+# generated project's security POSTURE: (1) hardcoded secrets belong in env
+# files, (2) object-level authorization - one user must never read another
+# user's rows, (3) server-side input validation, (4) parameterized SQL
+# only, no string-built queries, (5) pinned dependencies, (6) DEBUG off in
+# production so no error details leak, (7) security testing - semgrep,
+# pip-audit and OWASP ZAP run as OPTIONAL steps only when already
+# installed. M72's steering gate flags dangerous CALLS (eval, shell=True,
+# pickle...); this gate checks posture, and the two never overlap.
+# Runtime-posture checks cite CWE-614 (sensitive cookie without the
+# Secure attribute), CWE-352 (CSRF) and CWE-770 (missing resource
+# throttling) - verified at cwe.mitre.org.
+
+
+@dataclass
+class SecurityFinding:
+    check: str       # stable id, e.g. "hardcoded_secret"
+    path: str
+    line: int
+    message: str     # English - feeds the dev repair prompt
+    message_ar: str  # Egyptian Arabic - feeds the client report
+
+    def render(self) -> str:
+        return f"[{self.check}] {self.path}:{self.line}: {self.message}"
+
+
+_SECRET_NAME_RE = re.compile(
+    r"(?i)(^|_)(SECRET(_KEY)?|PASSWORD|PASSWD|API_?KEY|ACCESS_?TOKEN|"
+    r"AUTH_?TOKEN|PRIVATE_?KEY|DB_?PASS(WORD)?|TOKEN)($|_)"
+)
+_REQUEST_DATA_RE = re.compile(r"\brequest\.(POST|GET|data|body|FILES)\b")
+_VALIDATION_RE = re.compile(
+    r"\bForm\b|Serializer|is_valid|cleaned_data|form_class|serializer_class"
+    r"|BaseModel"
+)
+_OBJECTS_RE = re.compile(r"\.objects\.(all|filter|get)\(")
+_USER_FK_RE = re.compile(r"ForeignKey\([^)]*User")
+_ENV_USE_RE = re.compile(r"\bos\.environ\b|\bos\.getenv\b|\benviron\.get\(")
+_CSRF_FORM_RE = re.compile(r"<form[^>]*method\s*=\s*['\"]?post", re.I)
+_THROTTLE_RE = re.compile(r"throttl|ratelimit|rate_limit", re.I)
+_SECURE_FLAG_NAMES = (
+    "SESSION_COOKIE_SECURE", "CSRF_COOKIE_SECURE", "SECURE_SSL_REDIRECT"
+)
+_ENDPOINT_HINT_RE = re.compile(
+    r"rest_framework|@api_view|APIView|urlpatterns"
+)
+
+
+def _is_test_module(path: str) -> bool:
+    name = Path(path).name
+    return name.startswith("test_") or name.endswith("_test.py")
+
+
+def _secret_literal(value) -> bool:
+    return (
+        isinstance(value, ast.Constant)
+        and isinstance(value.value, str)
+        and bool(value.value.strip())
+    )
+
+
+def _dynamic_str(node) -> bool:
+    """True when a SQL argument is built from strings at runtime."""
+    if isinstance(node, ast.JoinedStr):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mod, ast.Add)):
+        return True
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "format"
+    ):
+        return True
+    return False
+
+
+def _security_python(path: str, tree: ast.AST) -> List[SecurityFinding]:
+    out: List[SecurityFinding] = []
+
+    def add(check: str, line: int, message: str, message_ar: str) -> None:
+        out.append(SecurityFinding(check, path, line, message, message_ar))
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = (
+                node.targets if isinstance(node, ast.Assign) else [node.target]
+            )
+            value = node.value
+            for target in targets:
+                if not isinstance(target, ast.Name):
+                    continue
+                if _SECRET_NAME_RE.search(target.id) and _secret_literal(value):
+                    add(
+                        "hardcoded_secret", node.lineno,
+                        f"{target.id} is a hardcoded secret - read it from "
+                        "os.environ and document it in .env.example",
+                        f"{target.id} سر مكتوب في الكود - لازم يتقري من "
+                        "متغير بيئة ويتوثق في .env.example",
+                    )
+                if (
+                    target.id == "DEBUG"
+                    and isinstance(value, ast.Constant)
+                    and value.value is True
+                ):
+                    add(
+                        "debug_on", node.lineno,
+                        "DEBUG = True leaks full error details in "
+                        "production - read it from the environment, "
+                        "default False",
+                        "DEBUG شغال - في الإنتاج ده بيسرّب تفاصيل الأخطاء؛ "
+                        "خليه False افتراضيًا ويتقري من البيئة",
+                    )
+                if target.id == "ALLOWED_HOSTS" and isinstance(value, ast.List):
+                    if not value.elts:
+                        add(
+                            "allowed_hosts_empty", node.lineno,
+                            "ALLOWED_HOSTS is empty - Django refuses every "
+                            "request when DEBUG is off; read the hosts from "
+                            "the environment",
+                            "ALLOWED_HOSTS فاضية - جانجو هيرفض كل الطلبات "
+                            "لما DEBUG يتقفل",
+                        )
+                    elif any(
+                        isinstance(e, ast.Constant) and e.value == "*"
+                        for e in value.elts
+                    ):
+                        add(
+                            "allowed_hosts_wildcard", node.lineno,
+                            "ALLOWED_HOSTS allows every host - list the "
+                            'real domains instead of "*"',
+                            "ALLOWED_HOSTS مفتوحة لأي دومين - اكتب "
+                            "الدومينات الحقيقية",
+                        )
+                if (
+                    target.id in _SECURE_FLAG_NAMES
+                    and isinstance(value, ast.Constant)
+                    and value.value is False
+                ):
+                    add(
+                        "secure_flag_off", node.lineno,
+                        f"{target.id} is disabled - session and CSRF "
+                        "cookies and the HTTPS redirect must be Secure "
+                        "in production (CWE-614)",
+                        f"{target.id} متقفلة - الكوكيز والتحويل لـ "
+                        "HTTPS لازم يبقوا مفعّلين في الإنتاج",
+                    )
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for dec in node.decorator_list:
+                dec_name = (
+                    dec.attr if isinstance(dec, ast.Attribute)
+                    else dec.id if isinstance(dec, ast.Name) else ""
+                )
+                if dec_name == "csrf_exempt":
+                    add(
+                        "csrf_exempt", node.lineno,
+                        "@csrf_exempt disables Django's CSRF protection "
+                        "on this view (CWE-352) - remove it unless the "
+                        "endpoint is a verified webhook guarded by a "
+                        "shared secret",
+                        "csrf_exempt شايل حماية CSRF عن الفيو ده - "
+                        "متتشالش إلا لو ويب هوك موثق بسر مشترك",
+                    )
+        elif isinstance(node, ast.Dict):
+            for k, v in zip(node.keys, node.values):
+                if (
+                    isinstance(k, ast.Constant)
+                    and isinstance(k.value, str)
+                    and _SECRET_NAME_RE.search(k.value)
+                    and _secret_literal(v)
+                ):
+                    add(
+                        "hardcoded_secret", node.lineno,
+                        f'"{k.value}" holds a hardcoded secret - read it '
+                        "from os.environ",
+                        f'"{k.value}" سر مكتوب في الكود - خليه في متغير بيئة',
+                    )
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            attr = node.func.attr
+            if (
+                attr in ("execute", "executemany", "raw")
+                and node.args
+                and _dynamic_str(node.args[0])
+            ):
+                add(
+                    "string_sql", node.lineno,
+                    f"{attr}() builds SQL with string formatting - use "
+                    "parameterized queries (%s placeholders with a params "
+                    "tuple) so no input ever reaches SQL as text",
+                    "استعلام SQL متبني بالنصوص - لازم استعلامات معاملية "
+                    "(placeholders) عشان مدخلش حقن SQL",
+                )
+            elif attr == "extra":
+                add(
+                    "string_sql", node.lineno,
+                    ".extra() injects raw SQL fragments - express the "
+                    "query with the ORM or parameterized raw SQL",
+                    "دالة .extra() بتدخّل SQL خام - استخدم الـ ORM أو "
+                    "استعلام معاملي",
+                )
+    return out
+
+
+def security_checklist(files) -> List[SecurityFinding]:
+    """The 7-point scan over (path, body) pairs as extract_files returns
+    them. Test modules are skipped (tests legitimately hold fake
+    credentials); unparseable files are skipped (the gate's syntax check
+    owns those)."""
+    findings: List[SecurityFinding] = []
+    uses_env = False
+    has_env_example = False
+    user_owned = False
+    py_files: List[Tuple[str, str]] = []
+    trees: Dict[str, ast.AST] = {}
+    for path, body in files:
+        name = Path(path).name
+        if name in (".env", "env"):
+            findings.append(SecurityFinding(
+                "env_file_committed", path, 0,
+                "a real .env file must never ship - secrets live on the "
+                "machine only; ship .env.example instead",
+                "ملف .env حقيقي اتولّد - ده ميتسلّمش أبدًا؛ المفروض "
+                ".env.example بس",
+            ))
+        if name in (".env.example", "env.example"):
+            has_env_example = True
+        if not name.endswith(".py") or _is_test_module(path):
+            continue
+        py_files.append((path, body))
+        if _ENV_USE_RE.search(body):
+            uses_env = True
+        if _USER_FK_RE.search(body):
+            user_owned = True
+        try:
+            trees[path] = ast.parse(body)
+        except SyntaxError:
+            continue  # the static gate owns syntax errors
+
+    for path, body in py_files:
+        tree = trees.get(path)
+        if tree is None:
+            continue
+        findings.extend(_security_python(path, tree))
+        first_req = None
+        for i, line in enumerate(body.splitlines(), 1):
+            if _REQUEST_DATA_RE.search(line):
+                first_req = i
+                break
+        if first_req is not None and not _VALIDATION_RE.search(body):
+            findings.append(SecurityFinding(
+                "unvalidated_input", path, first_req,
+                "request data is used with no Form/Serializer validation "
+                "- validate everything on the server, never trust the "
+                "client",
+                "بيانات جاية من الطلب مستخدمة من غير تحقق في السيرفر - "
+                "لازم Form أو Serializer",
+            ))
+        if (
+            user_owned
+            and "request" in body
+            and "request.user" not in body
+            and _OBJECTS_RE.search(body)
+        ):
+            line_no = next(
+                i
+                for i, line in enumerate(body.splitlines(), 1)
+                if _OBJECTS_RE.search(line)
+            )
+            findings.append(SecurityFinding(
+                "missing_owner_filter", path, line_no,
+                "querysets are not filtered by request.user - with "
+                "user-owned models in the project, one user could read "
+                "another user's rows (broken object-level authorization)",
+                "الاستعلامات مش متفلترة بالمستخدم الحالي - ممكن مستخدم "
+                "يوصل لداتا مستخدم تاني",
+            ))
+
+    for path, body in files:
+        name = Path(path).name.lower()
+        if name.startswith("requirements") and name.endswith(".txt"):
+            unpinned = []
+            for i, line in enumerate(body.splitlines(), 1):
+                s = line.strip()
+                if not s or s.startswith(("#", "-", "git", "http", ".")):
+                    continue
+                if "==" not in s and " @ " not in s:
+                    unpinned.append((i, s))
+            for i, s in unpinned[:5]:
+                findings.append(SecurityFinding(
+                    "unpinned_dep", path, i,
+                    f'dependency "{s}" is not pinned - pin with == so '
+                    "builds are reproducible and every version is "
+                    "reviewed",
+                    f'المكتبة "{s}" من غير رقم نسخة مثبت - ثبّتها بـ ==',
+                ))
+            if len(unpinned) > 5:
+                findings.append(SecurityFinding(
+                    "unpinned_dep", path, 0,
+                    f"... and {len(unpinned) - 5} more unpinned "
+                    "dependencies",
+                    f"... و {len(unpinned) - 5} مكتبة تانية من غير "
+                    "تثبيت نسخة",
+                ))
+
+    has_throttling = any(_THROTTLE_RE.search(body) for _, body in files)
+    has_endpoints = False
+    for path, body in files:
+        name = Path(path).name.lower()
+        if name.endswith((".html", ".htm")):
+            if _CSRF_FORM_RE.search(body) and "csrf_token" not in body:
+                findings.append(SecurityFinding(
+                    "missing_csrf_token", path, 0,
+                    "a POST form without {% csrf_token %} - CSRF "
+                    "protection is missing (CWE-352)",
+                    "فورم POST من غير csrf_token - حماية CSRF مش موجودة",
+                ))
+        if name.endswith(".py") and (
+            name in ("views.py", "urls.py", "api.py")
+            or _ENDPOINT_HINT_RE.search(body)
+        ):
+            has_endpoints = True
+    if has_endpoints and not has_throttling:
+        findings.append(SecurityFinding(
+            "no_rate_limiting", "project", 0,
+            "no rate limiting found - public endpoints can be abused "
+            "without throttling (CWE-770). DRF: "
+            "DEFAULT_THROTTLE_CLASSES; plain Django: django-ratelimit "
+            "(pinned) or middleware. Advisory: recorded, not "
+            "auto-repaired - the right mechanism depends on the "
+            "framework in play",
+            "مفيش تحديد لمعدل الطلبات - الاندبوينتس العامة ممكن "
+            "تتضرب من غير throttling. ملاحظة استرشادية بتتسجل بس",
+        ))
+
+    if uses_env and not has_env_example:
+        findings.append(SecurityFinding(
+            "missing_env_example", ".env.example", 0,
+            "environment variables are read but no .env.example "
+            "documents them - add one listing every variable with a "
+            "placeholder value",
+            "فيه متغيرات بيئة مستخدمة من غير ملف .env.example يشرحها",
+        ))
+    return findings
+
+
+def optional_security_scanners(files) -> List[str]:
+    """Point 7 of the checklist: real security tooling, run ONLY when the
+    tool is already installed (never installed on demand), always
+    bounded, and its failure never breaks a run. semgrep runs against the
+    bundled local ruleset (wukala/vendor/semgrep-wukala.yml, no registry
+    access); pip-audit checks the pinned requirements against its
+    advisory database; OWASP ZAP needs a running app, so it is a
+    recorded recommendation, never executed here."""
+    lines: List[str] = []
+    rules = Path(__file__).resolve().parent / "vendor" / "semgrep-wukala.yml"
+    if shutil.which("semgrep") and rules.exists():
+        try:
+            with tempfile.TemporaryDirectory(prefix="wukala-semgrep-") as tmp:
+                count = 0
+                for path, body in files:
+                    if not path.endswith(".py"):
+                        continue
+                    target = Path(tmp) / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(body, encoding="utf-8")
+                    count += 1
+                if count:
+                    proc = subprocess.run(
+                        ["semgrep", "scan", "--config", str(rules),
+                         "--json", "--quiet", "--metrics", "off", tmp],
+                        capture_output=True, text=True, timeout=90,
+                    )
+                    data = json.loads(proc.stdout or "{}")
+                    results = data.get("results", [])
+                    lines.append(
+                        "semgrep (bundled local rules): "
+                        f"{len(results)} finding(s)"
+                    )
+                    for r in results[:10]:
+                        start = r.get("start", {})
+                        lines.append(
+                            f"  - {r.get('path')}:{start.get('line')}: "
+                            f"{r.get('check_id')}"
+                        )
+                else:
+                    lines.append("semgrep: no python files to scan")
+        except Exception as exc:  # timeout, parse and OS errors
+            lines.append(f"semgrep: unavailable ({type(exc).__name__})")
+    else:
+        lines.append("semgrep: not installed - skipped (optional tool)")
+
+    reqs = next(
+        (
+            body
+            for p, body in files
+            if Path(p).name.lower().startswith("requirements")
+            and p.endswith(".txt")
+        ),
+        None,
+    )
+    if shutil.which("pip-audit") and reqs:
+        try:
+            with tempfile.TemporaryDirectory(prefix="wukala-pipaudit-") as tmp:
+                req_path = Path(tmp) / "requirements.txt"
+                req_path.write_text(reqs, encoding="utf-8")
+                proc = subprocess.run(
+                    ["pip-audit", "-r", str(req_path),
+                     "--progress-spinner", "off"],
+                    capture_output=True, text=True, timeout=120,
+                )
+                tail = (proc.stdout + proc.stderr).strip().splitlines()
+                summary = tail[-1] if tail else "no output"
+                lines.append(f"pip-audit: {summary}")
+        except Exception as exc:
+            lines.append(f"pip-audit: unavailable ({type(exc).__name__})")
+    else:
+        lines.append(
+            "pip-audit: not installed or no requirements file - skipped "
+            "(optional tool)"
+        )
+
+    if shutil.which("zaproxy") or shutil.which("zap.sh"):
+        lines.append(
+            "OWASP ZAP detected: after deploying, run a baseline scan "
+            "against the running app (zap-baseline.py -t <url>)"
+        )
+    else:
+        lines.append(
+            "OWASP ZAP: not installed - run a baseline scan after "
+            "deploy when available (optional tool)"
+        )
+    return lines

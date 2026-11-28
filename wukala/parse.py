@@ -27,7 +27,11 @@ _SAFE_PATH_RE = re.compile(r"^[\w./-]+$")
 
 
 def _sanitize(path: str) -> str:
-    path = path.strip().lstrip("./")
+    # M81: keep dotfiles (.env.example survives); still no traversal,
+    # no absolute paths.
+    path = path.strip().lstrip("/")
+    while path.startswith("./"):
+        path = path[2:]
     if not path or ".." in path.split("/") or not _SAFE_PATH_RE.match(path):
         return "unnamed.txt"
     return path

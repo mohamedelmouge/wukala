@@ -141,10 +141,16 @@ def _fake_docker_run(monkeypatch):
         stderr = ""
 
     monkeypatch.setattr(pipeline_mod.shutil, "which", lambda name: "/usr/bin/docker")
-    monkeypatch.setattr(
-        pipeline_mod.subprocess, "run",
-        lambda cmd, **kw: (calls.append(cmd), Proc())[1],
-    )
+
+    def _run(cmd, **kw):
+        # M81: the security checklist's optional scanners (semgrep etc.)
+        # also see "installed" tools under this fake; only record the
+        # docker runner's own argv.
+        if "docker" in str(cmd[0]):
+            calls.append(cmd)
+        return Proc()
+
+    monkeypatch.setattr(pipeline_mod.subprocess, "run", _run)
     return calls
 
 

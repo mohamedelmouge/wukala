@@ -1,0 +1,33 @@
+# M81: bundled local ruleset for the optional semgrep step (point 7 of
+# Mohamed's security checklist). Fully offline - no registry access.
+rules:
+  - id: wukala.python.debug-on
+    languages: [python]
+    severity: WARNING
+    message: DEBUG = True must be off in production
+    patterns:
+      - pattern: DEBUG = True
+  - id: wukala.python.hardcoded-secret-key
+    languages: [python]
+    severity: ERROR
+    message: hardcoded SECRET_KEY - read it from the environment
+    patterns:
+      - pattern: SECRET_KEY = "..."
+  - id: wukala.python.requests-verify-false
+    languages: [python]
+    severity: WARNING
+    message: TLS verification disabled (verify=False)
+    patterns:
+      - pattern: requests.$F(..., verify=False, ...)
+  - id: wukala.python.shell-true
+    languages: [python]
+    severity: WARNING
+    message: subprocess with shell=True
+    patterns:
+      - pattern: subprocess.$F(..., shell=True, ...)
+  - id: wukala.python.fstring-sql
+    languages: [python]
+    severity: ERROR
+    message: f-string SQL - use parameterized queries
+    patterns:
+      - pattern: $C.execute(f"...", ...)

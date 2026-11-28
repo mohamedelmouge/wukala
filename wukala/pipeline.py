@@ -50,6 +50,8 @@ from .verifq import parse_answers, render_questions, targeted_questions
 from .staticgate import analyze as gate_analyze
 from .staticgate import shallow_test_functions
 from .staticgate import stub_functions
+from .staticgate import security_checklist
+from .staticgate import optional_security_scanners
 from .staticgate import errors_only as gate_errors
 from .staticgate import format_report as gate_format
 from .runmem import build_memory_context
@@ -188,6 +190,18 @@ def _context(state: RunState, upto: str) -> str:
             text = _artifact_text(state, stage)
         if text:
             parts.append(f"{labels[stage]}:\n{text}")
+    if upto == "report":
+        # M81: the client report summarizes the security posture too.
+        sec = []
+        for name in ("05o-security-checklist.md", "05k-security-steering.md"):
+            sec_path = state.dir / name
+            if sec_path.exists():
+                sec.append(sec_path.read_text(encoding="utf-8"))
+        if sec:
+            parts.append(
+                "SECURITY GATE RESULTS (summarize briefly in Arabic in "
+                "the client report):\n" + "\n\n".join(sec)
+            )
     return "\n\n".join(parts)
 
 
@@ -2005,6 +2019,10 @@ class Pipeline:
         return output, model
 
     SEC_STEER_FILE = "05k-security-steering.md"
+    SEC_CHECKLIST_FILE = "05o-security-checklist.md"
+    # M81: checks that are recorded but never sent to the repair
+    # call - the right fix depends on the framework in play.
+    ADVISORY_SEC_CHECKS = frozenset({"no_rate_limiting"})
 
     @staticmethod
     def _security_alerts(path: str, content: str) -> List[Tuple[str, int, str]]:
@@ -2096,6 +2114,17 @@ class Pipeline:
         # pipeline.security_steering: false opts out.
         return bool(
             self.config.raw.get("pipeline", {}).get("security_steering", True)
+        )
+
+    def _security_checklist_on(self) -> bool:
+        # Mohamed's 7-point security checklist on the build output (M81,
+        # OWASP Top 10): secrets in env files, object-level
+        # authorization, server-side input validation, parameterized
+        # SQL, pinned dependencies, DEBUG off, optional security
+        # tooling. Fully local scan + one bounded repair; never blocks
+        # a run. pipeline.security_checklist: false opts out.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("security_checklist", True)
         )
 
     def _test_depth_on(self) -> bool:
@@ -2304,6 +2333,178 @@ class Pipeline:
                 state,
                 "فحص الدوال الفاضية: لسه فيه دوال فاضية بعد الإصلاح - "
                 "متسجلة في 05n-stub-check.md",
+            )
+        return output, model
+
+    def _run_security_checklist(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+        role_key: str,
+    ):
+        """Mohamed's 7-point security checklist on the build output
+        (OWASP Top 10 - M81): (1) secrets in env files, (2) object-level
+        authorization, (3) server-side input validation, (4)
+        parameterized SQL only, (5) pinned dependencies, (6) DEBUG off
+        in production, (7) optional security tooling when installed.
+        M72's steering gate flags dangerous CALLS (eval, shell=True...);
+        this gate checks the project's security POSTURE - the two never
+        overlap. Fully local scan, one bounded dev repair, never blocks
+        a run: whatever stays flagged is recorded in
+        05o-security-checklist.md with an Arabic summary the client
+        report picks up. The artifact is always written, even when
+        clean, so the report can carry the security line."""
+        files = extract_files(output)
+        findings = security_checklist(files) if files else []
+        repaired: List[str] = []
+        to_fix = [
+            f for f in findings if f.check not in self.ADVISORY_SEC_CHECKS
+        ]
+        remaining = to_fix
+        if to_fix:
+            detail = "\n".join(f.render() for f in to_fix)
+            self._activity(
+                state,
+                f"فحص الأمان: {len(findings)} ملاحظة من قايمة OWASP - "
+                "المطور بيصلح",
+            )
+            system = base_messages[0]["content"]
+            context_msgs = [m for m in base_messages[1:]]
+            fix_msgs: List[Message] = [
+                {"role": "system", "content": system},
+                *context_msgs,
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "SECURITY CHECKLIST (OWASP Top 10). The static "
+                        "scan flagged:\n" + detail + "\n\nFix every "
+                        "finding with the local fix it names: secrets, "
+                        "DEBUG, ALLOWED_HOSTS and database credentials "
+                        "come from os.environ (add a .env.example "
+                        "documenting every variable); SQL is always "
+                        "parameterized; querysets are filtered by "
+                        "request.user; request data is validated with a "
+                        "Form or Serializer; dependencies are pinned "
+                        "with ==. If a flag truly contradicts the task, "
+                        "leave that line and add one comment saying "
+                        "why. Reply with one ```path:<path> block per "
+                        "changed file only - new files such as "
+                        ".env.example are welcome."
+                    ),
+                },
+            ]
+            text, model = self._chat_with_fallback(
+                state, role_key, model, fix_msgs, temperature
+            )
+            bodies: Dict[str, str] = {}
+            order: List[str] = []
+            for path, body in files:
+                if path not in bodies:
+                    order.append(path)
+                bodies[path] = body
+            for new_path, new_body in extract_files(text):
+                if new_path not in bodies:
+                    order.append(new_path)
+                bodies[new_path] = new_body
+                repaired.append(new_path)
+            if repaired:
+                output = re.sub(
+                    r"```path:[^\n]*\n.*?```", "", output, flags=re.DOTALL
+                ).rstrip()
+                output = (
+                    output
+                    + "\n\n"
+                    + "\n\n".join(
+                        f"```path:{p}\n{bodies[p]}```" for p in order
+                    )
+                )
+            files = [(p, bodies[p]) for p in order]
+            remaining = [
+                f
+                for f in security_checklist(files)
+                if f.check not in self.ADVISORY_SEC_CHECKS
+            ]
+        scanners = optional_security_scanners(files)
+        advisories = [
+            f
+            for f in security_checklist(files)
+            if f.check in self.ADVISORY_SEC_CHECKS
+        ] if files else []
+        lines = [
+            "# Security checklist (Mohamed's 7 points, OWASP Top 10)",
+            "",
+            "1. secrets in env files | 2. object-level authorization | "
+            "3. server-side input validation | 4. parameterized SQL "
+            "only | 5. pinned dependencies | 6. DEBUG off in "
+            "production | 7. optional security tooling when installed",
+            "",
+            "## Findings",
+        ]
+        if findings:
+            lines += [f"- {f.render()}" for f in findings]
+        else:
+            lines.append("- (none - the project is clean)")
+        lines += [
+            "",
+            "## Repair",
+            "Repaired files: " + (", ".join(repaired) or "none"),
+            "Remaining after the repair: "
+            + (
+                "none"
+                if not remaining
+                else "; ".join(f.render() for f in remaining)
+            ),
+            "",
+            "## Advisories (recorded, not auto-repaired)",
+        ]
+        if advisories:
+            lines += [f"- {f.render()}" for f in advisories]
+        else:
+            lines.append("- (none)")
+        lines += [
+            "",
+            "## Optional external scanners (run only when installed)",
+        ]
+        lines += ["- " + s for s in scanners]
+        lines += ["", "## ملخص بالعربي"]
+        if remaining:
+            lines += [f"- {f.message_ar}" for f in remaining]
+        elif to_fix:
+            lines.append(
+                f"- كانت فيه {len(to_fix)} ملاحظة أمان واتصلحت كلها "
+                "قبل التسليم"
+            )
+        if advisories:
+            lines += [f"- {f.message_ar}" for f in advisories]
+        if not remaining and not to_fix and not advisories:
+            lines.append(
+                "- فحص الأمان سليم: المشروع عدّى على قايمة OWASP السبع "
+                "نقاط من غير ملاحظات"
+            )
+        self._save_artifact(
+            state, "build", self.SEC_CHECKLIST_FILE, "\n".join(lines)
+        )
+        if remaining:
+            self._activity(
+                state,
+                "فحص الأمان: لسه فيه ملاحظات بعد الإصلاح - متسجلة في "
+                "05o-security-checklist.md",
+            )
+        elif to_fix:
+            self._activity(state, "فحص الأمان: كل الملاحظات اتصلحت")
+        elif advisories:
+            self._activity(
+                state,
+                "فحص الأمان: فيه ملاحظات استرشادية متسجلة في "
+                "05o-security-checklist.md",
+            )
+        else:
+            self._activity(
+                state, "فحص الأمان: المشروع نضيف من قايمة OWASP"
             )
         return output, model
 
@@ -3227,6 +3428,15 @@ class Pipeline:
             ):
                 output, model = self._run_security_steering(
                     state, output, messages, model, temperature
+                )
+            if (
+                stage == "build"
+                and not competition
+                and self._dev_count() == 1
+                and self._security_checklist_on()
+            ):
+                output, model = self._run_security_checklist(
+                    state, output, messages, model, temperature, role_key
                 )
             if (
                 stage == "build"
