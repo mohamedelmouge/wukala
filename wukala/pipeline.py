@@ -252,6 +252,26 @@ def _phantom_report_paths(report_text: str, real_names: Set[str]) -> List[str]:
     return found
 
 
+# M84: test-presence check - the degenerate case of M79's adequacy rule
+# (mutation testing, Petrovic et al., arXiv:2102.11378): a QA verdict
+# with NO test file at all. M40 validation requires files + a Verdict
+# line, M79 deepens the tests that exist - but a QA output carrying only
+# source files and a "PASS" slips past both, and with execution off by
+# default "PASS" is then the model's word alone.
+_TEST_FILE_RE = re.compile(
+    r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.test\.(js|jsx|ts|tsx)"
+    r"|[^/]*\.spec\.(js|jsx|ts|tsx)|[^/]*_test\.go)$"
+)
+
+
+def _has_test_file(files) -> bool:
+    """True when any (path, body) pair is a test file."""
+    for path, _ in files:
+        if _TEST_FILE_RE.search(path.replace("\\", "/")):
+            return True
+    return False
+
+
 def _deliverable_listing(state: RunState) -> str:
     deliv = state.dir / "deliverable"
     if not deliv.exists():
@@ -2160,6 +2180,15 @@ class Pipeline:
             self.config.raw.get("pipeline", {}).get("security_steering", True)
         )
 
+    def _test_presence_on(self) -> bool:
+        # Test-presence check on the qa output (M84): the degenerate
+        # case of M79's adequacy rule - a verdict with NO test file at
+        # all. Zero model calls when tests exist; one bounded QA repair
+        # otherwise. pipeline.test_presence: false opts out.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("test_presence", True)
+        )
+
     def _report_grounding_on(self) -> bool:
         # Report grounding on the client report (ALCE citation recall,
         # arXiv:2305.14627 - M83): every file the report mentions must
@@ -2186,6 +2215,97 @@ class Pipeline:
         # every test has real assertions; one targeted QA repair when
         # shallow ones are found. pipeline.test_depth: false opts out.
         return bool(self.config.raw.get("pipeline", {}).get("test_depth", True))
+
+    def _run_test_presence_check(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+        role_key: str,
+    ):
+        """A QA verdict with NO test file (M84 - the degenerate case of
+        M79's adequacy rule, Petrovic et al., arXiv:2102.11378). M40
+        validation requires files + a Verdict line, M79 deepens the
+        tests that exist; a QA output carrying only source files and a
+        "PASS" slips past both, and with execution off by default "PASS"
+        is then the model's word alone. One bounded QA repair; never
+        blocks - the outcome is recorded in 07d-test-presence.md."""
+        files = extract_files(output)
+        if not files or _has_test_file(files):
+            return output, model
+        detail = ", ".join(p for p, _ in files)
+        self._activity(
+            state,
+            "فحص وجود اختبارات: مهندس الجودة حكم من غير أي ملف اختبار - "
+            "بيكتب اختبارات حقيقية",
+        )
+        system = base_messages[0]["content"]
+        context_msgs = [m for m in base_messages[1:]]
+        fix_msgs: List[Message] = [
+            {"role": "system", "content": system},
+            *context_msgs,
+            {"role": "assistant", "content": output},
+            {
+                "role": "user",
+                "content": (
+                    "TEST PRESENCE CHECK (test adequacy). Your QA output "
+                    "contains NO test file - only: " + detail + ". A "
+                    "verdict without tests proves nothing; with code "
+                    "execution off by default, a PASS is your word "
+                    "alone. Write real tests for the deliverable and "
+                    "re-emit your COMPLETE QA output with at least one "
+                    "test file (test_*.py or similar) and the Verdict "
+                    "line."
+                ),
+            },
+        ]
+        text, model = self._chat_with_fallback(
+            state, role_key, model, fix_msgs, temperature
+        )
+        repaired = False
+        bodies: Dict[str, str] = {}
+        order: List[str] = []
+        for path, body in files:
+            if path not in bodies:
+                order.append(path)
+            bodies[path] = body
+        for new_path, new_body in extract_files(text):
+            if new_path not in bodies:
+                order.append(new_path)
+            bodies[new_path] = new_body
+            repaired = True
+        if repaired and text.strip():
+            output = re.sub(
+                r"```path:[^\n]*\n.*?```", "", output, flags=re.DOTALL
+            ).rstrip()
+            tail = "\n\n".join(
+                f"```path:{p}\n{bodies[p]}```" for p in order
+            )
+            output = output + "\n\n" + tail
+            # the original Verdict line survives the block splice
+        has_tests = _has_test_file([(p, bodies[p]) for p in order])
+        doc = (
+            "# Test-presence check (adequacy, arXiv:2102.11378)\n\n"
+            "QA output had no test file; files present: " + detail + "\n"
+            "Repair attempted: " + ("yes" if repaired else "no") + "\n"
+            "Test file present after the repair: "
+            + ("yes" if has_tests else "no")
+            + "\n"
+        )
+        self._save_artifact(state, "qa", "07d-test-presence.md", doc)
+        if has_tests:
+            self._activity(
+                state, "فحص وجود اختبارات: فيه اختبارات حقيقية دلوقتي"
+            )
+        else:
+            self._activity(
+                state,
+                "فحص وجود اختبارات: لسه مفيش ملف اختبار بعد الإصلاح - "
+                "متسجل في 07d-test-presence.md",
+            )
+        return output, model
 
     def _run_test_depth_check(
         self,
@@ -3592,6 +3712,10 @@ class Pipeline:
             if stage == "qa" and self._traceability_on():
                 output, model = self._run_qa_traceability_gate(
                     state, output, messages, model, temperature
+                )
+            if stage == "qa" and self._test_presence_on():
+                output, model = self._run_test_presence_check(
+                    state, output, messages, model, temperature, role_key
                 )
             if stage == "qa" and self._test_depth_on():
                 output, model = self._run_test_depth_check(
