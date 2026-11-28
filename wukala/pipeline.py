@@ -558,6 +558,110 @@ class Pipeline:
                     )
         raise last_exc
 
+    def _review_cove_on(self) -> bool:
+        # Chain-of-verification review (M54). Costs 4 reviewer calls instead
+        # of 1 per review round; pipeline.review_verification: false opts out.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("review_verification", True)
+        )
+
+    def _run_cove_review(
+        self,
+        state: RunState,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Draft review -> factual verification questions -> answers grounded
+        strictly in the code -> revised final review (Chain-of-Verification,
+        Dhuliawala et al., arXiv:2309.11495 - M54). Stops the reviewer from
+        approving (or rejecting) on claims the code does not support; the
+        Q&A trail is kept in 06a-review-verification.md."""
+        system = base_messages[0]["content"]
+        context = base_messages[1]["content"]
+        extra = [m for m in base_messages[2:]]
+
+        self._activity(
+            state, "المراجعة بتتحقق من ادعاءاتها قبل الحكم (chain-of-verification)"
+        )
+        # 1. draft review (the normal review call)
+        draft, model = self._chat_with_fallback(
+            state, "reviewer", model, base_messages, temperature
+        )
+        # 2. plan verification questions about the draft's factual claims
+        plan_messages: List[Message] = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": context},
+            *extra,
+            {"role": "assistant", "content": draft},
+            {
+                "role": "user",
+                "content": (
+                    "VERIFICATION PLANNING. List 2-4 factual claims your "
+                    "review above makes about the code (imports, missing "
+                    "files, test coverage, contract mismatches). Write one "
+                    "yes/no verification question per claim, each line "
+                    "starting with 'Q: '. No answers yet."
+                ),
+            },
+        ]
+        plan, model = self._chat_with_fallback(
+            state, "reviewer", model, plan_messages, temperature
+        )
+        # 3. answer independently, strictly from the code (factored step:
+        # the reviewer role sees the deliverable listing in context already)
+        answer_messages: List[Message] = [
+            {
+                "role": "system",
+                "content": system
+                + " You are now a fact-checker. Answer each verification "
+                "question independently and strictly from the code shown - "
+                "never trust the review's own wording.",
+            },
+            {"role": "user", "content": context},
+            {
+                "role": "user",
+                "content": (
+                    "Answer each question below strictly from the code above. "
+                    "For each: restate the question, answer YES or NO, and "
+                    "cite the exact file and line evidence:\n" + plan
+                ),
+            },
+        ]
+        answers, model = self._chat_with_fallback(
+            state, "reviewer", model, answer_messages, temperature
+        )
+        # 4. revised final review, verdict included
+        revise_messages: List[Message] = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": context},
+            *extra,
+            {"role": "assistant", "content": draft},
+            {
+                "role": "user",
+                "content": (
+                    "VERIFICATION RESULTS:\n" + answers[:4000] + "\n\n"
+                    "Write your FINAL corrected review: drop any claim the "
+                    "verification disproved, keep what survived, add anything "
+                    "the verification exposed. End with the usual verdict "
+                    "line."
+                ),
+            },
+        ]
+        final, model = self._chat_with_fallback(
+            state, "reviewer", model, revise_messages, temperature
+        )
+        trail = (
+            "# Review verification trail (CoVe, arXiv:2309.11495)\n\n"
+            "## Draft review\n" + draft + "\n\n"
+            "## Verification questions\n" + plan + "\n\n"
+            "## Answers from the code\n" + answers
+        )
+        self._save_artifact(
+            state, "review", "06a-review-verification.md", trail
+        )
+        return final, model
+
     def _design_debate_on(self) -> bool:
         # Two-architect design debate (M52). Costs 5 architect calls instead
         # of 1 per run; set pipeline.design_debate: false on tight machines.
@@ -937,6 +1041,10 @@ class Pipeline:
         try:
             if stage == "design" and self._design_debate_on():
                 output, model = self._run_design_debate(
+                    state, messages, model, temperature
+                )
+            elif stage == "review" and self._review_cove_on():
+                output, model = self._run_cove_review(
                     state, messages, model, temperature
                 )
             elif competition:

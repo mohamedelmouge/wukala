@@ -53,6 +53,9 @@ DEFAULTS: Dict[str, Any] = {
         # Two architects debate the design before the build (5 design calls
         # instead of 1). Quality up, wall-clock up; false on tight machines.
         "design_debate": True,
+        # The reviewer verifies its own factual claims against the code
+        # before the verdict (4 review calls instead of 1 per round).
+        "review_verification": True,
         "max_retries": 2,
         "request_timeout": 600,
         # Executing AI-generated tests means running AI-generated code.

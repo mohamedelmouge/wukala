@@ -48,7 +48,11 @@ class FlakyReviewerMock(MockLLM):
 
 def test_corrective_retry_fixes_bad_review(tmp_path, monkeypatch):
     llm = FlakyReviewerMock()
-    pipe = make_pipeline(tmp_path, monkeypatch, llm, {})
+    # CoVe off: the corrective-retry path under test is the single-call
+    # review pipeline (with CoVe on, the draft is not the validated output)
+    pipe = make_pipeline(
+        tmp_path, monkeypatch, llm, {"pipeline": {"review_verification": False}}
+    )
     state = pipe.start("تطبيق ملاحظات")
     assert state.status == "done"
     assert llm.review_calls == 2  # one bad + one corrected

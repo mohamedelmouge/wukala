@@ -70,7 +70,9 @@ def test_review_rejection_loops_back_to_dev(tmp_path, monkeypatch):
     reviews = []
 
     def responder(system, messages):
-        if "Role key: reviewer" in system:
+        # CoVe (M54): the REVISED review carries the gating verdict
+        user = "\n".join(m["content"] for m in messages if m["role"] == "user")
+        if "Role key: reviewer" in system and "VERIFICATION RESULTS" in user:
             reviews.append(1)
             if len(reviews) == 1:
                 return "Found a bug.\n\nVerdict: CHANGES REQUESTED: fix input validation"

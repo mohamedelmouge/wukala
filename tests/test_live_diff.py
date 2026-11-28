@@ -17,7 +17,9 @@ def _dev_rejecting_once_responder(dev_outputs):
     devs = []
 
     def responder(system, messages):
-        if "Role key: reviewer" in system:
+        user = "\n".join(m["content"] for m in messages if m["role"] == "user")
+        # CoVe (M54): reject/approve on the revise call, one per round
+        if "Role key: reviewer" in system and "VERIFICATION RESULTS" in user:
             reviews.append(1)
             if len(reviews) == 1:
                 return "Bug found.\n\nVerdict: CHANGES REQUESTED: fix it"

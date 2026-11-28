@@ -24,12 +24,21 @@ def make_pipeline(tmp_path, monkeypatch, llm, cfg_data=None):
 
 
 def _flaky_reviewer(llm_holder):
-    """First review rejects, later reviews approve; reflections answered."""
+    """First review DRAFT rejects, later drafts approve; reflections answered.
+
+    With CoVe (M54) a review round is draft + verification sub-calls; only
+    the draft call decides the round, so count draft calls only."""
     def responder(system, messages):
         user_text = "\n".join(m["content"] for m in messages if m["role"] == "user")
         if "SELF-REFLECTION REQUEST" in user_text:
             return "- models.py imports Store from store.py but never defines it\n- keep function names identical to the design"
-        if re.search(r"Role key:\s*reviewer\b", system):
+        # with CoVe (M54) the REVISED review is the verdict that gates the
+        # round, so reject/approve on the revise call, one per round
+        is_revise = (
+            re.search(r"Role key:\s*reviewer\b", system)
+            and "VERIFICATION RESULTS" in user_text
+        )
+        if is_revise:
             llm_holder["reviews"] = llm_holder.get("reviews", 0) + 1
             if llm_holder["reviews"] == 1:
                 return "Problems found.\n\nVerdict: CHANGES REQUESTED"
