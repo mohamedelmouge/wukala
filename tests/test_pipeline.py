@@ -89,9 +89,20 @@ def test_review_rejection_loops_back_to_dev(tmp_path, monkeypatch):
 
 
 def test_run_fails_after_max_review_rounds(tmp_path, monkeypatch):
+    builds = []
+
     def responder(system, messages):
         if "Role key: reviewer" in system:
             return "Still broken.\n\nVerdict: CHANGES REQUESTED: nope"
+        if "Role key: dev" in system:
+            # evolve cosmetically but never fix: the round cap, not the
+            # fix-loop stabilizer (M73), is what stops this run
+            builds.append(1)
+            return (
+                "```path:main.py\n"
+                f"def main():\n    print('attempt {len(builds)}')\n"
+                "```\n"
+            )
         return MockLLM._default_response(system, messages)
 
     pipe = make_pipeline(tmp_path, llm=MockLLM(responder), monkeypatch=monkeypatch)
@@ -155,7 +166,19 @@ def make_pipeline_with_rounds(tmp_path, rounds, monkeypatch):
 def _always_reject(system, messages):
     if "Role key: reviewer" in system:
         return "Still broken.\n\nVerdict: CHANGES REQUESTED: nope"
+    if "Role key: dev" in system:
+        # evolve cosmetically but never fix: the round cap, not the
+        # fix-loop stabilizer (M73), is what stops these runs
+        _always_reject.builds += 1
+        return (
+            "```path:main.py\n"
+            f"def main():\n    print('attempt {_always_reject.builds}')\n"
+            "```\n"
+        )
     return MockLLM._default_response(system, messages)
+
+
+_always_reject.builds = 0
 
 
 def test_max_review_rounds_zero_fails_on_first_rejection(tmp_path, monkeypatch):

@@ -251,8 +251,16 @@ def test_gate_finds_nothing_on_clean_build(tmp_path, monkeypatch):
 def test_gate_exhausts_fix_rounds_and_fails(tmp_path, monkeypatch):
     def always_broken(system, messages):
         if "Role key: dev" in system:
-            return BROKEN_BUILD
+            # evolve cosmetically, stay broken: the round cap, not the
+            # fix-loop stabilizer (M73), is what stops this run
+            always_broken.n += 1
+            return BROKEN_BUILD.replace(
+                "class HabitStore:",
+                f"# attempt {always_broken.n}\nclass HabitStore:",
+            )
         return MockLLM._default_response(system, messages)
+
+    always_broken.n = 0
 
     pipe = _make_pipeline(tmp_path, monkeypatch, MockLLM(always_broken))
     state = pipe.start("تطبيق عادات")

@@ -20,6 +20,7 @@ state is persisted after each stage, and a failed run can be resumed with
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import re
 import shlex
@@ -274,6 +275,7 @@ class Pipeline:
     def _execute(self, state: RunState) -> RunState:
         review_round = 0
         fix_round = 0
+        build_hashes: List[str] = []
         idx = self._next_stage_index(state)
         while idx < len(STAGES):
             if (state.dir / "CANCEL").exists():
@@ -294,6 +296,8 @@ class Pipeline:
             self._activity(state, f"بدأ: {STAGE_TITLES_AR[stage]} ({role.title_ar})")
             try:
                 output = self._run_stage(state, stage, role_key)
+                if stage == "build":
+                    build_hashes.append(self._build_fingerprint(output))
             except Exception as exc:
                 from .llm import LLMError
 
@@ -364,6 +368,9 @@ class Pipeline:
             self._activity(state, f"خلص: {STAGE_TITLES_AR[stage]} {dur}".strip())
 
             if stage == "review" and not verdict_passed(verdict, "APPROVED"):
+                stuck = self._fix_loop_stuck(build_hashes)
+                if stuck:
+                    return self._fail_stuck_loop(state, build_hashes, stuck)
                 review_round += 1
                 if review_round > self.config.max_review_rounds:
                     state.status = "failed"
@@ -394,6 +401,9 @@ class Pipeline:
                         gate_path.unlink()
                     self._activity(state, "البوابة الساكنة سليمة (تحليل بدون تنفيذ) ✅")
                 if errors:
+                    stuck = self._fix_loop_stuck(build_hashes)
+                    if stuck:
+                        return self._fail_stuck_loop(state, build_hashes, stuck)
                     fix_round += 1
                     if fix_round > MAX_FIX_ROUNDS:
                         state.status = "failed"
@@ -428,6 +438,9 @@ class Pipeline:
                     fh.write(log)
                     fh.write("\n")
                 if outcome == "failed":
+                    stuck = self._fix_loop_stuck(build_hashes)
+                    if stuck:
+                        return self._fail_stuck_loop(state, build_hashes, stuck)
                     fix_round += 1
                     if fix_round > MAX_FIX_ROUNDS:
                         state.status = "failed"
@@ -1674,6 +1687,78 @@ class Pipeline:
                     paths.add(p.relative_to(deliv).as_posix())
                     paths.add(p.name)
         return paths
+
+    @staticmethod
+    def _build_fingerprint(output: str) -> str:
+        """Content hash of the files a build emitted (M73). Prose
+        around the code fences is ignored, so a reworded but
+        code-identical build counts as identical."""
+        files = sorted(
+            (path, hashlib.sha256(text.encode("utf-8")).hexdigest())
+            for path, text in extract_files(output)
+        )
+        if not files:
+            return hashlib.sha256(output.encode("utf-8")).hexdigest()
+        return hashlib.sha256(repr(files).encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _fix_loop_stuck(build_hashes: List[str]) -> Optional[str]:
+        """Pseudo-bug-fixing detection ("If It's Not Buggy, Don't Fix
+        It", Wang-Lin et al., arXiv:2609.10123 - M73): in iterative
+        fix loops LLMs keep "repairing" code that needs no repair and
+        settle into cycles where the same change is added and removed
+        ad infinitum. Two identical consecutive builds means the loop
+        is stuck; a build equal to the one two rounds ago means it is
+        oscillating. Either way the remaining rounds cannot converge,
+        so the run stops early instead of burning to the round cap.
+        Returns "identical" / "oscillating" or None."""
+        if len(build_hashes) >= 2 and build_hashes[-1] == build_hashes[-2]:
+            return "identical"
+        if len(build_hashes) >= 3 and build_hashes[-1] == build_hashes[-3]:
+            return "oscillating"
+        return None
+
+    def _fail_stuck_loop(
+        self, state: RunState, build_hashes: List[str], stuck: str
+    ) -> RunState:
+        """Fail a run whose rejected build repeats an earlier one
+        (M73). Checked only on a rejection, never on an approval path:
+        the verdict is never weakened - the loop was already failing,
+        it just fails now with the reason named instead of at the
+        round cap."""
+        state.status = "failed"
+        state.save()
+        reason_ar = (
+            "المطور بيعيد نفس الكود حرفياً"
+            if stuck == "identical"
+            else "المطور بيرجع لكود كتبه قبل كده"
+        )
+        self._activity(
+            state,
+            "فشلت التشغيلة: حلقة الإصلاح بتلف في مكانها - "
+            + reason_ar
+            + ". وقفنا بدري بدل ما نحرق باقي الجولات "
+            "(pseudo-bug-fixing, arXiv:2609.10123)",
+        )
+        self.progress(
+            f"fix loop {stuck}: stopping early "
+            "(pseudo-bug-fixing cycle, arXiv:2609.10123); run failed"
+        )
+        short = [h[:8] for h in build_hashes]
+        self._save_artifact(
+            state,
+            "build",
+            "05l-fix-loop.md",
+            "# Fix-loop stabilizer (arXiv:2609.10123)\n\n"
+            f"Stopped: {stuck}\n"
+            f"Builds observed: {len(build_hashes)}\n"
+            f"Fingerprints: {', '.join(short)}\n\n"
+            "حلقة الإصلاح وقفت بدري: "
+            + reason_ar
+            + ". الجولات الباقية كانت هتكرر نفس النتيجة، "
+            "والتشغيلة فشلت بصراحة بدل ما تحرق وقت.",
+        )
+        return state
 
     def _readme_check_on(self) -> bool:
         # README-bug gate (READU, Baek et al., arXiv:2607.15780 - M71):

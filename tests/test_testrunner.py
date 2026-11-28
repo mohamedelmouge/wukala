@@ -43,7 +43,13 @@ def qa_responder(fail_times):
                 "```\n\nVerdict: PASS"
             )
         if "Role key: dev" in system:
-            return DEV_CODE
+            # evolve cosmetically per rebuild: the round cap, not the
+            # fix-loop stabilizer (M73), decides the failing loops
+            state["dev"] = state.get("dev", 0) + 1
+            return DEV_CODE.replace(
+                "def add(a, b):",
+                f"# attempt {state['dev']}\ndef add(a, b):",
+            )
         return MockLLM._default_response(system, messages)
 
     return responder

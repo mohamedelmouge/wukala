@@ -118,6 +118,8 @@ def test_happy_path_pays_nothing(tmp_path, monkeypatch):
 
 def test_gate_errors_also_reflect(tmp_path, monkeypatch):
     """Static-gate failures (M45) feed the same reflection memory."""
+    builds = []
+
     def responder(system, messages):
         user_text = "\n".join(m["content"] for m in messages if m["role"] == "user")
         if "SELF-REFLECTION REQUEST" in user_text:
@@ -125,10 +127,14 @@ def test_gate_errors_also_reflect(tmp_path, monkeypatch):
         if re.search(r"Role key:\s*dev\b", system):
             # always write a broken sibling import: the gate flags it, the
             # fix round repeats it (mock cannot learn), and the run fails
-            # after max fix rounds - which is what we assert on
+            # after max fix rounds - which is what we assert on. The code
+            # evolves cosmetically per round so the fix-loop stabilizer
+            # (M73) stays out of this test's way.
+            builds.append(1)
             return (
                 "```path:store.py\nclass HabitStore:\n    pass\n```\n"
-                "```path:cli.py\nfrom store import Missing\nprint(Missing)\n```"
+                "```path:cli.py\nfrom store import Missing\n"
+                f"print(Missing)  # fix round {len(builds)}\n```"
             )
         return MockLLM._default_response(system, messages)
 
