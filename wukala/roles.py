@@ -121,7 +121,10 @@ ROLES: List[Role] = [
         "empty states). "
         "5. Only use dependencies the design named. "
         "6. When a review or test failure is given, fix the reported problems "
-        "first, then re-emit ALL files in full (never diffs).",
+        "first, then re-emit ALL files in full (never diffs). "
+        "7. End with a BUILD TRACEABILITY section: one line per file, "
+        "`path: #n, #m`, mapping the file to the backlog items it "
+        "implements (use only ids that appear in the sprint backlog).",
     ),
     Role(
         key="reviewer",

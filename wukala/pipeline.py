@@ -1096,6 +1096,114 @@ class Pipeline:
             self._activity(state, "بوابة التتبع: كل عناصر الباك لوج متغطية")
         return output, model
 
+    BUILD_TRACE_FILE = "05h-build-traceability.md"
+
+    @staticmethod
+    def _build_trace_ids(build_text: str) -> List[str]:
+        """Backlog ids cited in the build's BUILD TRACEABILITY section,
+        in first-appearance order.
+
+        Only ids inside the section count: a stray '#3' in a code
+        comment must not fake coverage. An empty list (section absent)
+        is treated as drift and earns one targeted revision."""
+        marker = re.search(r"BUILD TRACEABILITY", build_text, re.IGNORECASE)
+        if not marker:
+            return []
+        ids: List[str] = []
+        for n in re.findall(r"#(\d+)", build_text[marker.end():]):
+            tag = "#" + n
+            if tag not in ids:
+                ids.append(tag)
+        return ids
+
+    def _run_build_traceability_gate(
+        self,
+        state: RunState,
+        output: str,
+        base_messages: List[Message],
+        model: str,
+        temperature: float,
+    ):
+        """Verify the build traces every backlog item to a file, and
+        repair it locally when it does not (self-reflective consistency
+        verification over requirement-to-code links, in the spirit of
+        R2Code's SRCV, arXiv:2604.22432 - M67; extends the design-time
+        gate of ReqToCode, arXiv:2603.13999 - M66). The design gate
+        proves the plan covers the backlog; this one proves the code
+        does, which is where a small model drops a story most. Fully
+        local: zero model calls when every item is traced, one targeted
+        revision when drift is found. A run is never blocked: whatever
+        stays missing is recorded in 05h-build-traceability.md."""
+        sprint = _artifact_text(state, "sprint")
+        ids = self._backlog_ids(sprint)
+        if not ids:
+            return output, model
+        cited = set(self._build_trace_ids(output))
+        missing = [i for i in ids if i not in cited]
+        revised = False
+        if missing:
+            rev_msgs = base_messages + [
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "BUILD TRACEABILITY GATE FAILED "
+                        "(requirements-to-code traceability). Your build "
+                        "does not trace backlog items "
+                        + ", ".join(missing)
+                        + " to any file. Implement the missing items (if "
+                        "one is already implemented, trace it in the "
+                        "map), re-emit ALL files in full, and end with a "
+                        "BUILD TRACEABILITY section mapping every file "
+                        "to the #n backlog items it implements."
+                    ),
+                },
+            ]
+            self._activity(
+                state,
+                "بوابة تتبع البناء: الكود مش بيغطي "
+                + ", ".join(missing)
+                + " - المطور بيراجع",
+            )
+            text, model = self._chat_with_fallback(
+                state, "dev", model, rev_msgs, temperature
+            )
+            if text.strip():
+                output = text
+                revised = True
+                cited = set(self._build_trace_ids(output))
+                missing = [i for i in ids if i not in cited]
+        lines = [
+            "# Requirements-to-code traceability (R2Code, arXiv:2604.22432)",
+            "",
+        ]
+        for i in ids:
+            lines.append(f"- {i}: {'covered' if i in cited else 'MISSING'}")
+        lines += [
+            "",
+            "Build revised by the gate: " + ("yes" if revised else "no"),
+        ]
+        self._save_artifact(
+            state, "build", self.BUILD_TRACE_FILE, "\n".join(lines)
+        )
+        if missing:
+            self._activity(
+                state,
+                "بوابة تتبع البناء: لسه ناقص "
+                + ", ".join(missing)
+                + " بعد المراجعة - مسجل في 05h ومكملين",
+            )
+        elif revised:
+            self._activity(
+                state,
+                "بوابة تتبع البناء: الكود بيغطي كل العناصر بعد المراجعة",
+            )
+        else:
+            self._activity(
+                state, "بوابة تتبع البناء: كل عناصر الباك لوج متنفذة"
+            )
+        return output, model
+
     def _targeted_verification_on(self) -> bool:
         # AST-targeted verification questions on the build (CTV,
         # arXiv:2405.13932 - M63). 1 answer call + at most 1 repair call
@@ -1759,6 +1867,15 @@ class Pipeline:
                 and self._targeted_verification_on()
             ):
                 output, model = self._run_targeted_verification(
+                    state, output, messages, model, temperature
+                )
+            if (
+                stage == "build"
+                and not competition
+                and self._dev_count() == 1
+                and self._traceability_on()
+            ):
+                output, model = self._run_build_traceability_gate(
                     state, output, messages, model, temperature
                 )
             if stage == "design" and self._traceability_on():
