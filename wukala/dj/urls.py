@@ -23,6 +23,7 @@ urlpatterns = [
     path("app/queue/", runsdb_views.queue_page, name="runsdb-queue-page"),
     path("app/queue/add/", runsdb_views.queue_add_page, name="runsdb-queue-add"),
     path("app/queue/<str:qid>/delete/", runsdb_views.queue_delete_page, name="runsdb-queue-delete"),
+    path("app/memory/", runsdb_views.memory_page, name="runsdb-memory-page"),
     path("", views.index),
     path("static/admin/<path:rest>", views.admin_static),
     path("static/<str:name>", views.static_file),

@@ -327,3 +327,28 @@ def queue_delete_page(request, qid: str):
         return HttpResponseNotAllowed(["POST"])
     CTX.ops.dequeue(qid)
     return redirect("runsdb-queue-page")
+
+
+def memory_page(request):
+    """Native memory page (M95): browsable cross-run memory cards - the
+    GraphRAG-style distilled summaries (Edge et al., arXiv:2404.16130,
+    M58) the agency writes after each run. Cards are plain files
+    (09-memory-card.md) in the run dirs; files stay canonical.
+    """
+    from ...state import RunState, list_runs
+
+    cards = []
+    for run_id in list_runs(CTX.ops.runs_root)[:100]:
+        card = CTX.ops.runs_root / run_id / "09-memory-card.md"
+        if not card.is_file():
+            continue
+        try:
+            content = card.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        try:
+            idea = RunState.load(CTX.ops.runs_root / run_id).idea
+        except Exception:
+            idea = ""
+        cards.append({"run_id": run_id, "idea": idea, "content": content})
+    return render(request, "runsdb/memory.html", {"cards": cards})

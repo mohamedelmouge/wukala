@@ -555,3 +555,42 @@ def test_nav_link_queue(tmp_path, monkeypatch):
     with hosts:
         html = client.get("/app/").content.decode("utf-8")
         assert "/app/queue/" in html
+
+
+# ---------------------------------------------------------------------------
+# M95: native memory-cards page on /app/
+
+
+def test_memory_page_lists_cards_with_run_links(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "mm1")
+    (state.dir / "09-memory-card.md").write_text(
+        "قرار: استخدمنا جانجو عشان العميل طلبه\n", encoding="utf-8"
+    )
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/memory/")
+        assert resp.status_code == 200
+        html = resp.content.decode("utf-8")
+        assert "ذاكرة الشركة" in html
+        assert "استخدمنا جانجو" in html
+        assert f"/app/runs/{state.run_id}/" in html
+        assert "تطبيق مصاريف" in html
+
+
+def test_memory_page_empty_state_and_missing_cards(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    _make_run(tmp_path, "mm2")  # a run without a memory card
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/memory/")
+        assert resp.status_code == 200
+        assert "لسه مفيش كروت ذاكرة" in resp.content.decode("utf-8")
+
+
+def test_nav_link_memory(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    client, hosts = _client()
+    with hosts:
+        html = client.get("/app/").content.decode("utf-8")
+        assert "/app/memory/" in html
