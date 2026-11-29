@@ -12,6 +12,17 @@
     <a href="/api/runs/{{ run.run_id }}/download">تنزيل التسليم (zip)</a> |
     <a href="{% url 'admin:runsdb_run_change' run.pk %}">افتح في الأدمن</a>
   </p>
+  {% if run.status == "running" %}
+  <form method="post" action="{% url 'runsdb-cancel-run' run.run_id %}" style="display: inline;">
+    {% csrf_token %}
+    <button type="submit" style="padding: 6px 14px;">إلغاء الجولة</button>
+  </form>
+  {% elif run.status == "failed" or run.status == "canceled" %}
+  <form method="post" action="{% url 'runsdb-resume-run' run.run_id %}" style="display: inline;">
+    {% csrf_token %}
+    <button type="submit" style="padding: 6px 14px;">استكمال الجولة</button>
+  </form>
+  {% endif %}
 </div>
 <h3>المراحل</h3>
 <table>

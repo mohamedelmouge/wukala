@@ -344,3 +344,44 @@ def test_artifact_page_unknown_and_escape_are_404(tmp_path, monkeypatch):
         (tmp_path / "x.md").write_text("secret", encoding="utf-8")
         resp = client.get(f"/app/runs/{state.run_id}/files/..%2Fx.md")
         assert resp.status_code in (404, 400)
+
+
+# ---------------------------------------------------------------------------
+# M90: cancel / resume buttons on the native run page
+
+
+def test_cancel_button_stops_a_running_run(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "c1")
+    state.status = "running"
+    state.save()
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "إلغاء الجولة" in html and "استكمال" not in html
+        resp = client.post(f"/app/runs/{state.run_id}/cancel/")
+        assert resp.status_code == 302
+        assert resp["Location"] == f"/app/runs/{state.run_id}/"
+
+
+def test_resume_button_shows_only_for_failed_or_canceled(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "c2")  # status done
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "إلغاء الجولة" not in html and "استكمال الجولة" not in html
+    state.status = "failed"
+    state.save()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "استكمال الجولة" in html
+
+
+def test_cancel_and_resume_reject_get(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "c3")
+    client, hosts = _client()
+    with hosts:
+        assert client.get(f"/app/runs/{state.run_id}/cancel/").status_code == 405
+        assert client.get(f"/app/runs/{state.run_id}/resume/").status_code == 405

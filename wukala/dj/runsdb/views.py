@@ -110,6 +110,26 @@ def _activity_tail(run, lines: int = 30) -> str:
         return ""
 
 
+def cancel_run_page(request, run_id: str):
+    """Cancel button on the native run page (M90) - same Ops call the
+    JSON API uses, so the terminal, the old dashboard and /app/ agree.
+    """
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    CTX.ops.cancel_run(run_id)
+    return redirect("runsdb-run-detail-page", run_id=run_id)
+
+
+def resume_run_page(request, run_id: str):
+    """Resume button (M90): only a failed/inactive run can be resumed
+    (Ops enforces it); the page just returns to the run either way.
+    """
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    CTX.ops.resume_run(run_id)
+    return redirect("runsdb-run-detail-page", run_id=run_id)
+
+
 def artifact_page(request, run_id: str, name: str):
     """View one run artifact in the browser (M89), HTML-escaped in a
     <pre>. The path is re-resolved under the run dir, same guard as the
