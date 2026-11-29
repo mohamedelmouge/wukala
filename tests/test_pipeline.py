@@ -281,3 +281,37 @@ def test_business_canvas_can_be_turned_off(tmp_path, monkeypatch):
     state = pipe.start("فكرة")
     assert state.status == "done"
     assert not (state.dir / "01a-business-canvas.md").exists()
+
+
+def test_canvas_competitors_grounded_in_live_market_results(tmp_path, monkeypatch):
+    # M100: when the live market search returned results, the canvas
+    # prompt carries them and asks for the المنافسون section to name
+    # them (retrieval-grounded generation, RAG arXiv:2005.11401).
+    mock = MockLLM()
+    pipe = make_pipeline(tmp_path, llm=mock, monkeypatch=monkeypatch)
+    state = pipe.start("فكرة لتطبيق توصيل أكل")
+    assert state.status == "done"
+
+    calls_before = len(mock.calls)
+    market_results = [
+        {
+            "title": "Acme Food Delivery",
+            "url": "https://acme.example",
+            "snippet": "Acme delivers food in Cairo",
+        }
+    ]
+    pipe._run_business_canvas(
+        state,
+        "research note",
+        "m",
+        0.2,
+        market_results=market_results,
+        market_provider="duckduckgo",
+    )
+    assert len(mock.calls) == calls_before + 1
+    user_text = "\n".join(
+        m["content"] for m in mock.calls[-1]["messages"] if m["role"] == "user"
+    )
+    assert "Acme Food Delivery" in user_text
+    assert "المنافسون" in user_text
+    assert (state.dir / "01a-business-canvas.md").exists()

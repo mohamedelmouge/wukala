@@ -3757,7 +3757,10 @@ class Pipeline:
             output += format_sources_ar(research_sources, research_provider)
             output += format_market_ar(market_results, market_provider)
         if stage == "research" and self._business_canvas_on():
-            self._run_business_canvas(state, output, model, temperature)
+            self._run_business_canvas(
+                state, output, model, temperature,
+                market_results=market_results, market_provider=market_provider,
+            )
         rec.finished_at = time.time()
         for entry in self.llm.usage_log[usage_mark:]:
             rec.tokens_prompt += int(entry.get("prompt_tokens", 0))
@@ -3790,7 +3793,13 @@ class Pipeline:
         return bool(self.config.raw.get("pipeline", {}).get("business_canvas", True))
 
     def _run_business_canvas(
-        self, state: RunState, research_output: str, model: str, temperature: float
+        self,
+        state: RunState,
+        research_output: str,
+        model: str,
+        temperature: float,
+        market_results: Optional[List[dict]] = None,
+        market_provider: str = "",
     ) -> None:
         # Multi-agent business analysis (MaRGen, Koshkin et al.,
         # arXiv:2508.01370): right after the technical research, the
@@ -3817,6 +3826,22 @@ class Pipeline:
             messages.append(
                 {"role": "user", "content": "CLIENT PROFILE:\n" + state.client}
             )
+        grounded = bool(market_results)
+        if grounded:
+            # M100: retrieval-grounded competitors (RAG, Lewis et al.,
+            # arXiv:2005.11401 - same grounding the memory store uses): the
+            # المنافسون section names the competitors the live search
+            # actually returned instead of the model's parametric memory.
+            messages.append(
+                {
+                    "role": "user",
+                    "content": format_market_for_prompt(market_results, market_provider)
+                    + "\n\nGround the المنافسون (competitors) section in THESE "
+                    "live results: name the real competitors found above with "
+                    "what makes each one a threat. Do not invent competitors "
+                    "when real ones are listed here.",
+                }
+            )
         try:
             canvas, _model_used = self._chat_with_fallback(
                 state, "researcher", model, messages, temperature
@@ -3830,7 +3855,14 @@ class Pipeline:
         if not canvas.strip():
             return
         self._save_artifact(state, "research", CANVAS_FILE, canvas)
-        self._activity(state, "الباحث كتب كانفس البيزنس للفكرة (01a)")
+        if grounded:
+            self._activity(
+                state,
+                f"الباحث كتب كانفس البيزنس للفكرة (01a) - المنافسون من "
+                f"{len(market_results)} نتائج بحث حقيقية",
+            )
+        else:
+            self._activity(state, "الباحث كتب كانفس البيزنس للفكرة (01a)")
 
     def _debate_on(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("debate", False))
