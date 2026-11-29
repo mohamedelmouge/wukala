@@ -472,6 +472,44 @@ def search_page(request):
     return render(request, "runsdb/search.html", {"q": q, "results": results})
 
 
+def competitors_page(request):
+    """Native competitors page (M103): every competitor the live market
+    search surfaced across all runs - the data behind the grounded
+    competitors section of the business canvas (M100; RAG grounding,
+    Lewis et al., arXiv:2005.11401) - grouped by competitor with the
+    runs that found each. Reads run files directly; no model calls.
+    """
+    import re
+
+    from ...state import list_runs
+
+    groups: dict = {}
+    for run_id in list_runs(CTX.ops.runs_root)[:100]:
+        research = CTX.ops.runs_root / run_id / "01-research.md"
+        if not research.is_file():
+            continue
+        try:
+            text = research.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        idx = text.find("## نتائج السوق والمنافسين")
+        if idx < 0:
+            continue
+        section = text[idx:]
+        for m in re.finditer(r"^\d+\.\s+(.+?)\n\s+(\S+)", section, re.M):
+            title, url = m.group(1).strip(), m.group(2).strip()
+            key = title.lower()
+            g = groups.setdefault(key, {"title": title, "url": url, "runs": []})
+            if run_id not in g["runs"]:
+                g["runs"].append(run_id)
+    competitors = sorted(
+        groups.values(), key=lambda g: (-len(g["runs"]), g["title"])
+    )
+    return render(
+        request, "runsdb/competitors.html", {"competitors": competitors}
+    )
+
+
 def digest_page(request):
     """Native digest page (M97): the period report of what the company
     shipped, generated from persisted run states only (no LLM calls) -

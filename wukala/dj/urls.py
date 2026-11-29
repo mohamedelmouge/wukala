@@ -26,6 +26,11 @@ urlpatterns = [
     path("app/memory/", runsdb_views.memory_page, name="runsdb-memory-page"),
     path("app/search/", runsdb_views.search_page, name="runsdb-search-page"),
     path("app/digest/", runsdb_views.digest_page, name="runsdb-digest-page"),
+    path(
+        "app/competitors/",
+        runsdb_views.competitors_page,
+        name="runsdb-competitors-page",
+    ),
     path("", views.index),
     path("static/admin/<path:rest>", views.admin_static),
     path("static/<str:name>", views.static_file),

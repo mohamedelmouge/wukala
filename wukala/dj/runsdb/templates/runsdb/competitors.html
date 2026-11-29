@@ -1,0 +1,28 @@
+{% extends "runsdb/base.html" %}
+{% block title %}المنافسون - وكالة{% endblock %}
+{% block content %}
+<h2>المنافسون</h2>
+<p style="color: #55606d; font-size: 13px;">
+  كل منافس البحث الحيّ لقاه في أي جولة، مجمعين في صفحة واحدة مع الجولات
+  اللي ظهروا فيها - نفس البيانات اللي قسم المنافسين في كانفس البيزنس
+  بيتأسس عليها.
+</p>
+{% if competitors %}
+{% for c in competitors %}
+<div class="card">
+  <h3 style="margin-top: 0;">
+    <a href="{{ c.url }}">{{ c.title }}</a>
+    <span class="pill done">{{ c.runs|length }} جولة</span>
+  </h3>
+  <p style="color: #55606d; font-size: 12px; margin-bottom: 0;">
+    ظهر في:
+    {% for r in c.runs %}
+    <a href="{% url 'runsdb-run-detail-page' r %}">{{ r }}</a>{% if not forloop.last %}، {% endif %}
+    {% endfor %}
+  </p>
+</div>
+{% endfor %}
+{% else %}
+<p class="empty">لسه مفيش منافسين متسجلين. بيتجمعوا من بحث السوق الحيّ في أول جولة فيها نتائج.</p>
+{% endif %}
+{% endblock %}

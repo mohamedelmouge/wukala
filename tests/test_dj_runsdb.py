@@ -759,3 +759,44 @@ def test_run_page_without_business_files_has_no_cards(tmp_path, monkeypatch):
         html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
         assert "كانفس البيزنس" not in html
         assert "ملاءمة المنتج لنطاق الـ MVP" not in html
+
+
+RESEARCH_WITH_MARKET = """# بحث
+نتائج البحث العلمية هنا
+
+## نتائج السوق والمنافسين (عبر duckduckgo)
+
+1. Acme Food Delivery
+   https://acme.example
+   منافس في توصيل الأكل
+2. QuickCart
+   https://quickcart.example
+   منافس تاني
+"""
+
+
+def test_competitors_page_aggregates_across_runs(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    a = _make_run(tmp_path, "comp-a")
+    (a.dir / "01-research.md").write_text(RESEARCH_WITH_MARKET, encoding="utf-8")
+    b = _make_run(tmp_path, "comp-b")
+    (b.dir / "01-research.md").write_text(RESEARCH_WITH_MARKET, encoding="utf-8")
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/competitors/")
+        assert resp.status_code == 200
+        html = resp.content.decode("utf-8")
+        assert "المنافسون" in html
+        assert "Acme Food Delivery" in html
+        assert "https://acme.example" in html
+        assert "2 جولة" in html  # found in both runs
+        assert a.run_id in html and b.run_id in html
+
+
+def test_competitors_page_empty_without_market_results(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    _make_run(tmp_path, "comp-c")
+    client, hosts = _client()
+    with hosts:
+        html = client.get("/app/competitors/").content.decode("utf-8")
+        assert "لسه مفيش منافسين" in html
