@@ -417,3 +417,89 @@ def test_stats_page_empty_state(tmp_path, monkeypatch):
         resp = client.get("/app/stats/")
         assert resp.status_code == 200
         assert "مفيش جولات" in resp.content.decode("utf-8")
+
+
+# ---------------------------------------------------------------------------
+# M93: native ideas inbox + clients pages on /app/
+
+
+def test_ideas_add_list_start_delete(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    client, hosts = _client()
+    with hosts:
+        resp = client.post(
+            "/app/clients/add/",
+            {"name": "أحمد", "company": "شركة التوصيل", "notes": "عميل مهم"},
+        )
+        assert resp.status_code == 302
+        from wukala.dj.context import CTX
+
+        cid = CTX.ops.list_clients()[0]["id"]
+        resp = client.post(
+            "/app/ideas/add/", {"text": "تطبيق دليفري للأكل", "client_id": cid}
+        )
+        assert resp.status_code == 302
+        resp = client.get("/app/ideas/")
+        assert resp.status_code == 200
+        html = resp.content.decode("utf-8")
+        assert "تطبيق دليفري للأكل" in html
+        assert "أحمد" in html
+        assert "في الصندوق" in html
+        # start it natively: redirects to the new run's page
+        idea_id = CTX.ops.list_ideas()[0]["id"]
+        resp = client.post(f"/app/ideas/{idea_id}/start/")
+        assert resp.status_code == 302
+        assert resp["Location"].startswith("/app/runs/")
+        idea = CTX.ops.list_ideas()[0]
+        assert idea["status"] == "started"
+        assert idea["run_id"]
+        # started idea links to its run and shows the client brief flowed in
+        resp = client.get("/app/ideas/")
+        html = resp.content.decode("utf-8")
+        assert "اتحولت لجولة" in html
+        # delete works
+        resp = client.post(f"/app/ideas/{idea_id}/delete/")
+        assert resp.status_code == 302
+        assert CTX.ops.list_ideas() == []
+
+
+def test_ideas_post_only_and_empty_state(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    client, hosts = _client()
+    with hosts:
+        assert client.get("/app/ideas/add/").status_code == 405
+        resp = client.get("/app/ideas/")
+        assert resp.status_code == 200
+        assert "الصندوق فاضي" in resp.content.decode("utf-8")
+
+
+def test_clients_add_list_delete(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/clients/")
+        assert "مفيش عملاء" in resp.content.decode("utf-8")
+        resp = client.post(
+            "/app/clients/add/",
+            {"name": "منى", "company": "استوديو", "notes": "بتحب البساطة"},
+        )
+        assert resp.status_code == 302
+        resp = client.get("/app/clients/")
+        html = resp.content.decode("utf-8")
+        assert "منى" in html and "استوديو" in html and "بتحب البساطة" in html
+        from wukala.dj.context import CTX
+
+        cid = CTX.ops.list_clients()[0]["id"]
+        resp = client.post(f"/app/clients/{cid}/delete/")
+        assert resp.status_code == 302
+        assert CTX.ops.list_clients() == []
+        assert client.get("/app/clients/add/").status_code == 405
+
+
+def test_nav_links_ideas_and_clients(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    client, hosts = _client()
+    with hosts:
+        html = client.get("/app/").content.decode("utf-8")
+        assert "/app/ideas/" in html
+        assert "/app/clients/" in html

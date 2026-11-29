@@ -191,3 +191,87 @@ def artifact_page(request, run_id: str, name: str):
         "runsdb/artifact.html",
         {"run": run, "artifact": artifact, "content": content},
     )
+
+
+_IDEA_STATUS_AR = {"inbox": "في الصندوق", "started": "اتحولت لجولة"}
+
+
+def _stamp(item):
+    import time
+
+    item["created_label"] = time.strftime(
+        "%Y-%m-%d %H:%M", time.localtime(item.get("created_at", 0) or 0)
+    )
+    return item
+
+
+def ideas_page(request):
+    """Native ideas inbox (M93): the same JSON store the JSON API and
+    the old dashboard use, so every interface agrees. No mirror here -
+    the files ARE the store, read fresh on each request.
+    """
+    ideas = [_stamp(dict(i)) for i in CTX.ops.list_ideas()]
+    clients = CTX.ops.list_clients()
+    names = {c["id"]: c["name"] for c in clients}
+    for i in ideas:
+        i["status_label"] = _IDEA_STATUS_AR.get(i["status"], i["status"])
+        i["client_name"] = names.get(i.get("client_id", ""), "")
+    return render(
+        request, "runsdb/ideas.html", {"ideas": ideas, "clients": clients}
+    )
+
+
+def idea_add_page(request):
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    CTX.ops.add_idea(
+        {
+            "text": request.POST.get("text", ""),
+            "client_id": request.POST.get("client_id", ""),
+        }
+    )
+    return redirect("runsdb-ideas-page")
+
+
+def idea_start_page(request, idea_id: str):
+    """Turn an inbox idea into a run natively (same Ops.start_idea the
+    JSON API uses). Runs in-process like the start form on /app/."""
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    run_id = CTX.ops.start_idea(idea_id)
+    if run_id:
+        return redirect("runsdb-run-detail-page", run_id=run_id)
+    return redirect("runsdb-ideas-page")
+
+
+def idea_delete_page(request, idea_id: str):
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    CTX.ops.delete_idea(idea_id)
+    return redirect("runsdb-ideas-page")
+
+
+def clients_page(request):
+    """Native clients page (M93) over the same clients JSON store."""
+    clients = [_stamp(dict(c)) for c in CTX.ops.list_clients()]
+    return render(request, "runsdb/clients.html", {"clients": clients})
+
+
+def client_add_page(request):
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    CTX.ops.save_client(
+        {
+            "name": request.POST.get("name", ""),
+            "company": request.POST.get("company", ""),
+            "notes": request.POST.get("notes", ""),
+        }
+    )
+    return redirect("runsdb-clients-page")
+
+
+def client_delete_page(request, cid: str):
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    CTX.ops.delete_client(cid)
+    return redirect("runsdb-clients-page")

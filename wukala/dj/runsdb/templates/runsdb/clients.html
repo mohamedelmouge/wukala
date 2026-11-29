@@ -1,0 +1,44 @@
+{% extends "runsdb/base.html" %}
+{% block title %}العملاء - وكالة{% endblock %}
+{% block content %}
+<h2>العملاء</h2>
+<div class="card">
+  <form method="post" action="{% url 'runsdb-client-add' %}">
+    {% csrf_token %}
+    <input type="text" name="name" placeholder="اسم العميل"
+           style="width: 22%; padding: 8px;" required>
+    <input type="text" name="company" placeholder="الشركة"
+           style="width: 22%; padding: 8px;">
+    <input type="text" name="notes" placeholder="ملاحظات"
+           style="width: 30%; padding: 8px;">
+    <button type="submit" style="padding: 8px 16px;">ضيف العميل</button>
+  </form>
+  <p style="color: #55606d; font-size: 12px; margin-bottom: 0;">
+    ملف العميل بيتبعت مع الجولة اللي بتتعمل باسمه، فالوكلاء يعرفوا مين
+    اللي طالب الشغل.
+  </p>
+</div>
+{% if clients %}
+<table>
+  <tr><th>الاسم</th><th>الشركة</th><th>ملاحظات</th><th>قوالب</th><th>اتضاف</th><th></th></tr>
+  {% for c in clients %}
+  <tr>
+    <td>{{ c.name }}</td>
+    <td>{{ c.company|default:"-" }}</td>
+    <td>{{ c.notes|truncatechars:60|default:"-" }}</td>
+    <td>{{ c.templates|length }}</td>
+    <td>{{ c.created_label }}</td>
+    <td>
+      <form method="post" action="{% url 'runsdb-client-delete' c.id %}"
+            style="display:inline;">
+        {% csrf_token %}
+        <button type="submit">امسح</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="empty">مفيش عملاء لسه. ضيف أول عميل من الفورم اللي فوق.</p>
+{% endif %}
+{% endblock %}
