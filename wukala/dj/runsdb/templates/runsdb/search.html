@@ -1,0 +1,40 @@
+{% extends "runsdb/base.html" %}
+{% block title %}بحث - وكالة{% endblock %}
+{% block content %}
+<h2>بحث في كل الجولات</h2>
+<div class="card">
+  <form method="get" action="{% url 'runsdb-search-page' %}">
+    <input type="text" name="q" value="{{ q }}" placeholder="دور في كل الملفات والذاكرة..."
+           style="width: 70%; padding: 8px;" required>
+    <button type="submit" style="padding: 8px 16px;">دوّر</button>
+  </form>
+  <p style="color: #55606d; font-size: 12px; margin-bottom: 0;">
+    بحث فوري في ملفات كل الجولات وكروت الذاكرة - نفس المخزن اللي الوكلاء
+    بيسترجعوا منه، من غير أي مكالمات موديل.
+  </p>
+</div>
+{% if q %}
+  {% if results %}
+  <p>{{ results|length }} نتيجة عن «{{ q }}»</p>
+  <table>
+    <tr><th>الجولة</th><th>الملف</th><th>سطر</th><th>المقتطف</th></tr>
+    {% for r in results %}
+    <tr>
+      <td><a href="{% url 'runsdb-run-detail-page' r.run_id %}">{{ r.run_id }}</a></td>
+      <td>
+        {% if r.viewable %}
+        <a href="{% url 'runsdb-artifact-page' r.run_id r.file %}">{{ r.file }}</a>
+        {% else %}
+        {{ r.file }}
+        {% endif %}
+      </td>
+      <td>{{ r.line_no }}</td>
+      <td>{{ r.snippet }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="empty">مفيش نتائج عن «{{ q }}».</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

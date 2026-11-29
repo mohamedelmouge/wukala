@@ -594,3 +594,44 @@ def test_nav_link_memory(tmp_path, monkeypatch):
     with hosts:
         html = client.get("/app/").content.decode("utf-8")
         assert "/app/memory/" in html
+
+
+# ---------------------------------------------------------------------------
+# M96: native cross-run search page on /app/
+
+
+def test_search_page_finds_artifact_text(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "s1")
+    (state.dir / "09-memory-card.md").write_text(
+        "العميل طلب بوابة دفع إلكتروني\n", encoding="utf-8"
+    )
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/search/", {"q": "بوابة دفع"})
+        assert resp.status_code == 200
+        html = resp.content.decode("utf-8")
+        assert "بوابة دفع" in html
+        assert "09-memory-card.md" in html
+        assert f"/app/runs/{state.run_id}/" in html
+        # memory cards are top-level .md files, so they link to the viewer
+        assert f"/app/runs/{state.run_id}/files/09-memory-card.md" in html
+
+
+def test_search_page_no_query_and_no_results(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/search/")
+        assert resp.status_code == 200
+        assert "بحث في كل الجولات" in resp.content.decode("utf-8")
+        resp = client.get("/app/search/", {"q": "كلمهمشموجودةأبداً"})
+        assert "مفيش نتائج" in resp.content.decode("utf-8")
+
+
+def test_nav_link_search(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    client, hosts = _client()
+    with hosts:
+        html = client.get("/app/").content.decode("utf-8")
+        assert "/app/search/" in html

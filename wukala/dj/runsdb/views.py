@@ -352,3 +352,24 @@ def memory_page(request):
             idea = ""
         cards.append({"run_id": run_id, "idea": idea, "content": content})
     return render(request, "runsdb/memory.html", {"cards": cards})
+
+
+def search_page(request):
+    """Native cross-run search (M96): instant substring search over every
+    run's artifacts and memory cards - the same on-disk store the RAG
+    retrieval (Lewis et al., arXiv:2005.11401) reads for the agents, now
+    searchable by the user. No LLM calls.
+    """
+    from ...search import search_artifacts
+
+    q = request.GET.get("q", "").strip()
+    results = []
+    if q:
+        try:
+            results = search_artifacts(CTX.ops.runs_root, q, limit=50)
+        except ValueError:
+            results = []
+        for r in results:
+            # the native artifact viewer only takes top-level file names
+            r["viewable"] = "/" not in r["file"] and r["file"].endswith(".md")
+    return render(request, "runsdb/search.html", {"q": q, "results": results})
