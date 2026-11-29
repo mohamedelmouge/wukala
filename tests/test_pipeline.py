@@ -245,3 +245,39 @@ def test_model_timeout_fails_run_cleanly_and_resumes(tmp_path, monkeypatch):
 
     resumed = Pipeline(cfg, MockLLM(), runs_root=tmp_path / "runs").resume(state.run_id)
     assert resumed.status == "done"
+
+
+def test_business_canvas_written_and_feeds_later_stages(tmp_path, monkeypatch):
+    # M99: business model canvas (MaRGen, arXiv:2508.01370) - the
+    # researcher writes the business of the idea itself after the
+    # research note, and stages subscribed to research read it.
+    mock = MockLLM()
+    pipe = make_pipeline(tmp_path, llm=mock, monkeypatch=monkeypatch)
+    state = pipe.start("فكرة لتطبيق توصيل أكل")
+
+    assert state.status == "done"
+    canvas = state.dir / "01a-business-canvas.md"
+    assert canvas.exists() and canvas.read_text(encoding="utf-8").strip()
+
+    po_calls = [
+        c
+        for c in mock.calls
+        if "Role key: po" in c["messages"][0]["content"]
+    ]
+    assert any(
+        "BUSINESS MODEL CANVAS"
+        in "\n".join(m["content"] for m in c["messages"] if m["role"] == "user")
+        for c in po_calls
+    )
+
+
+def test_business_canvas_can_be_turned_off(tmp_path, monkeypatch):
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"business_canvas": False}}))
+    monkeypatch.chdir(tmp_path)
+    mock = MockLLM()
+    pipe = Pipeline(load_config(cfg_file), mock, runs_root=tmp_path / "runs")
+    state = pipe.start("فكرة")
+    assert state.status == "done"
+    assert not (state.dir / "01a-business-canvas.md").exists()

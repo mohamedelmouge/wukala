@@ -24,6 +24,7 @@ from typing import Dict, List, Optional, Tuple
 # artifacts worth remembering, in priority order
 MEMORY_ARTIFACTS = (
     "01-research.md",
+    "01a-business-canvas.md",
     "02-product.md",
     "03-sprint-backlog.md",
     "04-design.md",

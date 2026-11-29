@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from .config import Config
-from .llm import Message
+from .llm import LLMError, Message
 from .market import format_market_ar, format_market_for_prompt, search_web
 from .scholar import format_sources_ar, format_sources_for_prompt, search_literature
 from .validate import validate_stage_output
@@ -95,6 +95,12 @@ ARTIFACT_NAMES: Dict[str, str] = {
     "report": "09-client-report-ar.md",
 }
 
+# M99: the researcher also writes a Business Model Canvas for the idea
+# itself (the business the agents are building), saved next to the
+# research note. Multi-agent business analysis per MaRGen (Koshkin et
+# al., arXiv:2508.01370).
+CANVAS_FILE = "01a-business-canvas.md"
+
 STAGE_TITLES_AR: Dict[str, str] = {
     "research": "البحث",
     "product": "قصص المستخدم",
@@ -116,6 +122,11 @@ def _artifact_text(state: RunState, stage: str) -> str:
         return ""
     path = state.dir / rec.artifact
     return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def _canvas_text(state: RunState) -> str:
+    path = state.dir / CANVAS_FILE
+    return path.read_text(encoding="utf-8").strip() if path.exists() else ""
 
 
 REFLECTIONS_FILE = "05c-reflections.md"
@@ -190,6 +201,10 @@ def _context(state: RunState, upto: str) -> str:
             text = _artifact_text(state, stage)
         if text:
             parts.append(f"{labels[stage]}:\n{text}")
+        if stage == "research":
+            canvas = _canvas_text(state)
+            if canvas:
+                parts.append(f"BUSINESS MODEL CANVAS:\n{canvas}")
     if upto == "report":
         # M81: the client report summarizes the security posture too.
         sec = []
@@ -3741,6 +3756,8 @@ class Pipeline:
         if stage == "research":
             output += format_sources_ar(research_sources, research_provider)
             output += format_market_ar(market_results, market_provider)
+        if stage == "research" and self._business_canvas_on():
+            self._run_business_canvas(state, output, model, temperature)
         rec.finished_at = time.time()
         for entry in self.llm.usage_log[usage_mark:]:
             rec.tokens_prompt += int(entry.get("prompt_tokens", 0))
@@ -3766,6 +3783,54 @@ class Pipeline:
         except (TypeError, ValueError):
             return 1
         return max(1, min(count, self.CANDIDATE_CAP))
+
+    def _business_canvas_on(self) -> bool:
+        # M99: business model canvas (MaRGen, arXiv:2508.01370) - on by
+        # default; pipeline config `business_canvas: false` skips it.
+        return bool(self.config.raw.get("pipeline", {}).get("business_canvas", True))
+
+    def _run_business_canvas(
+        self, state: RunState, research_output: str, model: str, temperature: float
+    ) -> None:
+        # Multi-agent business analysis (MaRGen, Koshkin et al.,
+        # arXiv:2508.01370): right after the technical research, the
+        # researcher drafts the business of the product idea itself in
+        # Arabic - segments, problem, value, channels, revenue, costs,
+        # competitors, MVP scope. Later stages read it via _context.
+        role = ROLE_BY_KEY["researcher"]
+        messages: List[Message] = [
+            {"role": "system", "content": role.system_prompt},
+            {
+                "role": "user",
+                "content": (
+                    f"CLIENT IDEA:\n{state.idea}\n\nRESEARCH NOTE:\n"
+                    + research_output[:4000]
+                    + "\n\nWrite the BUSINESS MODEL CANVAS for this idea, in "
+                    "Arabic, as markdown with exactly these sections: "
+                    "شرائح العملاء، المشكلة، القيمة المقترحة، القنوات، "
+                    "نموذج الإيرادات، محركات التكلفة، المنافسون، نطاق الـ MVP. "
+                    "Be specific to THIS idea; no generic filler."
+                ),
+            },
+        ]
+        if state.client:
+            messages.append(
+                {"role": "user", "content": "CLIENT PROFILE:\n" + state.client}
+            )
+        try:
+            canvas, _model_used = self._chat_with_fallback(
+                state, "researcher", model, messages, temperature
+            )
+        except LLMError:
+            # an auxiliary artifact must never sink the run (M71 posture)
+            self._activity(
+                state, "كانفس البيزنس: الموديل مردّش - الجولة مكملة من غيره"
+            )
+            return
+        if not canvas.strip():
+            return
+        self._save_artifact(state, "research", CANVAS_FILE, canvas)
+        self._activity(state, "الباحث كتب كانفس البيزنس للفكرة (01a)")
 
     def _debate_on(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("debate", False))
