@@ -47,6 +47,15 @@
   </p>
 </div>
 {% endif %}
+{% if spec %}
+<div class="card">
+  <h3 style="margin-top: 0;">المواصفة اللي المبرمج فهمها</h3>
+  <pre style="white-space: pre-wrap; font-size: 12px; margin: 0 0 8px;">{{ spec.preview }}</pre>
+  <p style="margin-bottom: 0;">
+    <a href="{% url 'runsdb-artifact-page' run.run_id spec.name %}">المواصفة المدركة كاملة</a>
+  </p>
+</div>
+{% endif %}
 {% if fit %}
 <div class="card">
   <h3 style="margin-top: 0;">ملاءمة المنتج لنطاق الـ MVP</h3>

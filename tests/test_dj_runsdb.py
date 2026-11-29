@@ -829,3 +829,27 @@ def test_stats_page_hides_fit_trend_without_checks(tmp_path, monkeypatch):
     with hosts:
         html = client.get("/app/stats/").content.decode("utf-8")
         assert "ملاءمة المنتج للـ MVP" not in html
+
+
+def test_run_page_shows_perceived_spec_card(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "sp1")
+    (state.dir / "04c-perceived-spec.md").write_text(
+        "## PERCEIVED SPEC\n- تتبع المصاريف\n- خارج النطاق: PDF\n",
+        encoding="utf-8",
+    )
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "المواصفة اللي المبرمج فهمها" in html
+        assert "تتبع المصاريف" in html
+        assert f"/app/runs/{state.run_id}/files/04c-perceived-spec.md" in html
+
+
+def test_run_page_without_perceived_spec_has_no_card(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "sp2")
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "المواصفة اللي المبرمج فهمها" not in html
