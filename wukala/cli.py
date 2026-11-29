@@ -104,6 +104,11 @@ def main(argv=None) -> int:
     p_init.add_argument("--model", help="model name to use for every role")
     p_init.add_argument("--force", action="store_true", help="overwrite an existing config file")
     p_init.add_argument("--no-probe", action="store_true", help="skip the Ollama reachability check")
+    p_bench = sub.add_parser(
+        "bench", help="score a finished run against a single-prompt baseline from the same model"
+    )
+    p_bench.add_argument("run_id")
+    p_bench.add_argument("--provider", choices=["openai", "mock"], default="openai")
     sub.add_parser("doctor", help="check the model server")
     p_smoke = sub.add_parser(
         "smoke", help="real end-to-end check on YOUR model server: one tiny idea, full pipeline, per-stage timings"
@@ -150,6 +155,19 @@ def main(argv=None) -> int:
         )
         return 0 if all("فشل" not in v and "مش متسطب" not in v and "مش موجود" not in v
                         for v in results.values()) else 1
+
+    if args.command == "bench":
+        from .bench import run_bench
+        from .state import RunState
+
+        llm = _make_llm(args, config)
+        try:
+            st = RunState.load(Path("runs") / args.run_id)
+        except (OSError, ValueError):
+            print("مش لاقي الجولة")
+            return 1
+        print(run_bench(llm, config, st.idea, st.dir))
+        return 0
 
     if args.command == "init":
         from .initwiz import run_init
