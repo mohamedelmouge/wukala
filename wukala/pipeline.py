@@ -50,6 +50,7 @@ from .verifq import parse_answers, render_questions, targeted_questions
 from .staticgate import analyze as gate_analyze
 from .staticgate import shallow_test_functions
 from .staticgate import stub_functions
+from .a11y import audit_deliverable as a11y_audit
 from .staticgate import security_checklist
 from .staticgate import optional_security_scanners
 from .staticgate import errors_only as gate_errors
@@ -179,6 +180,8 @@ def known_gaps(state: RunState) -> List[str]:
         gaps.append("البوابة الساكنة سابت ملاحظات (07b-static-gate.md)")
     if (state.dir / "08a-readme-check.md").is_file():
         gaps.append("الـ README بيشاور على ملفات مش موجودة (08a-readme-check.md)")
+    if (state.dir / "08c-a11y-audit.md").is_file():
+        gaps.append("واجهة الـ HTML فيها ملاحظات إتاحة (08c-a11y-audit.md)")
     fit = state.dir / "05p-product-fit.md"
     try:
         if fit.is_file():
@@ -622,6 +625,7 @@ class Pipeline:
                 artifact = ARTIFACT_NAMES[stage]
                 self._run_product_fit(state)
                 self._run_docstring_audit(state)
+                self._run_a11y_audit(state)
                 self._run_suggestions(state)
             else:
                 artifact = self._save_artifact(
@@ -4131,6 +4135,23 @@ class Pipeline:
             + "\n".join(f"- {g}" for g in gaps)
             + "\n"
         )
+
+    A11Y_FILE = "08c-a11y-audit.md"
+
+    def _run_a11y_audit(self, state: RunState) -> None:
+        # M118: local accessibility lint of delivered HTML (a11y.py,
+        # arXiv:2503.15885). Report-only; no HTML means no file.
+        if not bool(self.config.raw.get("pipeline", {}).get("a11y_audit", True)):
+            return
+        findings = a11y_audit(state.dir / "deliverable")
+        target = state.dir / self.A11Y_FILE
+        if not findings:
+            target.unlink(missing_ok=True)
+            return
+        lines = ["# فحص إتاحة الواجهة (HTML)", ""]
+        lines += [f"- {p}: {f}" for p, f in findings[:40]]
+        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self._activity(state, f"فحص الإتاحة: {len(findings)} ملاحظة في واجهة HTML (08c)")
 
     def _number_grounding_on(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("number_grounding", True))

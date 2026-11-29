@@ -755,3 +755,47 @@ def test_number_grounding_toggle(tmp_path, monkeypatch):
     from wukala.pipeline import UNSOURCED_TAG
 
     assert UNSOURCED_TAG not in canvas
+
+
+def test_a11y_lint_findings():
+    from wukala.a11y import lint_html
+
+    bad = (
+        "<html><body><img src='a.png'><input id='n' type='text'>"
+        "<input type='hidden' name='x'><p>مرحبا بيك في التطبيق</p></body></html>"
+    )
+    f = lint_html(bad)
+    assert any("alt" in x for x in f)
+    assert any("label" in x for x in f)
+    assert any("lang" in x for x in f)
+    assert any("rtl" in x for x in f)
+    good = (
+        "<html lang='ar' dir='rtl'><body><img src='a.png' alt='x'>"
+        "<label for='n'>الاسم</label><input id='n' type='text'>"
+        "<label>بريد <input type='email'></label><input type='submit'>"
+        "<p>مرحبا بيك في التطبيق</p></body></html>"
+    )
+    assert lint_html(good) == []
+    # partial template: no <html>, so no lang/dir findings
+    assert lint_html("<div>مرحبا بيك في التطبيق</div>") == []
+
+
+def test_a11y_audit_file_and_known_gap(tmp_path, monkeypatch):
+    from wukala.pipeline import known_gaps
+
+    pipe = make_pipeline(tmp_path, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق مصاريف")
+    d = state.dir / "deliverable"
+    (d / "templates").mkdir(exist_ok=True)
+    (d / "templates" / "index.html").write_text(
+        "<html><body><img src='a.png'></body></html>", encoding="utf-8"
+    )
+    pipe._run_a11y_audit(state)
+    text = (state.dir / "08c-a11y-audit.md").read_text(encoding="utf-8")
+    assert "templates/index.html" in text and "alt" in text
+    assert any("08c-a11y-audit.md" in g for g in known_gaps(state))
+    (d / "templates" / "index.html").write_text(
+        "<html lang='ar' dir='rtl'><body></body></html>", encoding="utf-8"
+    )
+    pipe._run_a11y_audit(state)
+    assert not (state.dir / "08c-a11y-audit.md").exists()
