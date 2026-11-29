@@ -1,0 +1,32 @@
+{% extends "runsdb/base.html" %}
+{% block title %}إحصائيات - وكالة{% endblock %}
+{% block content %}
+<h2>إحصائيات الشركة</h2>
+<div class="card">
+  <p><strong>إجمالي الجولات:</strong> {{ total }}</p>
+  <p><strong>التوكنز (إدخال / إخراج):</strong> {{ tokens_prompt }} / {{ tokens_completion }}</p>
+</div>
+<h3>حسب الحالة</h3>
+{% if by_status %}
+<table>
+  <tr><th>الحالة</th><th>العدد</th></tr>
+  {% for status, label, n in by_status %}
+  <tr>
+    <td><span class="pill {{ status }}">{{ label }}</span></td>
+    <td>{{ n }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="empty">مفيش جولات لسه.</p>
+{% endif %}
+{% if by_stack %}
+<h3>حسب الفريق التقني</h3>
+<table>
+  <tr><th>الفريق</th><th>العدد</th></tr>
+  {% for row in by_stack %}
+  <tr><td>{{ row.stack }}</td><td>{{ row.n }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}

@@ -385,3 +385,35 @@ def test_cancel_and_resume_reject_get(tmp_path, monkeypatch):
     with hosts:
         assert client.get(f"/app/runs/{state.run_id}/cancel/").status_code == 405
         assert client.get(f"/app/runs/{state.run_id}/resume/").status_code == 405
+
+
+# ---------------------------------------------------------------------------
+# M91: native stats page
+
+
+def test_stats_page_aggregates_the_mirror(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    Run.objects.all().delete()
+    _make_run(tmp_path, "s1")  # done, stack django, tokens 10/20
+    state2 = _make_run(tmp_path, "s2")
+    state2.status = "failed"
+    state2.save()
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/stats/")
+        assert resp.status_code == 200
+        html = resp.content.decode("utf-8")
+        assert "إجمالي الجولات" in html
+        assert "خلصت" in html and "فشلت" in html
+        assert "django" in html
+        assert "20 / 40" in html  # token totals: two runs x 10/20
+
+
+def test_stats_page_empty_state(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    Run.objects.all().delete()
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/stats/")
+        assert resp.status_code == 200
+        assert "مفيش جولات" in resp.content.decode("utf-8")

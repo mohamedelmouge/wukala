@@ -15,7 +15,7 @@ from django.shortcuts import redirect, render
 
 from ..context import CTX
 from ...state import RunState
-from .models import Run
+from .models import Run, Stage
 from .sync import sync_all, sync_run
 
 _STATUS_AR = {
@@ -108,6 +108,41 @@ def _activity_tail(run, lines: int = 30) -> str:
         return "\n".join(tail)
     except Exception:
         return ""
+
+
+def stats_page(request):
+    """Native stats page (M91): aggregates over the runsdb mirror -
+    totals, status breakdown, per-stack counts and token usage. The
+    mirror refreshes best-effort on read like every /app/ page.
+    """
+    _refresh()
+    from django.db.models import Count, Sum
+
+    runs = Run.objects.all()
+    by_status = [
+        (row["status"], _STATUS_AR.get(row["status"], row["status"]), row["n"])
+        for row in runs.values("status").annotate(n=Count("id")).order_by("-n")
+    ]
+    by_stack = list(
+        runs.exclude(stack="")
+        .values("stack")
+        .annotate(n=Count("id"))
+        .order_by("-n")
+    )
+    tokens = Stage.objects.aggregate(
+        prompt=Sum("tokens_prompt"), completion=Sum("tokens_completion")
+    )
+    return render(
+        request,
+        "runsdb/stats.html",
+        {
+            "total": runs.count(),
+            "by_status": by_status,
+            "by_stack": by_stack,
+            "tokens_prompt": tokens["prompt"] or 0,
+            "tokens_completion": tokens["completion"] or 0,
+        },
+    )
 
 
 def cancel_run_page(request, run_id: str):
