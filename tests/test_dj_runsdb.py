@@ -705,3 +705,57 @@ def test_run_page_without_votes_file_has_no_card(tmp_path, monkeypatch):
     with hosts:
         html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
         assert "تصويت المراجع" not in html
+
+
+CANVAS_DOC = """# كانفس البيزنس
+## شرائح العملاء
+أصحاب المحلات الصغيرة
+## المشكلة
+صعوبة تتبع الطلبات
+## نطاق الـ MVP
+تطبيق طلبات بسيط
+"""
+
+FIT_DOC = """# فحص ملاءمة المنتج
+## داخل نطاق الـ MVP
+تطبيق الطلبات اتبنى
+## خارج النطاق
+لوحة تحليلات
+## ناقص من الـ MVP
+إشعارات
+Fit: PARTIAL
+"""
+
+
+def test_run_page_shows_business_canvas_card(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "c1")
+    (state.dir / "01a-business-canvas.md").write_text(CANVAS_DOC, encoding="utf-8")
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "كانفس البيزنس" in html
+        assert "شرائح العملاء" in html
+        assert f"/app/runs/{state.run_id}/files/01a-business-canvas.md" in html
+
+
+def test_run_page_shows_product_fit_verdict(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "c2")
+    (state.dir / "05p-product-fit.md").write_text(FIT_DOC, encoding="utf-8")
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "ملاءمة المنتج لنطاق الـ MVP" in html
+        assert "مطابق جزئيا" in html
+        assert f"/app/runs/{state.run_id}/files/05p-product-fit.md" in html
+
+
+def test_run_page_without_business_files_has_no_cards(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "c3")
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "كانفس البيزنس" not in html
+        assert "ملاءمة المنتج لنطاق الـ MVP" not in html

@@ -84,6 +84,8 @@ def run_detail_page(request, run_id: str):
     artifacts = list(run.artifacts.all())
     activity = _activity_tail(run)
     votes = _votes_summary(run)
+    canvas = _canvas_card(run)
+    fit = _fit_summary(run)
     return render(
         request,
         "runsdb/run_detail.html",
@@ -94,6 +96,8 @@ def run_detail_page(request, run_id: str):
             "activity": activity,
             "is_running": run.status == "running",
             "votes": votes,
+            "canvas": canvas,
+            "fit": fit,
         },
     )
 
@@ -151,6 +155,55 @@ def _votes_summary(run):
         "items": items,
         "esc": "Early-stopping" in text,
         "name": "06b-verdict-votes.md",
+    }
+
+
+def _canvas_card(run):
+    """Business canvas card (M102): the canvas the researcher wrote for
+    the idea's own business (M99, MaRGen arXiv:2508.01370), shown on the
+    run page with a short preview. None when the run has no canvas.
+    """
+    try:
+        path = Path(run.run_dir) / "01a-business-canvas.md"
+        if not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not text:
+        return None
+    preview = text[:500]
+    if len(text) > 500:
+        preview += " ..."
+    return {"preview": preview, "name": "01a-business-canvas.md"}
+
+
+def _fit_summary(run):
+    """Product-fit card (M102): the post-build check against the canvas
+    MVP scope (M101, ReqToCode arXiv:2603.13999), with its verdict as a
+    colored pill. None when no fit check was written for the run.
+    """
+    import re
+
+    try:
+        path = Path(run.run_dir) / "05p-product-fit.md"
+        if not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    m = re.search(r"Fit:\s*(YES|PARTIAL|NO)", text)
+    verdict = m.group(1) if m else ""
+    label = {"YES": "مطابق للنطاق", "PARTIAL": "مطابق جزئيا", "NO": "غير مطابق"}.get(
+        verdict, ""
+    )
+    return {
+        "verdict": verdict,
+        "label": label,
+        "css": {"YES": "done", "PARTIAL": "pending", "NO": "failed"}.get(
+            verdict, "pending"
+        ),
+        "name": "05p-product-fit.md",
     }
 
 

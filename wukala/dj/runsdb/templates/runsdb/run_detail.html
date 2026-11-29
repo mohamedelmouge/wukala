@@ -38,6 +38,24 @@
   </p>
 </div>
 {% endif %}
+{% if canvas %}
+<div class="card">
+  <h3 style="margin-top: 0;">كانفس البيزنس</h3>
+  <pre style="white-space: pre-wrap; font-size: 12px; margin: 0 0 8px;">{{ canvas.preview }}</pre>
+  <p style="margin-bottom: 0;">
+    <a href="{% url 'runsdb-artifact-page' run.run_id canvas.name %}">الكانفس كامل</a>
+  </p>
+</div>
+{% endif %}
+{% if fit %}
+<div class="card">
+  <h3 style="margin-top: 0;">ملاءمة المنتج لنطاق الـ MVP</h3>
+  <p>
+    {% if fit.label %}<span class="pill {{ fit.css }}">{{ fit.label }}</span>{% endif %}
+    <a href="{% url 'runsdb-artifact-page' run.run_id fit.name %}">الفحص كامل</a>
+  </p>
+</div>
+{% endif %}
 <h3>المراحل</h3>
 <table>
   <tr><th>المرحلة</th><th>الدور</th><th>الحالة</th><th>المدة</th><th>محاولات التحقق</th><th>التوكنز</th></tr>
