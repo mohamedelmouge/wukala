@@ -717,3 +717,41 @@ def test_known_gaps_toggle_and_report_section(tmp_path, monkeypatch):
     s2 = Pipeline(load_config(cfg_file), MockLLM(), runs_root=tmp_path / "runs5").start("فكرة")
     r2 = (s2.dir / "09-client-report-ar.md").read_text(encoding="utf-8")
     assert KNOWN_GAPS_HEADING not in r2
+
+
+def test_flag_ungrounded_numbers():
+    from wukala.pipeline import flag_ungrounded_numbers, UNSOURCED_TAG
+
+    sources = "تطبيق مصاريف للطلبة. السوق فيه 2000000 طالب حسب البحث. السعر 50 جنيه"
+    canvas = (
+        "## شرائح العملاء\n"
+        "- 2,000,000 طالب جامعي\n"
+        "- سوق 5 مليون مستخدم\n"
+        "- السعر 50 جنيه شهريا\n"
+        "- اشتراك 99 جنيه و 30% خصم\n"
+        "- في سنة 2026 هنبدأ\n"
+        "- ٣ مراحل بس\n"
+    )
+    out, n = flag_ungrounded_numbers(canvas, sources)
+    lines = out.splitlines()
+    assert UNSOURCED_TAG not in lines[1]
+    assert UNSOURCED_TAG in lines[2]
+    assert UNSOURCED_TAG not in lines[3]
+    assert lines[4].count(UNSOURCED_TAG) == 1
+    assert UNSOURCED_TAG not in lines[5]
+    assert UNSOURCED_TAG not in lines[6]
+    assert n == 2
+    out2, n2 = flag_ungrounded_numbers(out, sources)
+    assert out2 == out and n2 == 0
+    assert flag_ungrounded_numbers("", "x") == ("", 0)
+
+
+def test_number_grounding_toggle(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"number_grounding": False}}))
+    s = Pipeline(load_config(cfg_file), MockLLM(), runs_root=tmp_path / "runs6").start("فكرة")
+    canvas = (s.dir / "01a-business-canvas.md").read_text(encoding="utf-8")
+    from wukala.pipeline import UNSOURCED_TAG
+
+    assert UNSOURCED_TAG not in canvas

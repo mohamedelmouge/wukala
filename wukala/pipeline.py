@@ -101,6 +101,66 @@ ARTIFACT_NAMES: Dict[str, str] = {
 # al., arXiv:2508.01370).
 CANVAS_FILE = "01a-business-canvas.md"
 INVESTOR_FILE = "01c-investor-view.md"
+
+# M117 - keep the business canvas within its input. FrameCheck
+# (arXiv:2611.26968, a plug-in) finds that LLM-drafted financial text can
+# state every number correctly yet go beyond its input, and fixes drafts
+# with rules and no extra model call. Our adaptation is NOT their framing
+# lexicon: it marks only figures (prices, percents, big counts) that appear
+# in none of the idea, client brief, research note or live market results,
+# so a small model's invented "market of 5 million users" is labelled as an
+# unsourced estimate instead of passing as fact. The paper's removal
+# results do not transfer.
+UNSOURCED_TAG = "(تقدير غير مصدَّر)"
+_AR_DIGITS = str.maketrans("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669", "0123456789")
+_FIGURE_RE = re.compile(
+    r"(?<![\w.])(\d[\d,\u066c.]*\d|\d)(\s?(?:%|٪|k\b|m\b|million|مليون|ألف|الف|جنيه|دولار|\$|EGP|USD))?",
+    re.IGNORECASE,
+)
+
+
+def _norm_figure(raw: str) -> str:
+    return re.sub(r"[,\u066c]", "", raw.translate(_AR_DIGITS))
+
+
+def flag_ungrounded_numbers(canvas: str, sources: str):
+    """Tag figures in the canvas that no source mentions. Returns
+    (new_text, count). Only 'figures' count: a number with a unit/percent
+    sign, or 3+ digits that is not a year. Lines already tagged, and the
+    investor/risk test numbers, are left alone."""
+    known = set(re.findall(r"\d+(?:\.\d+)?", _norm_figure(sources or "")))
+    flagged = 0
+    out_lines = []
+    for line in (canvas or "").splitlines():
+        if UNSOURCED_TAG in line or line.lstrip().startswith("#"):
+            out_lines.append(line)
+            continue
+        pieces = []
+        last = 0
+        added_here = False
+        for m in _FIGURE_RE.finditer(line):
+            num = _norm_figure(m.group(1))
+            unit = m.group(2)
+            core = re.sub(r"\D", "", num)
+            if re.fullmatch(r"(19|20)\d\d", num):
+                continue
+            if not unit and len(core) < 3:
+                continue
+            if num in known or num.rstrip("0").rstrip(".") in known:
+                continue
+            if added_here:
+                continue
+            pieces.append(line[last:m.end()])
+            pieces.append(" " + UNSOURCED_TAG)
+            last = m.end()
+            flagged += 1
+            added_here = True
+        pieces.append(line[last:])
+        out_lines.append("".join(pieces))
+    text = "\n".join(out_lines)
+    if canvas.endswith("\n"):
+        text += "\n"
+    return text, flagged
 KNOWN_GAPS_HEADING = "## حدود معروفة (من سجلات الجولة نفسها، مش من كلام الموديل)"
 
 
@@ -4019,6 +4079,22 @@ class Pipeline:
             return
         if not canvas.strip():
             return
+        if self._number_grounding_on():
+            sources = "\n".join(
+                [state.idea, state.client or "", research_output]
+                + [
+                    f"{r.get('title', '')} {r.get('snippet', '')} {r.get('content', '')}"
+                    for r in (market_results or [])
+                    if isinstance(r, dict)
+                ]
+            )
+            canvas, n_flagged = flag_ungrounded_numbers(canvas, sources)
+            if n_flagged:
+                self._activity(
+                    state,
+                    f"الكانفس: {n_flagged} رقم مش موجود في الفكرة ولا البحث "
+                    "اتعلّم «تقدير غير مصدَّر»",
+                )
         self._save_artifact(state, "research", CANVAS_FILE, canvas)
         self._lift_investor_view(state, canvas)
         self._audit_moscow(state, canvas)
@@ -4055,6 +4131,9 @@ class Pipeline:
             + "\n".join(f"- {g}" for g in gaps)
             + "\n"
         )
+
+    def _number_grounding_on(self) -> bool:
+        return bool(self.config.raw.get("pipeline", {}).get("number_grounding", True))
 
     def _moscow_on(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("moscow", True))
