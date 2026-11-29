@@ -83,6 +83,7 @@ def run_detail_page(request, run_id: str):
         stages.append(stage)
     artifacts = list(run.artifacts.all())
     activity = _activity_tail(run)
+    votes = _votes_summary(run)
     return render(
         request,
         "runsdb/run_detail.html",
@@ -92,6 +93,7 @@ def run_detail_page(request, run_id: str):
             "artifacts": artifacts,
             "activity": activity,
             "is_running": run.status == "running",
+            "votes": votes,
         },
     )
 
@@ -108,6 +110,48 @@ def _activity_tail(run, lines: int = 30) -> str:
         return "\n".join(tail)
     except Exception:
         return ""
+
+
+def _votes_summary(run):
+    """Vote tally for the run page (M98): how the reviewer actually voted
+    (self-consistency, Wang et al., arXiv:2203.11171 - M57; ESC
+    early-stopping, Li et al., arXiv:2401.10480 - M74), parsed from the
+    run's own 06b-verdict-votes.md. None when no vote happened yet.
+    """
+    import re
+
+    try:
+        path = Path(run.run_dir) / "06b-verdict-votes.md"
+        if not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    m = re.search(r"^Votes: (\d+) of (\d+) -> (.+)$", text, re.M)
+    if not m:
+        return None
+    taken, total, tally = m.groups()
+    items = []
+    for pair in tally.split(","):
+        if ":" not in pair:
+            continue
+        key, n = pair.split(":", 1)
+        key = key.strip()
+        label = (
+            "موافقة"
+            if key == "APPROVED"
+            else ("طلب تعديلات" if key == "CHANGES REQUESTED" else key)
+        )
+        items.append({"label": label, "n": n.strip(), "approve": key == "APPROVED"})
+    if not items:
+        return None
+    return {
+        "taken": taken,
+        "total": total,
+        "items": items,
+        "esc": "Early-stopping" in text,
+        "name": "06b-verdict-votes.md",
+    }
 
 
 def stats_page(request):

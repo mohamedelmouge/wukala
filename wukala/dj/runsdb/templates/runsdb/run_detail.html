@@ -24,6 +24,20 @@
   </form>
   {% endif %}
 </div>
+{% if votes %}
+<div class="card">
+  <h3 style="margin-top: 0;">تصويت المراجع ({{ votes.taken }} عينات)</h3>
+  <p>
+    {% for v in votes.items %}
+    <span class="pill {% if v.approve %}done{% else %}failed{% endif %}">{{ v.label }}: {{ v.n }}</span>
+    {% endfor %}
+    {% if votes.esc %}<span class="pill pending">إيقاف مبكر (ESC)</span>{% endif %}
+  </p>
+  <p style="margin-bottom: 0;">
+    <a href="{% url 'runsdb-artifact-page' run.run_id votes.name %}">كل العينات كاملة</a>
+  </p>
+</div>
+{% endif %}
 <h3>المراحل</h3>
 <table>
   <tr><th>المرحلة</th><th>الدور</th><th>الحالة</th><th>المدة</th><th>محاولات التحقق</th><th>التوكنز</th></tr>

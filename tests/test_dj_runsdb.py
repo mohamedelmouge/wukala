@@ -663,3 +663,45 @@ def test_nav_link_digest(tmp_path, monkeypatch):
     with hosts:
         html = client.get("/app/").content.decode("utf-8")
         assert "/app/digest/" in html
+
+
+# ---------------------------------------------------------------------------
+# M98: verdict votes visible on the native run page
+
+VOTES_DOC = """# Verdict self-consistency vote (Wang et al., arXiv:2203.11171)
+
+Early-stopping (ESC, arXiv:2401.10480): stopped after 2 of 3 samples - the rest could not change the majority.
+
+Guided decoding (Outlines, arXiv:2307.09702): 2/2 samples schema-valid.
+
+Votes: 2 of 3 -> APPROVED: 2
+
+## Sample 1 (verdict: APPROVED)
+looks good
+
+Verdict: APPROVED
+"""
+
+
+def test_run_page_shows_verdict_votes(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "v1")
+    (state.dir / "06b-verdict-votes.md").write_text(VOTES_DOC, encoding="utf-8")
+    client, hosts = _client()
+    with hosts:
+        resp = client.get(f"/app/runs/{state.run_id}/")
+        assert resp.status_code == 200
+        html = resp.content.decode("utf-8")
+        assert "تصويت المراجع" in html
+        assert "موافقة: 2" in html
+        assert "إيقاف مبكر (ESC)" in html
+        assert f"/app/runs/{state.run_id}/files/06b-verdict-votes.md" in html
+
+
+def test_run_page_without_votes_file_has_no_card(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "v2")
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "تصويت المراجع" not in html
