@@ -275,3 +275,55 @@ def client_delete_page(request, cid: str):
         return HttpResponseNotAllowed(["POST"])
     CTX.ops.delete_client(cid)
     return redirect("runsdb-clients-page")
+
+
+_QUEUE_STATUS_AR = {
+    "queued": "في الطابور",
+    "running": "شغالة",
+    "done": "خلصت",
+    "failed": "فشلت",
+}
+
+
+def queue_page(request):
+    """Native run-queue page (M94) over the same wukala.queue.json the
+    JSON API uses. Enqueueing here pumps the queue exactly like the old
+    dashboard: the next idea starts when nothing is running.
+    """
+    import time
+
+    items = []
+    for i in CTX.ops.list_queue():
+        i = dict(i)
+        i["created_label"] = time.strftime(
+            "%Y-%m-%d %H:%M", time.localtime(i.get("added_at", 0) or 0)
+        )
+        i["status_label"] = _QUEUE_STATUS_AR.get(i["status"], i["status"])
+        items.append(i)
+    clients = CTX.ops.list_clients()
+    names = {c["id"]: c["name"] for c in clients}
+    for i in items:
+        i["client_name"] = names.get(i.get("client_id", ""), "")
+    return render(
+        request, "runsdb/queue.html", {"items": items, "clients": clients}
+    )
+
+
+def queue_add_page(request):
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    CTX.ops.enqueue(
+        {
+            "idea": request.POST.get("idea", ""),
+            "stack": request.POST.get("stack", ""),
+            "client_id": request.POST.get("client_id", ""),
+        }
+    )
+    return redirect("runsdb-queue-page")
+
+
+def queue_delete_page(request, qid: str):
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    CTX.ops.dequeue(qid)
+    return redirect("runsdb-queue-page")

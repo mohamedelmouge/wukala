@@ -1,0 +1,54 @@
+{% extends "runsdb/base.html" %}
+{% block title %}الطابور - وكالة{% endblock %}
+{% block content %}
+<h2>طابور الجولات</h2>
+<div class="card">
+  <form method="post" action="{% url 'runsdb-queue-add' %}">
+    {% csrf_token %}
+    <input type="text" name="idea" placeholder="فكرة تتحط في الطابور..."
+           style="width: 50%; padding: 8px;" required>
+    <input type="text" name="stack" placeholder="الفريق التقني (اختياري)"
+           style="width: 20%; padding: 8px;">
+    <select name="client_id" style="padding: 8px;">
+      <option value="">من غير عميل</option>
+      {% for c in clients %}
+      <option value="{{ c.id }}">{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" style="padding: 8px 16px;">حطها في الطابور</button>
+  </form>
+  <p style="color: #55606d; font-size: 12px; margin-bottom: 0;">
+    الطابور بيشتغل لوحده: أول فكرة مستنية بتبدأ لما مفيش جولة شغالة.
+  </p>
+</div>
+{% if items %}
+<table>
+  <tr><th>الفكرة</th><th>العميل</th><th>الحالة</th><th>اتضافت</th><th></th></tr>
+  {% for i in items %}
+  <tr>
+    <td>{{ i.idea|truncatechars:60 }}</td>
+    <td>{{ i.client_name|default:"-" }}</td>
+    <td>
+      {% if i.run_id %}
+      <a href="{% url 'runsdb-run-detail-page' i.run_id %}">{{ i.status_label }}</a>
+      {% else %}
+      {{ i.status_label }}
+      {% endif %}
+    </td>
+    <td>{{ i.created_label }}</td>
+    <td>
+      {% if i.status == "queued" %}
+      <form method="post" action="{% url 'runsdb-queue-delete' i.id %}"
+            style="display:inline;">
+        {% csrf_token %}
+        <button type="submit">شيلها</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="empty">الطابور فاضي. حط أول فكرة من الفورم اللي فوق.</p>
+{% endif %}
+{% endblock %}

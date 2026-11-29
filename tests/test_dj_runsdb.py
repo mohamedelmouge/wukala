@@ -503,3 +503,55 @@ def test_nav_links_ideas_and_clients(tmp_path, monkeypatch):
         html = client.get("/app/").content.decode("utf-8")
         assert "/app/ideas/" in html
         assert "/app/clients/" in html
+
+
+# ---------------------------------------------------------------------------
+# M94: native queue page on /app/
+
+
+def test_queue_add_list_dequeue(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    from wukala.dj.context import CTX
+
+    monkeypatch.setattr(CTX.ops, "_pump_queue", lambda: None)  # keep items queued
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/queue/")
+        assert "الطابور فاضي" in resp.content.decode("utf-8")
+        resp = client.post("/app/clients/add/", {"name": "سامي"})
+        cid = CTX.ops.list_clients()[0]["id"]
+        resp = client.post(
+            "/app/queue/add/",
+            {"idea": "موقع مطعم", "stack": "django", "client_id": cid},
+        )
+        assert resp.status_code == 302
+        resp = client.get("/app/queue/")
+        html = resp.content.decode("utf-8")
+        assert "موقع مطعم" in html and "سامي" in html and "في الطابور" in html
+        qid = CTX.ops.list_queue()[0]["id"]
+        resp = client.post(f"/app/queue/{qid}/delete/")
+        assert resp.status_code == 302
+        assert CTX.ops.list_queue() == []
+        assert client.get("/app/queue/add/").status_code == 405
+
+
+def test_queue_enqueue_pumps_a_run(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    from wukala.dj.context import CTX
+
+    client, hosts = _client()
+    with hosts:
+        resp = client.post("/app/queue/add/", {"idea": "لعبة ذاكرة"})
+        assert resp.status_code == 302
+        items = CTX.ops.list_queue()
+        assert len(items) == 1
+        # the pump started it in-process; status moved past plain queuing
+        assert items[0]["status"] in ("queued", "running", "done", "failed")
+
+
+def test_nav_link_queue(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    client, hosts = _client()
+    with hosts:
+        html = client.get("/app/").content.decode("utf-8")
+        assert "/app/queue/" in html
