@@ -102,6 +102,27 @@ ARTIFACT_NAMES: Dict[str, str] = {
 CANVAS_FILE = "01a-business-canvas.md"
 INVESTOR_FILE = "01c-investor-view.md"
 
+# M113 - MoSCoW-tagged MVP scope, zero extra calls. Small local models were
+# used for MoSCoW prioritisation in arXiv:2610.31280 (Beyond Accuracy), which
+# attributes gains to specialised prompts rather than typed state. Our use is
+# an adaptation: tags on the canvas's MVP lines, so the dev (who reads the
+# canvas) builds MUST first and the product-fit check judges MUST strictly.
+# The paper measured classification F1 on PROMISE NFR+, not build quality,
+# so none of its numbers transfer.
+MOSCOW_PROMPT = (
+    "\n\nIn the نطاق الـ MVP section, start EVERY line with exactly one tag: "
+    "[MUST], [SHOULD] or [COULD]. At most 5 lines may be [MUST]: the "
+    "smallest set without which the product has no value."
+)
+_MOSCOW_RE = re.compile(r"\[\s*(MUST|SHOULD|COULD)\s*\]", re.I)
+
+
+def moscow_counts(text: str) -> dict:
+    counts = {"MUST": 0, "SHOULD": 0, "COULD": 0}
+    for m in _MOSCOW_RE.finditer(text or ""):
+        counts[m.group(1).upper()] += 1
+    return counts
+
 # M111 - business thinking on the idea itself, zero extra model calls.
 # (1) Investor case: DIALECTIC (arXiv:2603.12274) screens a startup by
 # synthesising arguments FOR and AGAINST an investment and keeping the most
@@ -3924,6 +3945,7 @@ class Pipeline:
                     "شرائح العملاء، المشكلة، القيمة المقترحة، القنوات، "
                     "نموذج الإيرادات، محركات التكلفة، المنافسون، نطاق الـ MVP. "
                     "Be specific to THIS idea; no generic filler."
+                    + (MOSCOW_PROMPT if self._moscow_on() else "")
                     + (INVESTOR_PROMPT if self._investor_view_on() else "")
                 ),
             },
@@ -3962,6 +3984,7 @@ class Pipeline:
             return
         self._save_artifact(state, "research", CANVAS_FILE, canvas)
         self._lift_investor_view(state, canvas)
+        self._audit_moscow(state, canvas)
         if grounded:
             self._activity(
                 state,
@@ -3970,6 +3993,24 @@ class Pipeline:
             )
         else:
             self._activity(state, "الباحث كتب كانفس البيزنس للفكرة (01a)")
+
+    def _moscow_on(self) -> bool:
+        return bool(self.config.raw.get("pipeline", {}).get("moscow", True))
+
+    def _audit_moscow(self, state: RunState, canvas: str) -> None:
+        # M113: count the MoSCoW tags the model put on the MVP scope and
+        # record it (transparency, never blocking).
+        if not self._moscow_on():
+            return
+        counts = moscow_counts(canvas)
+        if not sum(counts.values()):
+            self._activity(state, "ترتيب نطاق الـ MVP: الموديل ما وسمش بنود بـ MUST/SHOULD/COULD")
+            return
+        self._activity(
+            state,
+            "ترتيب نطاق الـ MVP (MoSCoW): "
+            f"{counts['MUST']} MUST، {counts['SHOULD']} SHOULD، {counts['COULD']} COULD",
+        )
 
     def _investor_view_on(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("investor_view", True))
@@ -4243,7 +4284,9 @@ class Pipeline:
                     "canvas and write the PRODUCT FIT CHECK in Arabic, as "
                     "markdown with exactly these sections: داخل نطاق الـ MVP، "
                     "خارج النطاق (حاجات اتبنت ومش في الـ MVP)، ناقص من الـ "
-                    "MVP، وملخص الحكم (ينتهي بـ Fit: YES أو PARTIAL أو NO)."
+                    "MVP، وملخص الحكم (ينتهي بـ Fit: YES أو PARTIAL أو NO). "
+                    "If the canvas tags MVP lines [MUST]/[SHOULD]/[COULD], a "
+                    "missing [MUST] line means Fit cannot be YES."
                 ),
             },
         ]

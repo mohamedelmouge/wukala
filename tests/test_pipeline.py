@@ -649,3 +649,32 @@ def test_canvas_prompt_asks_for_investor_sections_and_toggle(tmp_path, monkeypat
     assert not any(
         "INVESTOR CASE" in "\n".join(m["content"] for m in c["messages"]) for c in llm.calls
     )
+
+
+def test_moscow_counts_and_prompt_toggle(tmp_path, monkeypatch):
+    from wukala.pipeline import moscow_counts
+
+    c = moscow_counts("- [MUST] بحث\n- [must] دخول\n- [ SHOULD ] تقارير\n- [COULD] ألوان\n- بدون وسم")
+    assert c == {"MUST": 2, "SHOULD": 1, "COULD": 1}
+    assert sum(moscow_counts("").values()) == 0
+    pipe = make_pipeline(tmp_path, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق مصاريف")
+    assert any(
+        "[MUST]" in c["messages"][1]["content"]
+        for c in pipe.llm.calls
+        if "BUSINESS MODEL CANVAS for this idea" in "\n".join(m["content"] for m in c["messages"])
+    )
+    log = (state.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "ترتيب نطاق الـ MVP" in log
+    monkeypatch.chdir(tmp_path)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"moscow": False}}))
+    llm = MockLLM()
+    s2 = Pipeline(load_config(cfg_file), llm, runs_root=tmp_path / "runs4").start("فكرة")
+    assert not any(
+        "[MUST]" in "\n".join(m["content"] for m in c["messages"])
+        and "BUSINESS MODEL CANVAS for this idea" in "\n".join(m["content"] for m in c["messages"])
+        for c in llm.calls
+    )
+    log2 = (s2.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "ترتيب نطاق الـ MVP" not in log2
