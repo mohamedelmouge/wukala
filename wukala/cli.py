@@ -24,9 +24,9 @@ from .state import list_runs
 def _make_llm(args, config):
     if getattr(args, "provider", "openai") == "mock":
         return MockLLM()
-    return OpenAICompatibleClient(
-        config.base_url, api_key=config.api_key, timeout=config.request_timeout
-    )
+    from .direct import make_client
+
+    return make_client(config)
 
 
 def _archives_path() -> Path:
@@ -373,6 +373,19 @@ def main(argv=None) -> int:
         )
 
     if args.command == "doctor":
+        from .direct import list_ollama_models, wants_direct
+
+        if wants_direct(config):
+            found = list_ollama_models(config.raw.get("endpoint", {}).get("models_dir"))
+            print(f"backend=direct: {len(found)} GGUF model(s) found (بدون سيرفر Ollama):")
+            for name, blob in sorted(found.items()):
+                print(f"  - {name}  ({blob.stat().st_size // 2**20} MB)")
+            try:
+                import llama_cpp  # noqa: F401
+                print("llama-cpp-python: OK")
+            except ImportError:
+                print("llama-cpp-python مش متسطب: pip install llama-cpp-python (هيرجع لـ Ollama لحد ما تسطبه)")
+            return 0
         client = OpenAICompatibleClient(config.base_url, api_key=config.api_key)
         try:
             models = client.list_models()

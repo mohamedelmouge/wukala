@@ -3,3 +3,10 @@
 # أو يدوياً:
 #   python3 -m pip install -r requirements.txt
 Django==5.2.19
+
+# اختياري (M124): تشغيل الموديل مباشرة من ملف GGUF من غير سيرفر Ollama.
+# بيحتاج كومبايلر؛ للـ GPU على NVIDIA:
+#   CMAKE_ARGS="-DGGML_CUDA=on" python3 -m pip install llama-cpp-python
+# وبعدها في wukala.config.json: "endpoint": {"backend": "direct", ...}
+# من غيره الأداة بتفضل على Ollama زي ما هي.
+# llama-cpp-python

@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from .config import Config
+from .direct import make_client
 from .llm import MockLLM, OpenAICompatibleClient
 from .pipeline import STAGES, STAGE_TITLES_AR, Pipeline
 from .roles import ROLE_BY_KEY
@@ -51,11 +52,7 @@ class CompanyOps:
         llm = (
             MockLLM()
             if self.provider == "mock"
-            else OpenAICompatibleClient(
-                self.config.base_url,
-                api_key=self.config.api_key,
-                timeout=self.config.request_timeout,
-            )
+            else make_client(self.config)
         )
         return Pipeline(self.config, llm, runs_root=self.runs_root)
 
