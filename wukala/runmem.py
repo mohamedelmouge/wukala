@@ -29,6 +29,7 @@ MEMORY_ARTIFACTS = (
     "03-sprint-backlog.md",
     "04-design.md",
     "05b-code-map.md",
+    "05p-product-fit.md",
     "06-review.md",
     "07b-static-gate.md",
 )

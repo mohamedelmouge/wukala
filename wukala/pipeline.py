@@ -458,6 +458,7 @@ class Pipeline:
             elif stage == "delivery":
                 self._write_delivery_readme(state, output)
                 artifact = ARTIFACT_NAMES[stage]
+                self._run_product_fit(state)
             else:
                 artifact = self._save_artifact(
                     state, stage, ARTIFACT_NAMES.get(stage, f"{stage}.md"), output
@@ -3863,6 +3864,65 @@ class Pipeline:
             )
         else:
             self._activity(state, "الباحث كتب كانفس البيزنس للفكرة (01a)")
+
+    PRODUCT_FIT_FILE = "05p-product-fit.md"
+
+    def _product_fit_on(self) -> bool:
+        # M101: on by default; pipeline config `product_fit: false` skips it.
+        return bool(self.config.raw.get("pipeline", {}).get("product_fit", True))
+
+    def _run_product_fit(self, state: RunState) -> None:
+        # M101: post-build product-fit check - requirements traceability
+        # extended from user stories to the business scope (ReqToCode,
+        # arXiv:2603.13999): the reviewer compares what actually got built
+        # with the canvas's MVP scope and records, in Arabic, what is in
+        # scope, what got built outside it, and what the MVP is missing.
+        if not self._product_fit_on():
+            return
+        canvas = _canvas_text(state)
+        if not canvas:
+            return  # no canvas this run: skip quietly
+        readme_path = state.dir / "deliverable" / "README.md"
+        readme = (
+            readme_path.read_text(encoding="utf-8")[:3000]
+            if readme_path.exists()
+            else ""
+        )
+        role = ROLE_BY_KEY["reviewer"]
+        messages: List[Message] = [
+            {"role": "system", "content": role.system_prompt},
+            {
+                "role": "user",
+                "content": (
+                    f"CLIENT IDEA:\n{state.idea}\n\nBUSINESS MODEL CANVAS "
+                    f"(the MVP scope is defined here):\n{canvas}\n\n"
+                    f"DELIVERED FILES:\n{_deliverable_listing(state)}\n\n"
+                    f"DELIVERY README:\n{readme}\n\n"
+                    "Compare the delivered product with the MVP scope in the "
+                    "canvas and write the PRODUCT FIT CHECK in Arabic, as "
+                    "markdown with exactly these sections: داخل نطاق الـ MVP، "
+                    "خارج النطاق (حاجات اتبنت ومش في الـ MVP)، ناقص من الـ "
+                    "MVP، وملخص الحكم (ينتهي بـ Fit: YES أو PARTIAL أو NO)."
+                ),
+            },
+        ]
+        try:
+            fit, _model_used = self._chat_with_fallback(
+                state,
+                "reviewer",
+                self.config.model_for("reviewer"),
+                messages,
+                self.config.temperature_for("reviewer"),
+            )
+        except LLMError:
+            self._activity(
+                state, "فحص ملاءمة المنتج: الموديل مردّش - الجولة مكملة من غيره"
+            )
+            return
+        if not fit.strip():
+            return
+        self._save_artifact(state, "delivery", self.PRODUCT_FIT_FILE, fit)
+        self._activity(state, "فحص ملاءمة المنتج لنطاق الـ MVP اتكتب (05p)")
 
     def _debate_on(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("debate", False))

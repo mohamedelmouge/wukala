@@ -49,6 +49,10 @@ def test_verification_overrides_a_wrong_draft(tmp_path, monkeypatch):
             r"Role key:\s*reviewer\b",
             next(m["content"] for m in c["messages"] if m["role"] == "system"),
         )
+        and "PRODUCT FIT CHECK"
+        not in "\n".join(
+            m["content"] for m in c["messages"] if m["role"] == "user"
+        )
     ]
     # draft, plan, answers, then verdict votes (M57): 2 not 3, because ESC
     # (M74, arXiv:2401.10480) stops sampling once two votes agree
@@ -77,6 +81,10 @@ def test_cove_can_be_disabled(tmp_path, monkeypatch):
         if re.search(
             r"Role key:\s*reviewer\b",
             next(m["content"] for m in c["messages"] if m["role"] == "system"),
+        )
+        and "PRODUCT FIT CHECK"
+        not in "\n".join(
+            m["content"] for m in c["messages"] if m["role"] == "user"
         )
     ]
     assert len(review_calls) == 1

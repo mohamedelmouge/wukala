@@ -315,3 +315,53 @@ def test_canvas_competitors_grounded_in_live_market_results(tmp_path, monkeypatc
     assert "Acme Food Delivery" in user_text
     assert "المنافسون" in user_text
     assert (state.dir / "01a-business-canvas.md").exists()
+
+
+def test_product_fit_written_against_canvas(tmp_path, monkeypatch):
+    # M101: after delivery, the reviewer compares the deliverable with
+    # the canvas MVP scope and writes 05p-product-fit.md (ReqToCode
+    # traceability extended to business scope, arXiv:2603.13999).
+    mock = MockLLM()
+    pipe = make_pipeline(tmp_path, llm=mock, monkeypatch=monkeypatch)
+    state = pipe.start("فكرة لتطبيق توصيل أكل")
+
+    assert state.status == "done"
+    fit = state.dir / "05p-product-fit.md"
+    assert fit.exists() and fit.read_text(encoding="utf-8").strip()
+    fit_calls = [
+        c
+        for c in mock.calls
+        if "PRODUCT FIT CHECK"
+        in "\n".join(m["content"] for m in c["messages"] if m["role"] == "user")
+    ]
+    assert len(fit_calls) == 1
+    user_text = "\n".join(
+        m["content"] for m in fit_calls[0]["messages"] if m["role"] == "user"
+    )
+    assert "BUSINESS MODEL CANVAS" in user_text
+    assert "MVP" in user_text
+
+
+def test_product_fit_skipped_without_canvas(tmp_path, monkeypatch):
+    # canvas off -> product-fit check has nothing to compare against
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"business_canvas": False}}))
+    monkeypatch.chdir(tmp_path)
+    mock = MockLLM()
+    pipe = Pipeline(load_config(cfg_file), mock, runs_root=tmp_path / "runs")
+    state = pipe.start("فكرة")
+    assert state.status == "done"
+    assert not (state.dir / "05p-product-fit.md").exists()
+
+
+def test_product_fit_can_be_turned_off(tmp_path, monkeypatch):
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"product_fit": False}}))
+    monkeypatch.chdir(tmp_path)
+    mock = MockLLM()
+    pipe = Pipeline(load_config(cfg_file), mock, runs_root=tmp_path / "runs")
+    state = pipe.start("فكرة")
+    assert state.status == "done"
+    assert not (state.dir / "05p-product-fit.md").exists()
