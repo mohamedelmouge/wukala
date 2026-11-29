@@ -3528,6 +3528,19 @@ class Pipeline:
                 )
             else:
                 self._activity(state, "الباحث: لا توجد مصادر حية - اعتماد على معرفة الموديل")
+        if stage == "research" and self._clarify_on():
+            # Requirement clarification (M108): ClarifyGPT, Mu et al.,
+            # arXiv:2310.10996 - ambiguous requirements make LLMs guess
+            # silently. The pipeline is non-interactive, so the researcher
+            # names the ambiguities and the assumption it takes for each;
+            # zero extra calls, and the client can overrule them.
+            messages[0]["content"] += (
+                " Also end your note with a section under the exact heading "
+                "'## OPEN QUESTIONS AND ASSUMPTIONS': list each ambiguity in "
+                "the client idea as a question (for example: which users, "
+                "which platform, what is out of scope) and, for each, the "
+                "assumption you took so the team can proceed."
+            )
         if stage == "qa" and self._metamorphic_on():
             # Metamorphic tests for LLM-generated code (M107): Wang & Zhu,
             # arXiv:2406.06864 - example-based oracles are exactly what LLM
@@ -3800,6 +3813,8 @@ class Pipeline:
         if stage == "research":
             output += format_sources_ar(research_sources, research_provider)
             output += format_market_ar(market_results, market_provider)
+        if stage == "research":
+            self._save_assumptions(state, output)
         if stage == "research" and self._business_canvas_on():
             self._run_business_canvas(
                 state, output, model, temperature,
@@ -3907,6 +3922,37 @@ class Pipeline:
             )
         else:
             self._activity(state, "الباحث كتب كانفس البيزنس للفكرة (01a)")
+
+    ASSUMPTIONS_FILE = "01b-assumptions.md"
+
+    def _clarify_on(self) -> bool:
+        # M108: on by default; pipeline config `clarify: false` skips it.
+        return bool(self.config.raw.get("pipeline", {}).get("clarify", True))
+
+    def _save_assumptions(self, state: RunState, research_output: str) -> None:
+        # ClarifyGPT (Mu et al., arXiv:2310.10996): lift the researcher's
+        # open questions + assumptions into their own artifact so the
+        # client sees what the team guessed. Tolerant of small models
+        # that skip the section.
+        if not self._clarify_on():
+            return
+        import re
+
+        m = re.search(
+            r"^## OPEN QUESTIONS AND ASSUMPTIONS\s*\n(.+?)(?:\n## |\Z)",
+            research_output,
+            re.M | re.S,
+        )
+        if not m or not m.group(1).strip():
+            self._activity(
+                state, "الباحث ما كتبش الأسئلة المفتوحة والافتراضات - الجولة مكملة"
+            )
+            return
+        body = "## OPEN QUESTIONS AND ASSUMPTIONS\n" + m.group(1).strip() + "\n"
+        self._save_artifact(state, "research", self.ASSUMPTIONS_FILE, body)
+        self._activity(
+            state, "الأسئلة المفتوحة والافتراضات اتسجلت (01b) - راجعها لو فيها غلط"
+        )
 
     def _metamorphic_on(self) -> bool:
         # M107: on by default; pipeline config `metamorphic_tests: false`.

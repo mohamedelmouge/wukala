@@ -38,6 +38,15 @@
   </p>
 </div>
 {% endif %}
+{% if assumptions %}
+<div class="card">
+  <h3 style="margin-top: 0;">أسئلة مفتوحة وافتراضات الفريق</h3>
+  <pre style="white-space: pre-wrap; font-size: 12px; margin: 0 0 8px;">{{ assumptions.preview }}</pre>
+  <p style="margin-bottom: 0;">
+    <a href="{% url 'runsdb-artifact-page' run.run_id assumptions.name %}">الكل</a>
+  </p>
+</div>
+{% endif %}
 {% if canvas %}
 <div class="card">
   <h3 style="margin-top: 0;">كانفس البيزنس</h3>

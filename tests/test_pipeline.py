@@ -497,3 +497,52 @@ def test_metamorphic_tests_can_be_turned_off(tmp_path, monkeypatch):
         if "Role key: qa" in c["messages"][0]["content"]
     ]
     assert not any("METAMORPHIC" in s for s in qa_systems)
+
+
+def test_assumptions_lifted_from_research(tmp_path, monkeypatch):
+    # M108: requirement clarification (ClarifyGPT, arXiv:2310.10996),
+    # non-interactive variant: open questions + assumptions get lifted
+    # into 01b-assumptions.md.
+    def responder(system, messages):
+        if "Role key: researcher" in system:
+            return (
+                "ملاحظة بحث\n\n"
+                "## OPEN QUESTIONS AND ASSUMPTIONS\n"
+                "- مين المستخدمين؟ افترضنا: أصحاب محلات\n"
+                "- أي منصة؟ افترضنا: ويب\n"
+            )
+        return MockLLM._default_response(system, messages)
+
+    mock = MockLLM(responder)
+    pipe = make_pipeline(tmp_path, llm=mock, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق مصاريف")
+    assert state.status == "done"
+    text = (state.dir / "01b-assumptions.md").read_text(encoding="utf-8")
+    assert "أصحاب محلات" in text
+    systems = [
+        c["messages"][0]["content"]
+        for c in mock.calls
+        if "Role key: researcher" in c["messages"][0]["content"]
+    ]
+    assert any("OPEN QUESTIONS AND ASSUMPTIONS" in s for s in systems)
+
+
+def test_assumptions_tolerant_and_toggle(tmp_path, monkeypatch):
+    mock = MockLLM()
+    pipe = make_pipeline(tmp_path, llm=mock, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق مصاريف")
+    assert state.status == "done"
+    assert not (state.dir / "01b-assumptions.md").exists()
+    log = (state.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "ما كتبش الأسئلة المفتوحة" in log
+
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"clarify": False}}))
+    mock2 = MockLLM()
+    pipe2 = Pipeline(load_config(cfg_file), mock2, runs_root=tmp_path / "runs2")
+    st2 = pipe2.start("فكرة")
+    assert st2.status == "done"
+    assert not any(
+        "OPEN QUESTIONS AND ASSUMPTIONS" in c["messages"][0]["content"]
+        for c in mock2.calls
+    )

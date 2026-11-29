@@ -87,6 +87,7 @@ def run_detail_page(request, run_id: str):
     canvas = _canvas_card(run)
     fit = _fit_summary(run)
     spec = _spec_card(run)
+    assumptions = _assumptions_card(run)
     return render(
         request,
         "runsdb/run_detail.html",
@@ -100,6 +101,7 @@ def run_detail_page(request, run_id: str):
             "canvas": canvas,
             "fit": fit,
             "spec": spec,
+            "assumptions": assumptions,
         },
     )
 
@@ -178,6 +180,26 @@ def _canvas_card(run):
     if len(text) > 500:
         preview += " ..."
     return {"preview": preview, "name": "01a-business-canvas.md"}
+
+
+def _assumptions_card(run):
+    """Assumptions card (M108): the open questions the researcher found in
+    the idea and the assumption taken for each (ClarifyGPT,
+    arXiv:2310.10996). None when the section was skipped.
+    """
+    try:
+        path = Path(run.run_dir) / "01b-assumptions.md"
+        if not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not text:
+        return None
+    preview = text[:500]
+    if len(text) > 500:
+        preview += " ..."
+    return {"preview": preview, "name": "01b-assumptions.md"}
 
 
 def _spec_card(run):

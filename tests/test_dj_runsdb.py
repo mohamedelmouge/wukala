@@ -853,3 +853,25 @@ def test_run_page_without_perceived_spec_has_no_card(tmp_path, monkeypatch):
     with hosts:
         html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
         assert "المواصفة اللي المبرمج فهمها" not in html
+
+
+def test_run_page_shows_assumptions_card(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "as1")
+    (state.dir / "01b-assumptions.md").write_text(
+        "## OPEN QUESTIONS AND ASSUMPTIONS\n- افترضنا: ويب\n", encoding="utf-8"
+    )
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "أسئلة مفتوحة وافتراضات الفريق" in html
+        assert f"/app/runs/{state.run_id}/files/01b-assumptions.md" in html
+
+
+def test_run_page_without_assumptions_has_no_card(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "as2")
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "أسئلة مفتوحة وافتراضات الفريق" not in html
