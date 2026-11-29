@@ -678,3 +678,42 @@ def test_moscow_counts_and_prompt_toggle(tmp_path, monkeypatch):
     )
     log2 = (s2.dir / "00-activity.log").read_text(encoding="utf-8")
     assert "ترتيب نطاق الـ MVP" not in log2
+
+
+def test_known_gaps_from_run_files(tmp_path, monkeypatch):
+    from wukala.pipeline import known_gaps, KNOWN_GAPS_HEADING
+
+    pipe = make_pipeline(tmp_path, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق مصاريف")
+    (state.dir / "08-test-results.txt").write_text("SKIPPED: off by default\n", encoding="utf-8")
+    (state.dir / "05p-product-fit.md").write_text("ملخص\nFit: PARTIAL\n", encoding="utf-8")
+    (state.dir / "08a-readme-check.md").write_text("x\n", encoding="utf-8")
+    (state.dir / "07b-static-gate.md").unlink(missing_ok=True)
+    gaps = known_gaps(state)
+    joined = "\n".join(gaps)
+    assert "SKIPPED" in joined and "PARTIAL" in joined and "08a-readme-check.md" in joined
+    assert "07b" not in joined
+    out = pipe._append_known_gaps(state, "تقرير")
+    assert KNOWN_GAPS_HEADING in out and out.count(KNOWN_GAPS_HEADING) == 1
+    assert pipe._append_known_gaps(state, out) == out  # idempotent
+    for f in ("08-test-results.txt", "05p-product-fit.md", "08a-readme-check.md"):
+        (state.dir / f).unlink()
+    for rec in state.stages.values():
+        rec.validation_failures = []
+    assert known_gaps(state) == []
+    assert pipe._append_known_gaps(state, "تقرير") == "تقرير"
+
+
+def test_known_gaps_toggle_and_report_section(tmp_path, monkeypatch):
+    pipe = make_pipeline(tmp_path, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق مصاريف")
+    report = (state.dir / "09-client-report-ar.md").read_text(encoding="utf-8")
+    from wukala.pipeline import known_gaps, KNOWN_GAPS_HEADING
+
+    assert (KNOWN_GAPS_HEADING in report) == bool(known_gaps(state))
+    monkeypatch.chdir(tmp_path)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"known_gaps": False}}))
+    s2 = Pipeline(load_config(cfg_file), MockLLM(), runs_root=tmp_path / "runs5").start("فكرة")
+    r2 = (s2.dir / "09-client-report-ar.md").read_text(encoding="utf-8")
+    assert KNOWN_GAPS_HEADING not in r2

@@ -101,6 +101,41 @@ ARTIFACT_NAMES: Dict[str, str] = {
 # al., arXiv:2508.01370).
 CANVAS_FILE = "01a-business-canvas.md"
 INVESTOR_FILE = "01c-investor-view.md"
+KNOWN_GAPS_HEADING = "## حدود معروفة (من سجلات الجولة نفسها، مش من كلام الموديل)"
+
+
+def known_gaps(state: RunState) -> List[str]:
+    """Unfinished or unverified things the run's own files record (M114)."""
+    gaps: List[str] = []
+    log = state.dir / "08-test-results.txt"
+    try:
+        if log.is_file() and "SKIPPED:" in log.read_text(encoding="utf-8"):
+            gaps.append(
+                "الاختبارات المولّدة ما اتنفذتش (SKIPPED) - مفيش تأكيد إن الكود شغال"
+            )
+    except OSError:
+        pass
+    if (state.dir / "07b-static-gate.md").is_file():
+        gaps.append("البوابة الساكنة سابت ملاحظات (07b-static-gate.md)")
+    if (state.dir / "08a-readme-check.md").is_file():
+        gaps.append("الـ README بيشاور على ملفات مش موجودة (08a-readme-check.md)")
+    fit = state.dir / "05p-product-fit.md"
+    try:
+        if fit.is_file():
+            m = re.search(r"Fit:\s*(YES|PARTIAL|NO)", fit.read_text(encoding="utf-8"), re.I)
+            if m and m.group(1).upper() != "YES":
+                gaps.append(
+                    f"فحص ملاءمة المنتج للـ MVP طلع {m.group(1).upper()} (05p-product-fit.md)"
+                )
+    except OSError:
+        pass
+    for name, rec in state.stages.items():
+        if name != "report" and getattr(rec, "validation_failures", None):
+            gaps.append(
+                f"مرحلة {name} خلصت وفيها ملاحظات تحقق متبقية: "
+                + "؛ ".join(rec.validation_failures[:2])
+            )
+    return gaps
 
 # M113 - MoSCoW-tagged MVP scope, zero extra calls. Small local models were
 # used for MoSCoW prioritisation in arXiv:2610.31280 (Beyond Accuracy), which
@@ -3869,6 +3904,8 @@ class Pipeline:
                 output, model = self._run_report_grounding(
                     state, output, messages, model, temperature
                 )
+            if stage == "report" and self._known_gaps_on():
+                output = self._append_known_gaps(state, output)
             rec.model = model
             if self._validate_outputs():
                 output, model = self._validate_and_retry(
@@ -3993,6 +4030,31 @@ class Pipeline:
             )
         else:
             self._activity(state, "الباحث كتب كانفس البيزنس للفكرة (01a)")
+
+    def _known_gaps_on(self) -> bool:
+        return bool(self.config.raw.get("pipeline", {}).get("known_gaps", True))
+
+    def _append_known_gaps(self, state: RunState, output: str) -> str:
+        # M114: the client report always discloses what the run's OWN
+        # records show is unfinished. Overstated task success is the most
+        # common unfaithful-report type in real coding-agent work
+        # (arXiv:2611.25760, 37.24% of 435 sampled reports had at least one
+        # unfaithful claim), and failed attempts or open risks vanish from
+        # reports so a supervisor never hears of them (CTXGAP,
+        # arXiv:2610.20003). Our adaptation is deterministic and zero-call:
+        # the gaps come from run files, not from the model, and are
+        # appended under a fixed heading; neither paper's detector or
+        # rewrite method is used, so their numbers do not transfer.
+        gaps = known_gaps(state)
+        if not gaps or KNOWN_GAPS_HEADING in output:
+            return output
+        self._activity(state, f"التقرير: اتضاف قسم حدود معروفة ({len(gaps)})")
+        return (
+            output.rstrip()
+            + f"\n\n{KNOWN_GAPS_HEADING}\n"
+            + "\n".join(f"- {g}" for g in gaps)
+            + "\n"
+        )
 
     def _moscow_on(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("moscow", True))
