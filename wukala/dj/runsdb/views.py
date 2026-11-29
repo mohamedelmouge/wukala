@@ -373,3 +373,24 @@ def search_page(request):
             # the native artifact viewer only takes top-level file names
             r["viewable"] = "/" not in r["file"] and r["file"].endswith(".md")
     return render(request, "runsdb/search.html", {"q": q, "results": results})
+
+
+def digest_page(request):
+    """Native digest page (M97): the period report of what the company
+    shipped, generated from persisted run states only (no LLM calls) -
+    the same digest the API serves at /api/digest, now a native Arabic
+    page. The reports it summarizes are ALCE-grounded (Gao et al.,
+    arXiv:2305.14627, M83).
+    """
+    from ...digest import build_digest
+
+    try:
+        days = int(request.GET.get("days", "7"))
+    except ValueError:
+        days = 7
+    if days not in (1, 7, 30):
+        days = 7
+    digest = build_digest(CTX.ops.runs_root, days=days)
+    return render(
+        request, "runsdb/digest.html", {"digest": digest, "days": days}
+    )

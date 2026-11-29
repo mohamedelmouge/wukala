@@ -635,3 +635,31 @@ def test_nav_link_search(tmp_path, monkeypatch):
     with hosts:
         html = client.get("/app/").content.decode("utf-8")
         assert "/app/search/" in html
+
+
+# ---------------------------------------------------------------------------
+# M97: native digest page on /app/
+
+
+def test_digest_page_renders_period_report(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    _make_run(tmp_path, "d1")  # a done run inside the default window
+    client, hosts = _client()
+    with hosts:
+        resp = client.get("/app/digest/")
+        assert resp.status_code == 200
+        html = resp.content.decode("utf-8")
+        assert "ملخص الشغل" in html
+        assert "تطبيق مصاريف" in html  # the run's idea appears in the digest
+        resp = client.get("/app/digest/", {"days": "30"})
+        assert resp.status_code == 200
+        resp = client.get("/app/digest/", {"days": "abc"})  # falls back to 7
+        assert resp.status_code == 200
+
+
+def test_nav_link_digest(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    client, hosts = _client()
+    with hosts:
+        html = client.get("/app/").content.decode("utf-8")
+        assert "/app/digest/" in html

@@ -1,0 +1,22 @@
+{% extends "runsdb/base.html" %}
+{% block title %}الملخص - وكالة{% endblock %}
+{% block content %}
+<h2>ملخص الشغل</h2>
+<div class="card">
+  <form method="get" action="{% url 'runsdb-digest-page' %}">
+    الفترة:
+    <select name="days" style="padding: 8px;">
+      <option value="1" {% if days == 1 %}selected{% endif %}>آخر يوم</option>
+      <option value="7" {% if days == 7 %}selected{% endif %}>آخر أسبوع</option>
+      <option value="30" {% if days == 30 %}selected{% endif %}>آخر ٣٠ يوم</option>
+    </select>
+    <button type="submit" style="padding: 8px 16px;">اعرض</button>
+  </form>
+  <p style="color: #55606d; font-size: 12px; margin-bottom: 0;">
+    بيتولد من حالات الجولات المحفوظة مباشرة - فوري ومن غير مكالمات موديل.
+  </p>
+</div>
+<div class="card">
+  <pre style="white-space: pre-wrap; font-family: inherit; margin: 0;">{{ digest }}</pre>
+</div>
+{% endblock %}
