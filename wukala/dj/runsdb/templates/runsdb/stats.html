@@ -20,6 +20,15 @@
 {% else %}
 <p class="empty">مفيش جولات لسه.</p>
 {% endif %}
+{% if fit_trend %}
+<h3>ملاءمة المنتج للـ MVP ({{ fit_trend.checked }} جولة اتفحصت)</h3>
+<p>
+  <span class="pill done">مطابق: {{ fit_trend.yes }}</span>
+  <span class="pill pending">مطابق جزئيا: {{ fit_trend.partial }}</span>
+  <span class="pill failed">غير مطابق: {{ fit_trend.no }}</span>
+  {% if fit_trend.unparsed %}<span class="pill pending">من غير حكم واضح: {{ fit_trend.unparsed }}</span>{% endif %}
+</p>
+{% endif %}
 {% if by_stack %}
 <h3>حسب الفريق التقني</h3>
 <table>

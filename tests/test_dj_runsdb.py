@@ -800,3 +800,32 @@ def test_competitors_page_empty_without_market_results(tmp_path, monkeypatch):
     with hosts:
         html = client.get("/app/competitors/").content.decode("utf-8")
         assert "لسه مفيش منافسين" in html
+
+
+def test_stats_page_shows_fit_trend(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    a = _make_run(tmp_path, "fit-a")
+    (a.dir / "05p-product-fit.md").write_text(
+        "# فحص\nFit: YES\n", encoding="utf-8"
+    )
+    b = _make_run(tmp_path, "fit-b")
+    (b.dir / "05p-product-fit.md").write_text(
+        "# فحص\nFit: PARTIAL\n", encoding="utf-8"
+    )
+    client, hosts = _client()
+    with hosts:
+        html = client.get("/app/stats/").content.decode("utf-8")
+        assert "ملاءمة المنتج للـ MVP" in html
+        assert "مطابق: 1" in html
+        assert "مطابق جزئيا: 1" in html
+        assert "غير مطابق: 0" in html
+        assert "2 جولة اتفحصت" in html
+
+
+def test_stats_page_hides_fit_trend_without_checks(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    _make_run(tmp_path, "fit-c")
+    client, hosts = _client()
+    with hosts:
+        html = client.get("/app/stats/").content.decode("utf-8")
+        assert "ملاءمة المنتج للـ MVP" not in html

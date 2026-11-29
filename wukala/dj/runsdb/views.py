@@ -229,6 +229,7 @@ def stats_page(request):
     tokens = Stage.objects.aggregate(
         prompt=Sum("tokens_prompt"), completion=Sum("tokens_completion")
     )
+    fit_trend = _fit_trend()
     return render(
         request,
         "runsdb/stats.html",
@@ -238,8 +239,43 @@ def stats_page(request):
             "by_stack": by_stack,
             "tokens_prompt": tokens["prompt"] or 0,
             "tokens_completion": tokens["completion"] or 0,
+            "fit_trend": fit_trend,
         },
     )
+
+
+def _fit_trend():
+    """Product-fit trend for the stats page (M104): the M101 checks
+    (ReqToCode traceability, arXiv:2603.13999) aggregated across runs -
+    how often the company builds inside its own MVP scope. None when no
+    run has a fit check yet. File reads only.
+    """
+    import re
+
+    from ...state import list_runs
+
+    counts = {"YES": 0, "PARTIAL": 0, "NO": 0, "NONE": 0}
+    checked = 0
+    for run_id in list_runs(CTX.ops.runs_root)[:200]:
+        path = CTX.ops.runs_root / run_id / "05p-product-fit.md"
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        checked += 1
+        m = re.search(r"Fit:\s*(YES|PARTIAL|NO)", text)
+        counts[m.group(1) if m else "NONE"] += 1
+    if not checked:
+        return None
+    return {
+        "checked": checked,
+        "yes": counts["YES"],
+        "partial": counts["PARTIAL"],
+        "no": counts["NO"],
+        "unparsed": counts["NONE"],
+    }
 
 
 def cancel_run_page(request, run_id: str):
