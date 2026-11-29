@@ -461,6 +461,7 @@ class Pipeline:
                 self._write_delivery_readme(state, output)
                 artifact = ARTIFACT_NAMES[stage]
                 self._run_product_fit(state)
+                self._run_docstring_audit(state)
             else:
                 artifact = self._save_artifact(
                     state, stage, ARTIFACT_NAMES.get(stage, f"{stage}.md"), output
@@ -3922,6 +3923,76 @@ class Pipeline:
             )
         else:
             self._activity(state, "الباحث كتب كانفس البيزنس للفكرة (01a)")
+
+    DOCSTRING_FILE = "08b-docstring-audit.md"
+
+    def _run_docstring_audit(self, state: RunState) -> None:
+        # M109: docstring completeness audit. DocAgent (Yang et al.,
+        # arXiv:2504.08725) scores generated documentation on Completeness
+        # (missing parameter/return descriptions are the first failure it
+        # names). We ship only that criterion as a local, model-free check
+        # over the delivered code (ast); the paper's multi-agent generation
+        # is NOT used. Reports gaps, changes nothing, never blocks a run.
+        if not bool(self.config.raw.get("pipeline", {}).get("docstring_audit", True)):
+            return
+        import ast
+
+        root = state.dir / "deliverable"
+        if not root.is_dir():
+            return
+        total = documented = complete = 0
+        gaps: List[str] = []
+        for path in sorted(root.rglob("*.py")):
+            rel = path.relative_to(root).as_posix()
+            if rel.startswith("tests/") or "/tests/" in rel or path.name.startswith("test_"):
+                continue
+            try:
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+            except (SyntaxError, ValueError, OSError):
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(
+                    node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                ):
+                    continue
+                if node.name.startswith("_"):
+                    continue
+                total += 1
+                doc = ast.get_docstring(node)
+                if not doc:
+                    gaps.append(f"- {rel}:{node.lineno} `{node.name}`: بدون docstring")
+                    continue
+                documented += 1
+                if isinstance(node, ast.ClassDef):
+                    complete += 1
+                    continue
+                names = [
+                    a.arg
+                    for a in node.args.args + node.args.kwonlyargs
+                    if a.arg not in ("self", "cls")
+                ]
+                miss = [n for n in names if n not in doc]
+                if miss:
+                    gaps.append(
+                        f"- {rel}:{node.lineno} `{node.name}`: الـ docstring "
+                        f"مش بتذكر: {', '.join(miss)}"
+                    )
+                else:
+                    complete += 1
+        if not total:
+            return
+        report = (
+            "# فحص اكتمال التوثيق (docstrings)\n\n"
+            f"- عام (public): {total}\n"
+            f"- موثّق: {documented}\n"
+            f"- موثّق بالكامل (كل المعاملات مذكورة): {complete}\n\n"
+        )
+        report += ("## الفجوات\n" + "\n".join(gaps[:40]) + "\n") if gaps else "مفيش فجوات.\n"
+        self._save_artifact(state, "delivery", self.DOCSTRING_FILE, report)
+        self._activity(
+            state,
+            f"فحص التوثيق: {complete}/{total} دوال وكلاسات موثّقة بالكامل (08b)",
+        )
 
     ASSUMPTIONS_FILE = "01b-assumptions.md"
 

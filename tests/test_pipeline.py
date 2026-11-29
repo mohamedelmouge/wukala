@@ -546,3 +546,37 @@ def test_assumptions_tolerant_and_toggle(tmp_path, monkeypatch):
         "OPEN QUESTIONS AND ASSUMPTIONS" in c["messages"][0]["content"]
         for c in mock2.calls
     )
+
+
+def test_docstring_audit_counts_gaps(tmp_path, monkeypatch):
+    # M109: completeness criterion from DocAgent (arXiv:2504.08725) as a
+    # local audit over the delivered code.
+    pipe = make_pipeline(tmp_path, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق مصاريف")
+    assert state.status == "done"
+    d = state.dir / "deliverable"
+    (d / "lib.py").write_text(
+        'def full(a, b):\n    """Add a and b."""\n    return a + b\n\n'
+        'def partial(x, y):\n    """Uses x."""\n    return x\n\n'
+        "def bare():\n    return 1\n\n"
+        "def _private():\n    return 2\n",
+        encoding="utf-8",
+    )
+    pipe._run_docstring_audit(state)
+    text = (state.dir / "08b-docstring-audit.md").read_text(encoding="utf-8")
+    assert "موثّق بالكامل (كل المعاملات مذكورة): 1" in text
+    assert "`bare`" in text and "y" in text
+    assert "_private" not in text
+    log = (state.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "فحص التوثيق" in log
+
+
+def test_docstring_audit_toggle_off(tmp_path, monkeypatch):
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"docstring_audit": False}}))
+    monkeypatch.chdir(tmp_path)
+    pipe = Pipeline(load_config(cfg_file), MockLLM(), runs_root=tmp_path / "runs")
+    state = pipe.start("فكرة")
+    assert state.status == "done"
+    assert not (state.dir / "08b-docstring-audit.md").exists()
