@@ -13,6 +13,16 @@ urlpatterns = [
     path("app/runs/<str:run_id>/files/<str:name>", runsdb_views.artifact_page, name="runsdb-artifact-page"),
     path("app/runs/<str:run_id>/cancel/", runsdb_views.cancel_run_page, name="runsdb-cancel-run"),
     path("app/runs/<str:run_id>/resume/", runsdb_views.resume_run_page, name="runsdb-resume-run"),
+    path(
+        "app/runs/<str:run_id>/suggestions/<str:sid>/<str:decision>/",
+        runsdb_views.suggestion_decide_page,
+        name="runsdb-suggestion-decide",
+    ),
+    path(
+        "app/runs/<str:run_id>/suggestions/apply/",
+        runsdb_views.suggestion_apply_page,
+        name="runsdb-suggestion-apply",
+    ),
     path("app/ideas/", runsdb_views.ideas_page, name="runsdb-ideas-page"),
     path("app/ideas/add/", runsdb_views.idea_add_page, name="runsdb-idea-add"),
     path("app/ideas/<str:idea_id>/start/", runsdb_views.idea_start_page, name="runsdb-idea-start"),

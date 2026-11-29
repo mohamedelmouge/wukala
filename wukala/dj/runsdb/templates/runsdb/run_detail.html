@@ -38,6 +38,23 @@
   </p>
 </div>
 {% endif %}
+{% if suggestions %}
+<div class="card">
+  <h3 style="margin-top: 0;">تعديلات مقترحة من الموديل - وافق أو ارفض</h3>
+  {% for s in suggestions %}
+  <div style="margin-bottom: 8px;">
+    <b>[{{ s.priority }}] {{ s.title }}</b>
+    {% if s.reason %}<div style="font-size: 12px;">{{ s.reason }}</div>{% endif %}
+    <form method="post" action="{% url 'runsdb-suggestion-decide' run.run_id s.id 'approve' %}" style="display:inline">{% csrf_token %}<button type="submit">موافق</button></form>
+    <form method="post" action="{% url 'runsdb-suggestion-decide' run.run_id s.id 'reject' %}" style="display:inline">{% csrf_token %}<button type="submit">ارفض</button></form>
+    <span style="font-size: 12px;">الحالة: {% if s.status == 'approved' %}موافَق عليه{% elif s.status == 'rejected' %}مرفوض{% else %}منتظر قرارك{% endif %}</span>
+  </div>
+  {% endfor %}
+  {% if suggestions_approved %}
+  <form method="post" action="{% url 'runsdb-suggestion-apply' run.run_id %}">{% csrf_token %}<button type="submit">ابدأ جولة بالتعديلات المعتمدة</button></form>
+  {% endif %}
+</div>
+{% endif %}
 {% if assumptions %}
 <div class="card">
   <h3 style="margin-top: 0;">أسئلة مفتوحة وافتراضات الفريق</h3>

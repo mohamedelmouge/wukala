@@ -8,6 +8,7 @@ admin keeps its own.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from django.http import Http404, HttpResponseNotAllowed
@@ -88,6 +89,7 @@ def run_detail_page(request, run_id: str):
     fit = _fit_summary(run)
     spec = _spec_card(run)
     assumptions = _assumptions_card(run)
+    suggestions = _load_suggestions(run.run_dir)
     return render(
         request,
         "runsdb/run_detail.html",
@@ -102,6 +104,10 @@ def run_detail_page(request, run_id: str):
             "fit": fit,
             "spec": spec,
             "assumptions": assumptions,
+            "suggestions": suggestions,
+            "suggestions_approved": any(
+                x.get("status") == "approved" for x in suggestions
+            ),
         },
     )
 
@@ -321,6 +327,77 @@ def _fit_trend():
         "no": counts["NO"],
         "unparsed": counts["NONE"],
     }
+
+
+def _load_suggestions(run_dir):
+    """Model-proposed modifications awaiting the client's decision (M110)."""
+    try:
+        path = Path(run_dir) / "suggestions.json"
+        if not path.is_file():
+            return []
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [x for x in data if isinstance(x, dict) and x.get("id")]
+
+
+def _write_approved(run_dir, items):
+    approved = [x for x in items if x.get("status") == "approved"]
+    target = Path(run_dir) / "09-approved-changes.md"
+    if not approved:
+        target.unlink(missing_ok=True)
+        return
+    lines = ["# التعديلات اللي العميل وافق عليها", ""]
+    for x in approved:
+        why = f" - {x['reason']}" if x.get("reason") else ""
+        lines.append(f"- {x['title']}{why}")
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def suggestion_decide_page(request, run_id: str, sid: str, decision: str):
+    """Approve or reject one model-proposed modification (M110). Only the
+    client's click changes a status; nothing is applied by itself."""
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    if decision not in ("approve", "reject", "reset"):
+        raise Http404("bad decision")
+    _refresh(run_id)
+    try:
+        run = Run.objects.get(run_id=run_id)
+    except Run.DoesNotExist:
+        raise Http404("run not found")
+    items = _load_suggestions(run.run_dir)
+    hit = False
+    for x in items:
+        if x["id"] == sid:
+            x["status"] = {"approve": "approved", "reject": "rejected", "reset": "pending"}[decision]
+            hit = True
+    if not hit:
+        raise Http404("suggestion not found")
+    Path(run.run_dir, "suggestions.json").write_text(
+        json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    _write_approved(run.run_dir, items)
+    return redirect("runsdb-run-detail-page", run_id=run_id)
+
+
+def suggestion_apply_page(request, run_id: str):
+    """Start a follow-up run whose brief is the original idea plus the
+    approved modifications (M110)."""
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    _refresh(run_id)
+    try:
+        run = Run.objects.get(run_id=run_id)
+    except Run.DoesNotExist:
+        raise Http404("run not found")
+    approved = [x for x in _load_suggestions(run.run_dir) if x.get("status") == "approved"]
+    if not approved:
+        return redirect("runsdb-run-detail-page", run_id=run_id)
+    brief = (run.idea or "").strip() + "\n\nتعديلات معتمدة من العميل على النسخة السابقة:\n"
+    brief += "\n".join(f"- {x['title']}" for x in approved)
+    new_id = CTX.ops.start_run(brief)
+    return redirect("runsdb-run-detail-page", run_id=new_id)
 
 
 def cancel_run_page(request, run_id: str):

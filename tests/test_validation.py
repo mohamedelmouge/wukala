@@ -36,7 +36,7 @@ class FlakyReviewerMock(MockLLM):
         system = messages[0]["content"]
         user = "\n".join(m["content"] for m in messages if m["role"] == "user")
         # M101's product-fit call is also reviewer-role; it is not a review
-        if "Role key: reviewer." in system and "PRODUCT FIT CHECK" not in user:
+        if "Role key: reviewer." in system and "PRODUCT FIT CHECK" not in user and "IMPROVEMENT PROPOSALS" not in user:
             self.review_calls += 1
             if "failed these validation checks" in user:
                 self.saw_corrective = True

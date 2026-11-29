@@ -580,3 +580,32 @@ def test_docstring_audit_toggle_off(tmp_path, monkeypatch):
     state = pipe.start("فكرة")
     assert state.status == "done"
     assert not (state.dir / "08b-docstring-audit.md").exists()
+
+
+def test_parse_suggestions_tolerant():
+    from wukala.pipeline import parse_suggestions
+
+    items = parse_suggestions(
+        "مقدمة\n- [HIGH] إضافة بحث :: أسهل في الاستخدام\n2. [weird] ألوان\n* تصدير\n- ab\n"
+    )
+    assert [i["title"] for i in items] == ["إضافة بحث", "ألوان", "تصدير"]
+    assert items[0]["priority"] == "HIGH" and items[1]["priority"] == "MED"
+    assert items[0]["reason"] == "أسهل في الاستخدام"
+    assert all(i["status"] == "pending" for i in items)
+    assert parse_suggestions("") == []
+
+
+def test_suggestions_written_after_delivery_and_toggle(tmp_path, monkeypatch):
+    pipe = make_pipeline(tmp_path, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق مصاريف")
+    assert state.status == "done"
+    # the mock reviewer answers the proposal call with plain text: the run
+    # must complete either way, and the activity log must say what happened
+    log = (state.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "اقتراحات التعديل" in log or "اقترح" in log
+    monkeypatch.chdir(tmp_path)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"suggestions": False}}))
+    pipe2 = Pipeline(load_config(cfg_file), MockLLM(), runs_root=tmp_path / "runs2")
+    s2 = pipe2.start("فكرة")
+    assert not (s2.dir / "suggestions.json").exists()

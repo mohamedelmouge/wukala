@@ -462,6 +462,7 @@ class Pipeline:
                 artifact = ARTIFACT_NAMES[stage]
                 self._run_product_fit(state)
                 self._run_docstring_audit(state)
+                self._run_suggestions(state)
             else:
                 artifact = self._save_artifact(
                     state, stage, ARTIFACT_NAMES.get(stage, f"{stage}.md"), output
@@ -3925,6 +3926,68 @@ class Pipeline:
             self._activity(state, "الباحث كتب كانفس البيزنس للفكرة (01a)")
 
     DOCSTRING_FILE = "08b-docstring-audit.md"
+    SUGGESTIONS_FILE = "suggestions.json"
+
+    def _run_suggestions(self, state: RunState) -> None:
+        # M110: after delivery the reviewer proposes modifications to what
+        # was built and the CLIENT approves or rejects each one in the app
+        # (human approval gate, as in HULA, Takerngsaksiri et al.,
+        # arXiv:2411.12924). Nothing is applied automatically: approved
+        # items only become 09-approved-changes.md and, on request, the
+        # brief of a follow-up run (the user-request -> clarified spec ->
+        # new functionality loop of ReqEvolve, Fahim & Ferrari,
+        # arXiv:2609.10590, adapted: ours is a plain follow-up run, not
+        # runtime self-evolution). Capped at 5 items because showing
+        # fewer, likelier-useful suggestions is the point of CDHF (Mozannar
+        # et al., arXiv:2306.04930); its warning that using acceptance as a
+        # reward degrades quality is why decisions are NOT fed back into
+        # prompts. pipeline.suggestions: false opts out.
+        if not bool(self.config.raw.get("pipeline", {}).get("suggestions", True)):
+            return
+        readme_path = state.dir / "deliverable" / "README.md"
+        readme = (
+            readme_path.read_text(encoding="utf-8")[:3000]
+            if readme_path.exists()
+            else ""
+        )
+        role = ROLE_BY_KEY["reviewer"]
+        messages: List[Message] = [
+            {"role": "system", "content": role.system_prompt},
+            {
+                "role": "user",
+                "content": (
+                    f"CLIENT IDEA:\n{state.idea}\n\nDELIVERED FILES:\n"
+                    f"{_deliverable_listing(state)}\n\nDELIVERY README:\n"
+                    f"{readme}\n\nIMPROVEMENT PROPOSALS: propose 3 to 5 "
+                    "concrete modifications to the delivered product that "
+                    "the client may approve or reject (an improvement or a "
+                    "missing piece). Write in Arabic, one per line, exactly "
+                    "in this format and nothing else:\n"
+                    "- [HIGH|MED|LOW] short title :: one-sentence reason"
+                ),
+            },
+        ]
+        try:
+            text, _m = self._chat_with_fallback(
+                state,
+                "reviewer",
+                self.config.model_for("reviewer"),
+                messages,
+                self.config.temperature_for("reviewer"),
+            )
+        except LLMError:
+            self._activity(state, "اقتراحات التعديل: الموديل مردّش - الجولة مكملة")
+            return
+        items = parse_suggestions(text)
+        if not items:
+            self._activity(state, "اقتراحات التعديل: مفيش اقتراحات مقروءة")
+            return
+        (state.dir / self.SUGGESTIONS_FILE).write_text(
+            json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        self._activity(
+            state, f"الموديل اقترح {len(items)} تعديل - في انتظار موافقتك في صفحة الجولة"
+        )
 
     def _run_docstring_audit(self, state: RunState) -> None:
         # M109: docstring completeness audit. DocAgent (Yang et al.,
@@ -4753,3 +4816,37 @@ def run_manifest(state: RunState) -> str:
         else:
             lines.append(f"{stage:9s} pending")
     return "\n".join(lines)
+
+
+
+_SUGGESTION_RE = re.compile(
+    r"^\s*(?:[-*\u2022]|\d+[.)])\s*(?:\[\s*([A-Za-z]+)\s*\])?\s*(.+?)\s*(?:::\s*(.+))?$"
+)
+
+
+def parse_suggestions(text: str, limit: int = 6) -> List[dict]:
+    """Parse the reviewer's proposal lines into pending suggestions (M110).
+    Tolerant: lines that do not look like a list item are ignored."""
+    items: List[dict] = []
+    for line in (text or "").splitlines():
+        m = _SUGGESTION_RE.match(line)
+        if not m:
+            continue
+        prio = (m.group(1) or "MED").upper()
+        if prio not in ("HIGH", "MED", "LOW"):
+            prio = "MED"
+        title = m.group(2).strip()
+        if len(title) < 3:
+            continue
+        items.append(
+            {
+                "id": f"s{len(items) + 1}",
+                "priority": prio,
+                "title": title[:160],
+                "reason": (m.group(3) or "").strip()[:300],
+                "status": "pending",
+            }
+        )
+        if len(items) >= limit:
+            break
+    return items

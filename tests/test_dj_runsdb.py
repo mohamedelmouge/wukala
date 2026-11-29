@@ -875,3 +875,73 @@ def test_run_page_without_assumptions_has_no_card(tmp_path, monkeypatch):
     with hosts:
         html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
         assert "أسئلة مفتوحة وافتراضات الفريق" not in html
+
+
+def _write_suggestions(state):
+    import json as _json
+
+    (state.dir / "suggestions.json").write_text(
+        _json.dumps(
+            [
+                {"id": "s1", "priority": "HIGH", "title": "إضافة بحث", "reason": "أسهل", "status": "pending"},
+                {"id": "s2", "priority": "LOW", "title": "ألوان", "reason": "", "status": "pending"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_run_page_shows_suggestions_and_approve_writes_file(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "sg1")
+    _write_suggestions(state)
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "تعديلات مقترحة من الموديل" in html and "إضافة بحث" in html
+        assert "ابدأ جولة بالتعديلات المعتمدة" not in html
+        r = client.post(f"/app/runs/{state.run_id}/suggestions/s1/approve/")
+        assert r.status_code == 302
+        client.post(f"/app/runs/{state.run_id}/suggestions/s2/reject/")
+        text = (state.dir / "09-approved-changes.md").read_text(encoding="utf-8")
+        assert "إضافة بحث" in text and "ألوان" not in text
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "موافَق عليه" in html and "مرفوض" in html
+        assert "ابدأ جولة بالتعديلات المعتمدة" in html
+        assert client.get(f"/app/runs/{state.run_id}/suggestions/s1/approve/").status_code == 405
+
+
+def test_apply_starts_followup_run_with_approved_only(tmp_path, monkeypatch):
+    from wukala.dj import runsdb
+    from wukala.dj.runsdb import views as v
+
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "sg2")
+    _write_suggestions(state)
+    got = {}
+
+    class FakeOps:
+        runs_root = tmp_path / "runs"
+
+        def start_run(self, idea):
+            got["idea"] = idea
+            return "newrun"
+
+    monkeypatch.setattr(v.CTX, "ops", FakeOps(), raising=False)
+    client, hosts = _client()
+    with hosts:
+        client.post(f"/app/runs/{state.run_id}/suggestions/s1/approve/")
+        r = client.post(f"/app/runs/{state.run_id}/suggestions/apply/")
+        assert r.status_code == 302 and r["Location"].endswith("/app/runs/newrun/")
+    assert "إضافة بحث" in got["idea"] and "ألوان" not in got["idea"]
+    assert "تطبيق مصاريف" in got["idea"]
+
+
+def test_no_suggestions_no_card(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "sg3")
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "تعديلات مقترحة من الموديل" not in html
