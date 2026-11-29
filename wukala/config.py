@@ -29,6 +29,7 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Optional
 from typing import Any, Dict
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "wukala.config.json"
@@ -57,7 +58,7 @@ DEFAULTS: Dict[str, Any] = {
         # before the verdict (4 review calls instead of 1 per round).
         "review_verification": True,
         "max_retries": 2,
-        "request_timeout": 600,
+        "request_timeout": None,
         # Executing AI-generated tests means running AI-generated code.
         # Off by default: the QA stage then reports "skipped", never "passed".
         "run_tests": False,
@@ -107,8 +108,14 @@ class Config:
         return min(max(value, 0), 10)
 
     @property
-    def request_timeout(self) -> int:
-        return int(self.raw.get("pipeline", {}).get("request_timeout", 600))
+    def request_timeout(self) -> Optional[int]:
+        """Seconds one model call may take. None (the default) = no cap,
+        so slow local hardware never fails a run on a wall-clock limit;
+        set a number (or 0, treated as None) to bring a cap back."""
+        val = self.raw.get("pipeline", {}).get("request_timeout", None)
+        if val in (None, 0):
+            return None
+        return int(val)
 
     def model_for(self, role_key: str) -> str:
         override = os.environ.get("WUKALA_MODEL")

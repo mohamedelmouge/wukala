@@ -31,7 +31,7 @@ class OpenAICompatibleClient:
         self,
         base_url: str,
         api_key: str = "ollama",
-        timeout: int = 600,
+        timeout: Optional[int] = None,
         max_retries: int = 3,
     ):
         self.base_url = base_url.rstrip("/")
@@ -132,6 +132,23 @@ class OpenAICompatibleClient:
                     f"cannot reach model server at {self.base_url}: {exc} "
                     f"(attempt {attempt + 1}/{self.max_retries}). "
                     "Is Ollama (or vLLM) running and reachable over the network?"
+                )
+            except (TimeoutError, ConnectionError) as exc:
+                # A read timeout raises plain TimeoutError on CPython 3.10+,
+                # and a server that drops the socket raises ConnectionError:
+                # neither is a URLError, so both escaped the retry loop before
+                # (M92: the worker thread died with a bare traceback).
+                if isinstance(exc, TimeoutError):
+                    hint = (
+                        "The model did not answer in time; raise "
+                        "pipeline.request_timeout in wukala.config.json "
+                        "(or set it to null for no limit) and resume the run."
+                    )
+                else:
+                    hint = "The model server dropped the connection."
+                last_exc = LLMError(
+                    f"model server at {self.base_url} failed "
+                    f"(attempt {attempt + 1}/{self.max_retries}): {exc}. {hint}"
                 )
             if attempt + 1 < self.max_retries:
                 time.sleep(min(2 * (2 ** attempt), 10))

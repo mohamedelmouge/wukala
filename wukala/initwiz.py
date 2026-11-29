@@ -41,7 +41,7 @@ def build_config(base_url: str, model: str) -> dict:
         "roles": {},
         "pipeline": {
             "max_retries": 2,
-            "request_timeout": 600,
+            "request_timeout": None,
             "run_tests": False,
             "test_runner": "none",
             "allow_host_execution": False,

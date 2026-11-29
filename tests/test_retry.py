@@ -89,3 +89,49 @@ def test_retries_429_and_5xx(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", rate_limited)
     client = OpenAICompatibleClient("http://x:1")
     assert client.chat("m", [{"role": "user", "content": "hi"}]) == "hello"
+
+
+def test_retries_timeout_errors(monkeypatch):
+    calls = {"n": 0}
+
+    def slow(req, timeout=None):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise TimeoutError("timed out")
+        return _ok_response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", slow)
+    client = OpenAICompatibleClient("http://x:1", timeout=5)
+    assert client.chat("m", [{"role": "user", "content": "hi"}]) == "hello"
+    assert calls["n"] == 3
+
+
+def test_timeout_gives_up_with_config_hint(monkeypatch):
+    def always_slow(req, timeout=None):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(urllib.request, "urlopen", always_slow)
+    client = OpenAICompatibleClient("http://x:1", timeout=5, max_retries=2)
+    with pytest.raises(LLMError, match="request_timeout"):
+        client.chat("m", [{"role": "user", "content": "hi"}])
+
+
+def test_retries_dropped_connection(monkeypatch):
+    import http.client
+
+    calls = {"n": 0}
+
+    def dropped(req, timeout=None):
+        calls["n"] += 1
+        if calls["n"] < 2:
+            raise http.client.RemoteDisconnected("gone")
+        return _ok_response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", dropped)
+    client = OpenAICompatibleClient("http://x:1")
+    assert client.chat("m", [{"role": "user", "content": "hi"}]) == "hello"
+
+
+def test_no_timeout_by_default():
+    client = OpenAICompatibleClient("http://x:1")
+    assert client.timeout is None

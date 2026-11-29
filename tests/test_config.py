@@ -46,3 +46,14 @@ def test_env_overrides(tmp_path, monkeypatch):
     assert cfg.base_url == "http://192.168.1.50:11434/v1"
     assert cfg.model_for("dev") == "qwen3-coder:30b"
     assert cfg.model_for("po") == "qwen3-coder:30b"
+
+
+def test_request_timeout_unlimited_by_default_and_zero(tmp_path, monkeypatch):
+    monkeypatch.delenv("WUKALA_CONFIG", raising=False)
+    cfg = load_config(tmp_path / "missing.json")
+    assert cfg.request_timeout is None
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"request_timeout": 0}}))
+    assert load_config(cfg_file).request_timeout is None
+    cfg_file.write_text(json.dumps({"pipeline": {"request_timeout": 900}}))
+    assert load_config(cfg_file).request_timeout == 900

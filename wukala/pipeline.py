@@ -414,7 +414,8 @@ class Pipeline:
                 state.save()
                 self._activity(
                     state,
-                    f"فشلت التشغيلة: الموديل مش راضي يرد ({str(exc)[:120]})",
+                    f"فشلت التشغيلة: الموديل مردّش ({str(exc)[:120]}) - "
+                    "اتأكد إن الموديل شغال، وبعدين دوس «استكمال الجولة»",
                 )
                 self.progress(f"stage {stage} failed: model unreachable; run failed")
                 return state

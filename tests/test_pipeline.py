@@ -217,3 +217,31 @@ def test_max_review_rounds_config_defaults_and_clamps(tmp_path, monkeypatch):
     assert load_config(cfg_path).max_review_rounds == 10
     cfg_path.write_text(_json.dumps({"pipeline": {"max_review_rounds": "junk"}}))
     assert load_config(cfg_path).max_review_rounds == 2
+
+
+def test_model_timeout_fails_run_cleanly_and_resumes(tmp_path, monkeypatch):
+    """M92: a model timeout must surface as a failed, resumable run with a
+    clear Arabic message - never a silently dead worker thread."""
+    from wukala.llm import LLMError
+
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    monkeypatch.delenv("WUKALA_BASE_URL", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    def timed_out(system, messages):
+        if "Role key: dev" in system:
+            raise LLMError("model server at http://x:1 failed: timed out")
+        return MockLLM._default_response(system, messages)
+
+    # self-refine (M56) would add dev calls after the resume; pinned off
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"self_refine": False}}))
+    cfg = load_config(cfg_file)
+    state = Pipeline(cfg, MockLLM(timed_out), runs_root=tmp_path / "runs").start("idea")
+    assert state.status == "failed"
+    log = (state.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "فشلت التشغيلة" in log
+    assert "استكمال الجولة" in log
+
+    resumed = Pipeline(cfg, MockLLM(), runs_root=tmp_path / "runs").resume(state.run_id)
+    assert resumed.status == "done"
