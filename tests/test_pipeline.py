@@ -436,3 +436,64 @@ def test_spec_align_can_be_turned_off(tmp_path, monkeypatch):
         if "Role key: dev" in c["messages"][0]["content"]
     ]
     assert not any("## PERCEIVED SPEC" in s for s in dev_systems)
+
+
+def test_qa_metamorphic_instruction_and_audit(tmp_path, monkeypatch):
+    # M107: metamorphic relation tests for LLM-generated code (Wang &
+    # Zhu, arXiv:2406.06864) - the QA is asked for them and whatever it
+    # wrote is counted deterministically into the activity log.
+    def responder(system, messages):
+        if "Role key: qa" in system:
+            return (
+                "```path:tests/test_main.py\n"
+                "def test_example():\n"
+                "    assert True\n\n"
+                "# METAMORPHIC\n"
+                "def test_idempotent():\n"
+                "    assert True\n\n"
+                "# METAMORPHIC\n"
+                "def test_inverse_roundtrip():\n"
+                "    assert True\n"
+                "```\n\nVerdict: PASS"
+            )
+        return MockLLM._default_response(system, messages)
+
+    mock = MockLLM(responder)
+    pipe = make_pipeline(tmp_path, llm=mock, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق مصاريف")
+
+    assert state.status == "done"
+    qa_systems = [
+        c["messages"][0]["content"]
+        for c in mock.calls
+        if "Role key: qa" in c["messages"][0]["content"]
+    ]
+    assert any("METAMORPHIC" in s for s in qa_systems)
+    log = (state.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "ميتامورفيك" in log and "2 اختبار" in log
+
+
+def test_qa_metamorphic_audit_records_absence(tmp_path, monkeypatch):
+    mock = MockLLM()
+    pipe = make_pipeline(tmp_path, llm=mock, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق مصاريف")
+    assert state.status == "done"
+    log = (state.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "ما كتبش اختبارات علاقات" in log
+
+
+def test_metamorphic_tests_can_be_turned_off(tmp_path, monkeypatch):
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"metamorphic_tests": False}}))
+    monkeypatch.chdir(tmp_path)
+    mock = MockLLM()
+    pipe = Pipeline(load_config(cfg_file), mock, runs_root=tmp_path / "runs")
+    state = pipe.start("فكرة")
+    assert state.status == "done"
+    qa_systems = [
+        c["messages"][0]["content"]
+        for c in mock.calls
+        if "Role key: qa" in c["messages"][0]["content"]
+    ]
+    assert not any("METAMORPHIC" in s for s in qa_systems)

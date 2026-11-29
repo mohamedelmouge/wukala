@@ -453,6 +453,7 @@ class Pipeline:
                 artifact = self._save_artifact(state, stage, "05-build-log.md", output)
             elif stage == "qa":
                 self._write_code_files(state, output)
+                self._audit_metamorphic(state, output)
                 artifact = self._save_artifact(
                     state, stage, ARTIFACT_NAMES.get(stage, f"{stage}.md"), output
                 )
@@ -3527,6 +3528,21 @@ class Pipeline:
                 )
             else:
                 self._activity(state, "الباحث: لا توجد مصادر حية - اعتماد على معرفة الموديل")
+        if stage == "qa" and self._metamorphic_on():
+            # Metamorphic tests for LLM-generated code (M107): Wang & Zhu,
+            # arXiv:2406.06864 - example-based oracles are exactly what LLM
+            # code fools; relations between inputs/outputs hold whatever
+            # the implementation. Zero extra calls: an instruction plus a
+            # deterministic audit of the '# METAMORPHIC' markers.
+            messages[0]["content"] += (
+                " Besides example-based tests, write METAMORPHIC tests: "
+                "assertions about relations that must hold between the "
+                "program's inputs and outputs WHATEVER the implementation - "
+                "idempotence, inverse operations, permutation invariance, "
+                "monotonicity - derived from the requirements, not from the "
+                "code you see. Mark each such test with a '# METAMORPHIC' "
+                "comment line so it is auditable."
+            )
         if stage == "review" and self._spec_align_on():
             spec_path = state.dir / self.PERCEIVED_SPEC_FILE
             if spec_path.exists():
@@ -3891,6 +3907,27 @@ class Pipeline:
             )
         else:
             self._activity(state, "الباحث كتب كانفس البيزنس للفكرة (01a)")
+
+    def _metamorphic_on(self) -> bool:
+        # M107: on by default; pipeline config `metamorphic_tests: false`.
+        return bool(
+            self.config.raw.get("pipeline", {}).get("metamorphic_tests", True)
+        )
+
+    def _audit_metamorphic(self, state: RunState, qa_output: str) -> None:
+        # Count the relation tests the QA actually wrote (M107). Honest
+        # reporting either way - a small model that writes none is told on.
+        if not self._metamorphic_on():
+            return
+        n = qa_output.count("# METAMORPHIC")
+        if n:
+            self._activity(
+                state, f"اختبارات العلاقات (ميتامورفيك): {n} اختبار في نتيجة الـ QA"
+            )
+        else:
+            self._activity(
+                state, "الـ QA ما كتبش اختبارات علاقات (ميتامورفيك) - مسجّل للشفافية"
+            )
 
     PERCEIVED_SPEC_FILE = "04c-perceived-spec.md"
     PRODUCT_FIT_FILE = "05p-product-fit.md"
