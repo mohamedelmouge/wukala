@@ -155,3 +155,23 @@ def test_validate_stage_output_unit():
     assert validate_stage_output("research", "short") != []
     assert validate_stage_output("product", "I'm sorry, I cannot do that.") != []
     assert validate_stage_output("delivery", "no readme block") != []
+
+
+def test_product_story_gate():
+    from wukala.validate import validate_stage_output
+
+    good = (
+        "Brief: x\n"
+        "1. As a student, I want to add an expense so that I track money.\n"
+        "   - when I add it, then it is listed\n   - when I delete it, then it is gone\n"
+    )
+    assert validate_stage_output("product", good) == []
+    no_benefit = good.replace(" so that I track money", "")
+    assert any("so that" in f for f in validate_stage_output("product", no_benefit))
+    few = (
+        "Brief: x\n1. As a student, I want a so that b.\n2. As a user, I want c so that d.\n"
+        "   - when a, then b\n"
+    )
+    assert any("معايير القبول" in f for f in validate_stage_output("product", few))
+    arabic = "ملخص المنتج: تطبيق مصاريف للطلبة، بيسجل المصروفات ويعرض الإجمالي الشهري بشكل واضح."
+    assert validate_stage_output("product", arabic) == []

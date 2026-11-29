@@ -47,8 +47,36 @@ def _has_qa_verdict(text: str) -> bool:
     return bool(re.search(r"Verdict:\s*(PASS|FAIL)", text, re.IGNORECASE))
 
 
+# M115: user-story quality gate. Generated user stories meet the acceptance
+# quality criteria less often than human ones, regardless of model scale,
+# while LLMs judge story quality reliably when given explicit criteria
+# (Can LLMs Generate User Stories and Assess Their Quality?, arXiv:2507.15157).
+# Our adaptation is a local, deterministic check of two of the PO prompt's own
+# criteria, fed into the existing bounded Reflexion retry; it is not the
+# paper's LLM-based assessment. Tolerant: no 'As a' story lines (e.g. a model
+# that wrote Arabic stories) means nothing to judge, so it passes.
+_STORY = re.compile(r"\bas an?\b[^\n]{0,200}\bI want\b[^\n]*", re.IGNORECASE)
+_CRITERION = re.compile(r"\bwhen\b[^\n]*\bthen\b", re.IGNORECASE)
+
+
+def _stories_have_benefit(text: str) -> bool:
+    stories = _STORY.findall(text)
+    return all(re.search(r"\bso that\b", st, re.IGNORECASE) for st in stories)
+
+
+def _criteria_cover_stories(text: str) -> bool:
+    stories = _STORY.findall(text)
+    if not stories:
+        return True
+    return len(_CRITERION.findall(text)) >= len(stories)
+
+
 # stage -> list of (arabic failure reason, predicate that passes when True)
 _STAGE_CHECKS = {
+    "product": [
+        ("قصة مستخدم من غير 'so that' (الفايدة)", _stories_have_benefit),
+        ("معايير القبول (when/then) أقل من عدد القصص", _criteria_cover_stories),
+    ],
     "build": [
         ("مخرجات البرمجة بدون ملفات كود (path: blocks)", _has_files),
     ],
