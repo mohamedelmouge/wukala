@@ -385,6 +385,13 @@ def main(argv=None) -> int:
         missing = [r.key for r in ROLES if config.model_for(r.key) not in models]
         if missing and models:
             print("warning: configured model not pulled yet for roles: " + ", ".join(missing))
+        from .speed import advice_ar, classify, fetch_ps
+
+        try:
+            for line in advice_ar(classify(fetch_ps(config.base_url))):
+                print("GPU: " + line)
+        except Exception:
+            print("GPU: مقدرتش أقرا /api/ps (مش Ollama؟). شغّل `ollama ps` وبص على عمود PROCESSOR.")
         return 0
 
     return 1
