@@ -365,3 +365,74 @@ def test_product_fit_can_be_turned_off(tmp_path, monkeypatch):
     state = pipe.start("فكرة")
     assert state.status == "done"
     assert not (state.dir / "05p-product-fit.md").exists()
+
+
+def test_perceived_spec_lifted_and_checked_by_reviewer(tmp_path, monkeypatch):
+    # M105: specification alignment (Specine, arXiv:2509.01313) - the dev
+    # restates its perceived spec before coding; it is lifted into
+    # 04c-perceived-spec.md and the reviewer checks alignment against it.
+    def responder(system, messages):
+        if "Role key: dev" in system:
+            return (
+                "## PERCEIVED SPEC\n"
+                "- تطبيق يتتبع المصاريف اليومية\n"
+                "- خارج النطاق: تقارير PDF\n\n"
+                "```path:main.py\n"
+                "def main():\n"
+                "    print('hi')\n\n"
+                "if __name__ == '__main__':\n"
+                "    main()\n"
+                "```\n"
+            )
+        return MockLLM._default_response(system, messages)
+
+    mock = MockLLM(responder)
+    pipe = make_pipeline(tmp_path, llm=mock, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق مصاريف")
+
+    assert state.status == "done"
+    spec = state.dir / "04c-perceived-spec.md"
+    assert spec.exists()
+    assert "يتتبع المصاريف" in spec.read_text(encoding="utf-8")
+    reviewer_calls = [
+        c for c in mock.calls if "Role key: reviewer" in c["messages"][0]["content"]
+    ]
+    assert any(
+        "PERCEIVED SPEC"
+        in "\n".join(m["content"] for m in c["messages"] if m["role"] == "user")
+        for c in reviewer_calls
+    )
+
+
+def test_spec_align_instruction_on_build_prompt_and_tolerant_without_section(
+    tmp_path, monkeypatch
+):
+    mock = MockLLM()
+    pipe = make_pipeline(tmp_path, llm=mock, monkeypatch=monkeypatch)
+    state = pipe.start("تطبيق مصاريف")
+    assert state.status == "done"
+    dev_systems = [
+        c["messages"][0]["content"]
+        for c in mock.calls
+        if "Role key: dev" in c["messages"][0]["content"]
+    ]
+    assert any("## PERCEIVED SPEC" in s for s in dev_systems)
+    # the mock dev skipped the section: no artifact, run still done
+    assert not (state.dir / "04c-perceived-spec.md").exists()
+
+
+def test_spec_align_can_be_turned_off(tmp_path, monkeypatch):
+    monkeypatch.delenv("WUKALA_MODEL", raising=False)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"spec_align": False}}))
+    monkeypatch.chdir(tmp_path)
+    mock = MockLLM()
+    pipe = Pipeline(load_config(cfg_file), mock, runs_root=tmp_path / "runs")
+    state = pipe.start("فكرة")
+    assert state.status == "done"
+    dev_systems = [
+        c["messages"][0]["content"]
+        for c in mock.calls
+        if "Role key: dev" in c["messages"][0]["content"]
+    ]
+    assert not any("## PERCEIVED SPEC" in s for s in dev_systems)

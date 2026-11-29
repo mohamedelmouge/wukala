@@ -449,6 +449,7 @@ class Pipeline:
                         shutil.rmtree(snap)
                     shutil.copytree(deliverable_dir, snap)
                 self._write_code_files(state, output, fallback=True)
+                self._save_perceived_spec(state, output)
                 artifact = self._save_artifact(state, stage, "05-build-log.md", output)
             elif stage == "qa":
                 self._write_code_files(state, output)
@@ -3526,11 +3527,37 @@ class Pipeline:
                 )
             else:
                 self._activity(state, "الباحث: لا توجد مصادر حية - اعتماد على معرفة الموديل")
+        if stage == "review" and self._spec_align_on():
+            spec_path = state.dir / self.PERCEIVED_SPEC_FILE
+            if spec_path.exists():
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": "DEV'S PERCEIVED SPEC (what the dev understood "
+                        "it must build - specification alignment, Specine "
+                        "arXiv:2509.01313). Check the code against BOTH the "
+                        "original stories/design AND this perceived spec, and "
+                        "call out any misalignment between them:\n"
+                        + spec_path.read_text(encoding="utf-8")[:3000],
+                    }
+                )
         if stage == "build":
             messages[0]["content"] += (
                 " Implement the sprint backlog now. If a code review or test "
                 "failure follows, address its findings."
             )
+            if self._spec_align_on():
+                # Specification alignment (M105): Specine, Tian & Chen,
+                # arXiv:2509.01313 (ICSE'26) - LLMs misperceive the input
+                # spec; making the dev restate its PERCEIVED spec before
+                # coding measurably lifts Pass@1, on small models too.
+                messages[0]["content"] += (
+                    " Before any code, restate your PERCEIVED SPEC: a markdown "
+                    "section with the exact heading '## PERCEIVED SPEC' listing "
+                    "the requirements you perceive from the sprint backlog and "
+                    "design - functional bullets, edge cases, and explicitly "
+                    "what is OUT of scope. Then write the code."
+                )
             review = _artifact_text(state, "review")
             if review:
                 messages.append(
@@ -3865,7 +3892,37 @@ class Pipeline:
         else:
             self._activity(state, "الباحث كتب كانفس البيزنس للفكرة (01a)")
 
+    PERCEIVED_SPEC_FILE = "04c-perceived-spec.md"
     PRODUCT_FIT_FILE = "05p-product-fit.md"
+
+    def _spec_align_on(self) -> bool:
+        # M105: on by default; pipeline config `spec_align: false` skips it.
+        return bool(self.config.raw.get("pipeline", {}).get("spec_align", True))
+
+    def _save_perceived_spec(self, state: RunState, build_output: str) -> None:
+        # Specine (Tian & Chen, arXiv:2509.01313): keep the dev's restated
+        # perceived spec as an artifact; the reviewer checks alignment
+        # against it. Tolerant: small models sometimes skip the section,
+        # and the run simply continues without it.
+        if not self._spec_align_on():
+            return
+        import re
+
+        m = re.search(
+            r"^## PERCEIVED SPEC\s*\n(.+?)(?:\n## |\Z)",
+            build_output,
+            re.M | re.S,
+        )
+        if not m or not m.group(1).strip():
+            self._activity(
+                state, "المبرمج ما كتبش المواصفة المدركة - الجولة مكملة من غيرها"
+            )
+            return
+        spec = "## PERCEIVED SPEC\n" + m.group(1).strip() + "\n"
+        self._save_artifact(state, "build", self.PERCEIVED_SPEC_FILE, spec)
+        self._activity(
+            state, "المواصفة المدركة اتكتبت (04c) - المراجع هيفحص المحاذاة"
+        )
 
     def _product_fit_on(self) -> bool:
         # M101: on by default; pipeline config `product_fit: false` skips it.
