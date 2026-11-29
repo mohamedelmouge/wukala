@@ -609,3 +609,43 @@ def test_suggestions_written_after_delivery_and_toggle(tmp_path, monkeypatch):
     pipe2 = Pipeline(load_config(cfg_file), MockLLM(), runs_root=tmp_path / "runs2")
     s2 = pipe2.start("فكرة")
     assert not (s2.dir / "suggestions.json").exists()
+
+
+def test_extract_investor_view_and_verdict():
+    from wukala.pipeline import extract_investor_view, investor_verdict
+
+    canvas = (
+        "## شرائح العملاء\n- طلبة\n"
+        "## INVESTOR CASE: حجج مع وضد\nFOR: سوق كبير جدا ومفتوح\nAGAINST: منافسة شديدة\nVerdict: pivot\n"
+        "## نطاق الـ MVP\n- بحث\n"
+        "## RISKIEST ASSUMPTION: الفرضية الأخطر\nالطلبة هيدفعوا. تجربة: ٣٠ حجز مسبق.\n"
+    )
+    view = extract_investor_view(canvas)
+    assert "INVESTOR CASE" in view and "RISKIEST ASSUMPTION" in view
+    assert "شرائح العملاء" not in view and "نطاق الـ MVP" not in view
+    assert investor_verdict(view) == "PIVOT"
+    assert extract_investor_view("## شرائح العملاء\n- طلبة\n") == ""
+    assert investor_verdict("") == ""
+
+
+def test_canvas_prompt_asks_for_investor_sections_and_toggle(tmp_path, monkeypatch):
+    mock_pipe = make_pipeline(tmp_path, monkeypatch=monkeypatch)
+    state = mock_pipe.start("تطبيق مصاريف")
+    assert state.status == "done"
+    calls = [
+        c for c in mock_pipe.llm.calls
+        if "BUSINESS MODEL CANVAS for this idea" in "\n".join(m["content"] for m in c["messages"])
+    ]
+    assert calls and "INVESTOR CASE" in calls[0]["messages"][1]["content"]
+    log = (state.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "رؤية المستثمر" in log
+    monkeypatch.chdir(tmp_path)
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"pipeline": {"investor_view": False}}))
+    llm = MockLLM()
+    p2 = Pipeline(load_config(cfg_file), llm, runs_root=tmp_path / "runs3")
+    s2 = p2.start("فكرة")
+    assert not (s2.dir / "01c-investor-view.md").exists()
+    assert not any(
+        "INVESTOR CASE" in "\n".join(m["content"] for m in c["messages"]) for c in llm.calls
+    )

@@ -90,6 +90,7 @@ def run_detail_page(request, run_id: str):
     spec = _spec_card(run)
     assumptions = _assumptions_card(run)
     suggestions = _load_suggestions(run.run_dir)
+    investor = _investor_card(run)
     return render(
         request,
         "runsdb/run_detail.html",
@@ -105,6 +106,7 @@ def run_detail_page(request, run_id: str):
             "spec": spec,
             "assumptions": assumptions,
             "suggestions": suggestions,
+            "investor": investor,
             "suggestions_approved": any(
                 x.get("status") == "approved" for x in suggestions
             ),
@@ -326,6 +328,34 @@ def _fit_trend():
         "partial": counts["PARTIAL"],
         "no": counts["NO"],
         "unparsed": counts["NONE"],
+    }
+
+
+def _investor_card(run):
+    """Investor view card (M111): for/against arguments, verdict and the
+    riskiest-assumption test the canvas call produced (DIALECTIC
+    arXiv:2603.12274 adapted; Synthetic Founders arXiv:2509.02605).
+    None when the model skipped the sections."""
+    import re as _re
+
+    try:
+        path = Path(run.run_dir) / "01c-investor-view.md"
+        if not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not text:
+        return None
+    m = _re.search(r"Verdict:\s*(GO|PIVOT|STOP)", text, _re.I)
+    label = {"GO": "ماشي", "PIVOT": "غيّر الاتجاه", "STOP": "وقّف"}
+    verdict = m.group(1).upper() if m else ""
+    preview = text[:700] + (" ..." if len(text) > 700 else "")
+    return {
+        "preview": preview,
+        "verdict": verdict,
+        "verdict_label": label.get(verdict, ""),
+        "name": "01c-investor-view.md",
     }
 
 

@@ -38,6 +38,15 @@
   </p>
 </div>
 {% endif %}
+{% if investor %}
+<div class="card">
+  <h3 style="margin-top: 0;">رؤية المستثمر{% if investor.verdict_label %} - الحكم: {{ investor.verdict_label }}{% endif %}</h3>
+  <pre style="white-space: pre-wrap; font-size: 12px; margin: 0 0 8px;">{{ investor.preview }}</pre>
+  <p style="margin-bottom: 0;">
+    <a href="{% url 'runsdb-artifact-page' run.run_id investor.name %}">الكل</a>
+  </p>
+</div>
+{% endif %}
 {% if suggestions %}
 <div class="card">
   <h3 style="margin-top: 0;">تعديلات مقترحة من الموديل - وافق أو ارفض</h3>

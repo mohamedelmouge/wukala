@@ -100,6 +100,50 @@ ARTIFACT_NAMES: Dict[str, str] = {
 # research note. Multi-agent business analysis per MaRGen (Koshkin et
 # al., arXiv:2508.01370).
 CANVAS_FILE = "01a-business-canvas.md"
+INVESTOR_FILE = "01c-investor-view.md"
+
+# M111 - business thinking on the idea itself, zero extra model calls.
+# (1) Investor case: DIALECTIC (arXiv:2603.12274) screens a startup by
+# synthesising arguments FOR and AGAINST an investment and keeping the most
+# convincing ones. Our adaptation is a single-pass for/against list with a
+# verdict - NOT their question tree or simulated debate, so their precision
+# result does not transfer. (2) Riskiest assumption with a commitment-based
+# test: Synthetic Founders (arXiv:2509.02605) found commitment-based demand
+# signals recur across founders and AI personas, and that synthetic personas
+# overstate adoption, so the test must be real-world, never a simulated
+# customer.
+INVESTOR_PROMPT = (
+    "\n\nThen add TWO more sections with EXACTLY these headings:\n"
+    "## INVESTOR CASE: حجج مع وضد\n"
+    "Three arguments FOR backing this idea and three AGAINST, each one "
+    "sentence and specific to this idea, then a last line "
+    "'Verdict: GO' or 'Verdict: PIVOT' or 'Verdict: STOP'.\n"
+    "## RISKIEST ASSUMPTION: الفرضية الأخطر وتجربة التحقق\n"
+    "The single assumption that, if wrong, kills the business, and ONE "
+    "real-world commitment test for it (pre-order, deposit, signed letter "
+    "of intent, or a paid pilot) with a number that counts as success. A "
+    "survey or an imagined customer is not a valid test."
+)
+_INVESTOR_HEADS = ("## INVESTOR CASE", "## RISKIEST ASSUMPTION")
+
+
+def extract_investor_view(canvas: str) -> str:
+    """Pull the two M111 sections out of a canvas ('' when absent)."""
+    lines = (canvas or "").splitlines()
+    out: List[str] = []
+    grab = False
+    for line in lines:
+        if line.startswith("#"):
+            grab = line.strip().upper().startswith(_INVESTOR_HEADS)
+        if grab:
+            out.append(line)
+    text = "\n".join(out).strip()
+    return text if len(text) > 40 else ""
+
+
+def investor_verdict(text: str) -> str:
+    m = re.search(r"Verdict:\s*(GO|PIVOT|STOP)", text or "", re.I)
+    return m.group(1).upper() if m else ""
 
 STAGE_TITLES_AR: Dict[str, str] = {
     "research": "البحث",
@@ -3880,6 +3924,7 @@ class Pipeline:
                     "شرائح العملاء، المشكلة، القيمة المقترحة، القنوات، "
                     "نموذج الإيرادات، محركات التكلفة، المنافسون، نطاق الـ MVP. "
                     "Be specific to THIS idea; no generic filler."
+                    + (INVESTOR_PROMPT if self._investor_view_on() else "")
                 ),
             },
         ]
@@ -3916,6 +3961,7 @@ class Pipeline:
         if not canvas.strip():
             return
         self._save_artifact(state, "research", CANVAS_FILE, canvas)
+        self._lift_investor_view(state, canvas)
         if grounded:
             self._activity(
                 state,
@@ -3924,6 +3970,27 @@ class Pipeline:
             )
         else:
             self._activity(state, "الباحث كتب كانفس البيزنس للفكرة (01a)")
+
+    def _investor_view_on(self) -> bool:
+        return bool(self.config.raw.get("pipeline", {}).get("investor_view", True))
+
+    def _lift_investor_view(self, state: RunState, canvas: str) -> None:
+        # M111: lift the investor case and the riskiest-assumption test out
+        # of the canvas into 01c-investor-view.md. Tolerant: a model that
+        # skipped the sections just means no file (logged).
+        if not self._investor_view_on():
+            return
+        view = extract_investor_view(canvas)
+        if not view:
+            self._activity(state, "رؤية المستثمر: الموديل ما كتبش الأقسام دي")
+            return
+        self._save_artifact(state, "research", INVESTOR_FILE, view)
+        verdict = investor_verdict(view)
+        self._activity(
+            state,
+            "رؤية المستثمر اتكتبت (01c)"
+            + (f" - الحكم: {verdict}" if verdict else ""),
+        )
 
     DOCSTRING_FILE = "08b-docstring-audit.md"
     SUGGESTIONS_FILE = "suggestions.json"

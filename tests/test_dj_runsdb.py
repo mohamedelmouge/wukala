@@ -945,3 +945,25 @@ def test_no_suggestions_no_card(tmp_path, monkeypatch):
     with hosts:
         html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
         assert "تعديلات مقترحة من الموديل" not in html
+
+
+def test_run_page_shows_investor_card_with_verdict(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "iv1")
+    (state.dir / "01c-investor-view.md").write_text(
+        "## INVESTOR CASE: حجج مع وضد\nFOR: سوق\nVerdict: GO\n", encoding="utf-8"
+    )
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "رؤية المستثمر" in html and "الحكم: ماشي" in html
+        assert f"/app/runs/{state.run_id}/files/01c-investor-view.md" in html
+
+
+def test_run_page_without_investor_view_has_no_card(tmp_path, monkeypatch):
+    _set_ctx(tmp_path, monkeypatch)
+    state = _make_run(tmp_path, "iv2")
+    client, hosts = _client()
+    with hosts:
+        html = client.get(f"/app/runs/{state.run_id}/").content.decode("utf-8")
+        assert "رؤية المستثمر" not in html
