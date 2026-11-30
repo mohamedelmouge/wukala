@@ -29,6 +29,49 @@ def pip_command() -> List[str]:
     return [sys.executable, "-m", "pip", "install", "-r", str(REQUIREMENTS)]
 
 
+CUDA_TAGS = [(11, 8, "cu118"), (12, 1, "cu121"), (12, 2, "cu122"), (12, 3, "cu123"),
+             (12, 4, "cu124"), (12, 5, "cu125"), (13, 0, "cu130"), (13, 2, "cu132")]
+WHEEL_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/"
+
+
+def cuda_tag(nvidia_smi_text: str) -> str:
+    """Wheel index tag for the driver's CUDA version ('cpu' when none/unknown).
+    Takes the newest published tag that is <= the driver's CUDA version."""
+    import re
+
+    m = re.search(r"CUDA Version:\s*(\d+)\.(\d+)", nvidia_smi_text or "")
+    if not m:
+        return "cpu"
+    have = (int(m.group(1)), int(m.group(2)))
+    best = "cpu"
+    for major, minor, tag in CUDA_TAGS:
+        if (major, minor) <= have:
+            best = tag
+    return best
+
+
+def llama_cpp_command(tag: str) -> List[str]:
+    """pip command for a prebuilt llama-cpp-python wheel (no compiler needed)."""
+    return [sys.executable, "-m", "pip", "install", "llama-cpp-python",
+            "--prefer-binary", "--extra-index-url", WHEEL_INDEX + tag]
+
+
+def detect_cuda_tag(runner: Callable = subprocess.run) -> str:
+    if shutil.which("nvidia-smi") is None:
+        return "cpu"
+    try:
+        proc = runner(["nvidia-smi"], capture_output=True, text=True, timeout=20)
+        return cuda_tag(proc.stdout or "")
+    except Exception:
+        return "cpu"
+
+
+def llama_cpp_installed() -> bool:
+    import importlib.util
+
+    return importlib.util.find_spec("llama_cpp") is not None
+
+
 def ollama_available() -> bool:
     return shutil.which("ollama") is not None
 
@@ -49,6 +92,7 @@ def run_setup(
     models: Optional[List[str]] = None,
     install_python_libs: bool = True,
     pull_models: bool = True,
+    install_direct: bool = True,
     runner: Callable = subprocess.run,
     out: Callable[[str], None] = print,
     confirm: Optional[Callable[[List[str]], bool]] = None,
@@ -71,6 +115,27 @@ def run_setup(
             else:
                 results["python-libs"] = "فشل التثبيت"
                 out("❌ تثبيت المكتبات فشل - جرّب يدوي: " + " ".join(cmd))
+                tail = (proc.stderr or "").strip().splitlines()
+                if tail:
+                    out("   آخر سطر من الخطأ: " + tail[-1][:200])
+
+    if install_direct:
+        if llama_cpp_installed():
+            results["direct"] = "متسطب"
+            out("✅ llama-cpp-python متسطب أصلا (الموديل المباشر جاهز)")
+        else:
+            tag = detect_cuda_tag(runner)
+            cmd = llama_cpp_command(tag)
+            out(f"⚡ بتثبيت llama-cpp-python ({'GPU ' + tag if tag != 'cpu' else 'CPU: مفيش NVIDIA/CUDA اتلاقى'}), نسخة جاهزة من غير مترجم: " + " ".join(cmd))
+            proc = runner(cmd, capture_output=True, text=True)
+            if proc.returncode == 0:
+                results["direct"] = "اتثبّت"
+                out("✅ الموديل المباشر جاهز")
+            else:
+                # not a hard failure: the tool falls back to Ollama
+                results["direct"] = "اتخطّى (هيرجع لـ Ollama)"
+                out("ℹ️  تثبيت llama-cpp-python ماجحش (غالبا نسخة بايثون برّه 3.10-3.12 أو مفيش wheel).")
+                out("   مفيش مشكلة: الأداة هتكمّل على Ollama. للمحاولة يدوي: " + " ".join(cmd))
                 tail = (proc.stderr or "").strip().splitlines()
                 if tail:
                     out("   آخر سطر من الخطأ: " + tail[-1][:200])

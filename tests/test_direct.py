@@ -66,5 +66,26 @@ def test_falls_back_to_ollama_when_lib_missing(monkeypatch):
     assert isinstance(client, OpenAICompatibleClient) and warned
 
 
-def test_default_stays_ollama():
-    assert isinstance(direct.make_client(Config()), OpenAICompatibleClient)
+def test_default_is_direct_for_local_endpoint_and_ollama_for_remote(monkeypatch):
+    monkeypatch.delenv("WUKALA_BACKEND", raising=False)
+    monkeypatch.delenv("WUKALA_BASE_URL", raising=False)
+    cfg = Config()
+    assert direct.wants_direct(cfg)
+    cfg.raw["endpoint"]["backend"] = "ollama"
+    assert not direct.wants_direct(cfg)
+    cfg.raw["endpoint"]["backend"] = ""
+    cfg.raw["endpoint"]["base_url"] = "http://gpu-box.example:8000/v1"
+    assert not direct.wants_direct(cfg)
+    monkeypatch.setenv("WUKALA_BACKEND", "direct")
+    assert direct.wants_direct(cfg)
+
+
+def test_default_without_library_falls_back_quietly_once(monkeypatch):
+    monkeypatch.delenv("WUKALA_BACKEND", raising=False)
+    monkeypatch.setitem(sys.modules, "llama_cpp", None)
+    direct._warned.clear()
+    warned = []
+    c1 = direct.make_client(Config(), warn=warned.append)
+    c2 = direct.make_client(Config(), warn=warned.append)
+    assert isinstance(c1, OpenAICompatibleClient) and isinstance(c2, OpenAICompatibleClient)
+    assert len(warned) == 1

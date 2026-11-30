@@ -6,8 +6,8 @@ llama-cpp-python, with every layer offloaded to the GPU when the build
 supports it. Same chat() surface as OpenAICompatibleClient, so the
 pipeline, roles and per-role model swapping are unchanged.
 
-Opt in with  "endpoint": {"backend": "direct"}  in wukala.config.json (or
-WUKALA_BACKEND=direct). llama-cpp-python is an OPTIONAL install; when it
+Default since M125 for a local endpoint; force with "endpoint": {"backend":
+"direct"|"ollama"} or WUKALA_BACKEND. llama-cpp-python is an OPTIONAL install; when it
 is missing, make_client warns and falls back to the Ollama endpoint, so
 nothing breaks. Nothing here opens a network port or downloads anything.
 """
@@ -155,11 +155,27 @@ class DirectClient:
             return res["choices"][0]["message"]["content"] or ""
 
 
+def _is_loopback(url: str) -> bool:
+    from urllib.parse import urlparse
+
+    host = (urlparse(url).hostname or "").lower()
+    return host in ("localhost", "127.0.0.1", "::1", "")
+
+
 def wants_direct(config) -> bool:
+    """Direct is the default (M125) when the configured server is local.
+
+    Explicit choice wins: WUKALA_BACKEND, else endpoint.backend
+    ("direct" | "ollama"). A non-loopback base_url (a remote vLLM, say)
+    means the user pointed at a real server, so we keep using it."""
     env = os.environ.get("WUKALA_BACKEND")
-    if env:
-        return env.strip().lower() == "direct"
-    return str(config.raw.get("endpoint", {}).get("backend", "")).lower() == "direct"
+    explicit = (env or str(config.raw.get("endpoint", {}).get("backend", ""))).strip().lower()
+    if explicit:
+        return explicit == "direct"
+    return _is_loopback(config.base_url)
+
+
+_warned = set()
 
 
 def make_client(config, timeout=None, warn=print):
@@ -173,7 +189,9 @@ def make_client(config, timeout=None, warn=print):
                 n_ctx=int(ep.get("n_ctx", 8192)),
             )
         except LLMError as exc:
-            warn(f"backend=direct مش شغال، رجعت لـ Ollama: {exc}")
+            if str(exc) not in _warned:
+                _warned.add(str(exc))
+                warn(f"الموديل المباشر مش شغال، رجعت لـ Ollama: {exc}")
     return OpenAICompatibleClient(
         config.base_url, api_key=config.api_key,
         timeout=timeout if timeout is not None else config.request_timeout,

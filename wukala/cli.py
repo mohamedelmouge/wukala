@@ -124,6 +124,7 @@ def main(argv=None) -> int:
     )
     p_setup = sub.add_parser("setup", help="install python libs + pull Ollama models (one-time)")
     p_setup.add_argument("--no-pip", action="store_true", help="skip the pip install step")
+    p_setup.add_argument("--no-direct", action="store_true", help="skip installing llama-cpp-python (direct GGUF backend)")
     p_setup.add_argument("--no-pull", action="store_true", help="skip the ollama pull step")
     p_setup.add_argument("--model", action="append", help="model to pull (repeatable); defaults to the config's models")
 
@@ -151,6 +152,7 @@ def main(argv=None) -> int:
             models=models,
             install_python_libs=not args.no_pip,
             pull_models=not args.no_pull,
+            install_direct=not args.no_direct,
             confirm=_confirm_pull,
         )
         return 0 if all("فشل" not in v and "مش متسطب" not in v and "مش موجود" not in v
@@ -377,9 +379,17 @@ def main(argv=None) -> int:
 
         if wants_direct(config):
             found = list_ollama_models(config.raw.get("endpoint", {}).get("models_dir"))
-            print(f"backend=direct: {len(found)} GGUF model(s) found (بدون سيرفر Ollama):")
+            print(f"الموديل المباشر (الافتراضي): {len(found)} GGUF model(s) found (بدون سيرفر Ollama):")
             for name, blob in sorted(found.items()):
                 print(f"  - {name}  ({blob.stat().st_size // 2**20} MB)")
+            from .direct import resolve_model
+
+            for r in ROLES:
+                try:
+                    resolve_model(config.model_for(r.key), config.raw.get("endpoint", {}).get("models_dir"))
+                except LLMError as exc:
+                    print(f"warning ({r.key}): {exc}")
+                    break
             try:
                 import llama_cpp  # noqa: F401
                 print("llama-cpp-python: OK")

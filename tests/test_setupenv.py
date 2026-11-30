@@ -53,7 +53,7 @@ def test_run_setup_pip_then_pulls(tmp_path, monkeypatch):
     monkeypatch.setattr("wukala.setupenv.ollama_available", lambda: True)
     lines = []
     runner = FakeRunner()
-    results = run_setup(models=["qwen2.5-coder:1.5b"], runner=runner, out=lines.append)
+    results = run_setup(models=["qwen2.5-coder:1.5b"], install_direct=False, runner=runner, out=lines.append)
     assert results["python-libs"] == "اتثبتت"
     assert results["model:qwen2.5-coder:1.5b"] == "اتحمّل"
     assert runner.commands[0][1:4] == ["-m", "pip", "install"]
@@ -74,7 +74,7 @@ def test_run_setup_reports_failure_without_raising(monkeypatch):
     monkeypatch.setattr("wukala.setupenv.ollama_available", lambda: True)
     lines = []
     runner = FakeRunner(fail_on={"ollama pull"})
-    results = run_setup(models=["m"], runner=runner, out=lines.append)
+    results = run_setup(models=["m"], install_direct=False, runner=runner, out=lines.append)
     assert results["model:m"] == "فشل التحميل"
     assert any("⚠️" in l for l in lines)
 
@@ -90,7 +90,7 @@ def test_run_setup_declined_confirm_skips_the_pull(monkeypatch):
     runner = FakeRunner()
     results = run_setup(
         models=["m"],
-        install_python_libs=False,
+        install_python_libs=False, install_direct=False,
         runner=runner,
         out=lines.append,
         confirm=lambda wanted: False,
@@ -105,7 +105,7 @@ def test_run_setup_accepted_confirm_pulls(monkeypatch):
     runner = FakeRunner()
     results = run_setup(
         models=["m"],
-        install_python_libs=False,
+        install_python_libs=False, install_direct=False,
         runner=runner,
         out=lambda l: None,
         confirm=lambda wanted: True,

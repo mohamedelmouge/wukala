@@ -9,4 +9,5 @@ Django==5.2.19
 #   CMAKE_ARGS="-DGGML_CUDA=on" python3 -m pip install llama-cpp-python
 # وبعدها في wukala.config.json: "endpoint": {"backend": "direct", ...}
 # من غيره الأداة بتفضل على Ollama زي ما هي.
+# (بيتسطب لوحده في: python3 -m wukala setup، بنسخة جاهزة من غير مترجم)
 # llama-cpp-python
