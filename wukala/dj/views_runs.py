@@ -224,8 +224,12 @@ def run_file(request, run_id: str):
     rel_path = request.GET.get("p", "")
     if not state or not rel_path:
         return _not_found()
-    target = (state.dir / rel_path).resolve()
-    if not str(target).startswith(str(state.dir.resolve())) or not target.is_file():
+    try:
+        target = (state.dir / rel_path).resolve()
+        inside = target.is_relative_to(state.dir.resolve())
+    except (ValueError, OSError):
+        return _not_found()
+    if not inside or not target.is_file():
         return _not_found()
     try:
         content = target.read_text(encoding="utf-8")

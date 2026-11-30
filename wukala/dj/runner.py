@@ -37,6 +37,12 @@ def make_dj_server(config: Config, provider: str, host: str, port: int, runs_roo
 
 
 def serve_django(config: Config, provider: str, host: str, port: int, runs_root: Path) -> None:
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        print(
+            "تحذير: الواجهة مفيهاش تسجيل دخول. ربطها بعنوان غير loopback "
+            "معناه إن أي حد على الشبكة يقدر يشغّل ويمسح ويعدّل الإعدادات. "
+            "استخدم 127.0.0.1 (الافتراضي) أو حطها ورا بروكسي بتسجيل دخول."
+        )
     httpd = make_dj_server(config, provider, host, port, runs_root)
     print(f"wukala UI on http://{host}:{port} (provider: {provider}, framework: django)")
     try:

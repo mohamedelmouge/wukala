@@ -561,7 +561,7 @@ class Handler(BaseHTTPRequestHandler):
             if not state or not rel_path:
                 return self._not_found()
             target = (state.dir / rel_path).resolve()
-            if not str(target).startswith(str(state.dir.resolve())) or not target.is_file():
+            if not target.is_relative_to(state.dir.resolve()) or not target.is_file():
                 return self._not_found()
             try:
                 content = target.read_text(encoding="utf-8")
@@ -677,6 +677,13 @@ class Handler(BaseHTTPRequestHandler):
             return None
 
     def do_POST(self):
+        from .dj.middleware import cross_site_reason
+
+        if cross_site_reason(
+            "POST", self.headers.get("Host", ""), self.headers.get("Origin"),
+            self.headers.get("Sec-Fetch-Site"),
+        ):
+            return self._json({"error": "cross-site request refused"}, code=403)
         parsed = urllib.parse.urlparse(self.path)
         parts = [p for p in parsed.path.split("/") if p]
         if parts == ["api", "config"]:

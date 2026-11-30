@@ -776,6 +776,75 @@ def _security_python(path: str, tree: ast.AST) -> List[SecurityFinding]:
     return out
 
 
+_RESET_CTX_RE = re.compile(r"(?i)reset|forgot|otp|recover|verification[_ ]?code|magic[_ ]?link")
+_WEAK_CODE_RE = re.compile(
+    r"random\.(randint|randrange)\(\s*(10\s*\*\*\s*[345]|1000+|0\s*,\s*999)"
+    r"|random\.choices?\(\s*string\.digits"
+)
+_RANDOM_TOKEN_RE = re.compile(
+    r"random\.(choice|choices|random|getrandbits|randbytes)\(|uuid\.uuid1\("
+)
+_WEAK_HASH_RE = re.compile(
+    r"hashlib\.(md5|sha1|sha256)\(.*(password|passwd|pwd)"
+    r"|(password|passwd|pwd).*hashlib\.(md5|sha1)\(|UnsaltedMD5|MD5PasswordHasher|SHA1PasswordHasher",
+    re.I,
+)
+_PLAIN_TOKEN_FIELD_RE = re.compile(r"^\s*token\s*=\s*models\.", re.M)
+
+
+def auth_reset_findings(path: str, body: str) -> List[SecurityFinding]:
+    """Password-reset / one-time-code posture (M127), from the security
+    video review: no short guessable codes, tokens from `secrets`, only a
+    hash of the token stored, an expiry, strong password hashing. Pattern
+    checks over generated Python; they flag, the dev repair fixes."""
+    out: List[SecurityFinding] = []
+    reset = bool(_RESET_CTX_RE.search(body))
+    for i, line in enumerate(body.splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        if _WEAK_HASH_RE.search(line):
+            out.append(SecurityFinding(
+                "weak_password_hash", path, i,
+                "passwords hashed with MD5/SHA1/plain SHA256 - use Django's "
+                "default hashers (Argon2/PBKDF2) via make_password/set_password",
+                "الباسورد متخزن بهاش ضعيف (MD5/SHA) - استخدم set_password أو Argon2",
+            ))
+        if not reset:
+            continue
+        if _WEAK_CODE_RE.search(line):
+            out.append(SecurityFinding(
+                "weak_reset_code", path, i,
+                "short numeric reset/OTP code from random - guessable; use "
+                "secrets.token_urlsafe(32) and a single-use token",
+                "كود استرجاع رقمي قصير من random - ممكن يتخمّن؛ استخدم "
+                "secrets.token_urlsafe(32) لمرة واحدة",
+            ))
+        elif _RANDOM_TOKEN_RE.search(line):
+            out.append(SecurityFinding(
+                "insecure_token_random", path, i,
+                "reset/verification token from random/uuid1 is predictable - "
+                "use the secrets module",
+                "التوكن بيتولّد بـ random/uuid1 وده متوقّع - استخدم secrets",
+            ))
+    if reset and _PLAIN_TOKEN_FIELD_RE.search(body) and "hash" not in body.lower():
+        out.append(SecurityFinding(
+            "reset_token_plaintext", path, 0,
+            "reset token stored as plain text - store only its SHA-256 hash",
+            "توكن الاسترجاع متخزن كنص صريح - خزّن الهاش بس",
+        ))
+    if reset and _PLAIN_TOKEN_FIELD_RE.search(body) and not re.search(
+        r"(?i)expire|expiry|expires|ttl|timedelta", body
+    ):
+        out.append(SecurityFinding(
+            "reset_token_no_expiry", path, 0,
+            "reset token has no expiry - add an expires_at (10-15 minutes) "
+            "and mark it used after one use",
+            "توكن الاسترجاع من غير صلاحية - ضيف expires_at (10-15 دقيقة) "
+            "ومرة واحدة بس",
+        ))
+    return out
+
+
 def security_checklist(files) -> List[SecurityFinding]:
     """The 7-point scan over (path, body) pairs as extract_files returns
     them. Test modules are skipped (tests legitimately hold fake
@@ -816,6 +885,7 @@ def security_checklist(files) -> List[SecurityFinding]:
         if tree is None:
             continue
         findings.extend(_security_python(path, tree))
+        findings.extend(auth_reset_findings(path, body))
         first_req = None
         for i, line in enumerate(body.splitlines(), 1):
             if _REQUEST_DATA_RE.search(line):

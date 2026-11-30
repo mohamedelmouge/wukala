@@ -7,9 +7,8 @@ terminal never disagree). Settings follow the official Django 5.2
 deployment checklist and settings docs - the same env-based guidance
 the tool's own checklist (M81) asks of generated projects:
 
-- SECRET_KEY from the environment (WUKALA_DJ_SECRET_KEY). The fallback
-  is a labeled dev-only default for loopback use; set the env var
-  before binding anything beyond loopback.
+- SECRET_KEY from the environment (WUKALA_DJ_SECRET_KEY), else a random
+  per-install key stored owner-only in ~/.wukala/secret_key (M127).
 - DEBUG off by default; WUKALA_DJ_DEBUG=1 for development.
 - ALLOWED_HOSTS loopback-first (WUKALA_DJ_ALLOWED_HOSTS, comma list).
 - DATABASES sqlite by default (WUKALA_DJ_DB path), overridable.
@@ -21,10 +20,34 @@ from pathlib import Path
 
 DEBUG = os.environ.get("WUKALA_DJ_DEBUG", "") == "1"
 
-SECRET_KEY = os.environ.get(
-    "WUKALA_DJ_SECRET_KEY",
-    "wukala-dev-only-not-for-beyond-loopback",  # noqa: S105 - labeled dev default
-)
+def _local_secret_key() -> str:
+    """Per-install random key (M127), kept in ~/.wukala/secret_key with
+    owner-only permissions. Replaces a hardcoded public default that
+    would let anyone forge signed sessions on this install."""
+    import secrets
+
+    key_file = Path.home() / ".wukala" / "secret_key"
+    try:
+        if key_file.exists():
+            key = key_file.read_text(encoding="utf-8").strip()
+            if len(key) >= 32:
+                return key
+        key_file.parent.mkdir(parents=True, exist_ok=True)
+        key = secrets.token_urlsafe(50)
+        fd = os.open(str(key_file), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(key)
+        return key
+    except OSError:
+        return secrets.token_urlsafe(50)  # still random, just per process
+
+
+SECRET_KEY = os.environ.get("WUKALA_DJ_SECRET_KEY") or _local_secret_key()
+X_FRAME_OPTIONS = "DENY"
+SECURE_REFERRER_POLICY = "same-origin"
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Strict"
+CSRF_COOKIE_SAMESITE = "Strict"
 
 # Loopback-first local tool; the CLI binds 127.0.0.1 by default.
 ALLOWED_HOSTS = os.environ.get(
@@ -50,6 +73,7 @@ INSTALLED_APPS = [
 # local tool) - the admin keeps full CSRF protection.
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "wukala.dj.middleware.SameOriginGuardMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -57,6 +81,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "wukala.dj.middleware.ApiCsrfExemptMiddleware",
+    "wukala.dj.middleware.SecurityHeadersMiddleware",
 ]
 
 TEMPLATES = [
