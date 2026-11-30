@@ -110,6 +110,7 @@ def main(argv=None) -> int:
     p_bench.add_argument("run_id")
     p_bench.add_argument("--provider", choices=["openai", "mock"], default="openai")
     sub.add_parser("doctor", help="check the model server")
+    sub.add_parser("remote-enable", help="show the third-party/cost warning and record explicit consent for the remote API")
     p_smoke = sub.add_parser(
         "smoke", help="real end-to-end check on YOUR model server: one tiny idea, full pipeline, per-stage timings"
     )
@@ -374,7 +375,16 @@ def main(argv=None) -> int:
             config, llm=llm, idea=args.idea or SMOKE_IDEA, fast=args.fast
         )
 
+    if args.command == "remote-enable":
+        from .remote import enable
+
+        return 0 if enable(config) else 1
+
     if args.command == "doctor":
+        from .remote import doctor_lines
+
+        for line in doctor_lines(config, ROLES):
+            print(line)
         from .direct import list_ollama_models, wants_direct
 
         if wants_direct(config):

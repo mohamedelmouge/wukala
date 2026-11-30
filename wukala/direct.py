@@ -179,7 +179,14 @@ _warned = set()
 
 
 def make_client(config, timeout=None, warn=print):
-    """Direct GGUF client when opted in and installed, else the Ollama endpoint."""
+    """Direct GGUF client when installed (default), else the Ollama endpoint;
+    wrapped so roles whose model starts with remote: use the remote API (M126)."""
+    from .remote import wrap
+
+    return wrap(config, _make_local(config, timeout, warn), timeout)
+
+
+def _make_local(config, timeout=None, warn=print):
     if wants_direct(config):
         ep = config.raw.get("endpoint", {})
         try:

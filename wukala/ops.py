@@ -552,6 +552,16 @@ class CompanyOps:
         raw = {}
         if cfg_path.exists():
             raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+        from .remote import PREFIX as _REMOTE
+
+        # M126: sending prompts to a third party is a manual, reviewed edit
+        # of the config file, never something the UI API can switch on.
+        for _v in list((patch.get("models") or {}).values()) + [
+            (rp or {}).get("model", "") for rp in (patch.get("roles") or {}).values()
+            if isinstance(rp, dict)
+        ]:
+            if str(_v).startswith(_REMOTE):
+                raise ValueError("remote: models can only be set by editing the config file by hand")
         if isinstance(patch.get("models"), dict):
             raw.setdefault("models", {}).update(
                 {str(k): str(v) for k, v in patch["models"].items()}
