@@ -110,6 +110,9 @@ def main(argv=None) -> int:
     p_bench.add_argument("run_id")
     p_bench.add_argument("--provider", choices=["openai", "mock"], default="openai")
     sub.add_parser("doctor", help="check the model server")
+    p_ref = sub.add_parser("reference", help="list or copy vetted reference code (login/logout) per stack")
+    p_ref.add_argument("stack", nargs="?", help="django | flask | fastapi")
+    p_ref.add_argument("--out", help="copy the stack's reference files (code + tests) into this folder")
     sub.add_parser("remote-enable", help="show the third-party/cost warning and record explicit consent for the remote API")
     p_smoke = sub.add_parser(
         "smoke", help="real end-to-end check on YOUR model server: one tiny idea, full pipeline, per-stage timings"
@@ -374,6 +377,23 @@ def main(argv=None) -> int:
         return run_smoke(
             config, llm=llm, idea=args.idea or SMOKE_IDEA, fast=args.fast
         )
+
+    if args.command == "reference":
+        from . import reference
+
+        if not args.stack:
+            for st in reference.stacks():
+                print(f"{st}: " + ", ".join(reference.files(st)))
+            return 0
+        if not reference.has_reference(args.stack):
+            print(f"مفيش مرجع لـ {args.stack}. المتاح: " + ", ".join(reference.stacks()), file=sys.stderr)
+            return 1
+        if not args.out:
+            print(reference.properties(args.stack))
+            return 0
+        for rel in reference.copy_to(args.stack, Path(args.out)):
+            print(f"wrote {Path(args.out) / rel}")
+        return 0
 
     if args.command == "remote-enable":
         from .remote import enable

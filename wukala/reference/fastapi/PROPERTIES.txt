@@ -1,0 +1,6 @@
+FastAPI login/logout (server-side sessions, stdlib hashing):
+- Passwords with hashlib.scrypt + random salt, compared with hmac.compare_digest; SQL always with ? placeholders.
+- Session token = secrets.token_urlsafe(32) in an HttpOnly, SameSite=Lax, Secure cookie; only sha256(token) is stored, with an expiry; logout deletes the row.
+- State-changing endpoints accept application/json only (blocks cross-site form posts).
+- One error for unknown user and wrong password; unknown users still pay one hash check; 5 failures per IP+username per 15 min -> 429.
+- Private routes depend on current_user (401 when missing or expired).

@@ -3609,6 +3609,20 @@ class Pipeline:
                             ),
                         }
                     )
+        if stage in ("design", "build", "review", "qa") and self.config.raw.get(
+            "pipeline", {}
+        ).get("reference_patterns", True):
+            # M131: vetted login/logout reference for the stack, when the idea needs accounts
+            from .reference import prompt_text as _ref_text
+
+            ref = _ref_text(state.stack or "", state.idea, stage)
+            if ref:
+                messages.append({"role": "user", "content": ref})
+                self._activity(
+                    state,
+                    "مرجع تسجيل الدخول والخروج المجرَّب اتضاف لمرحلة "
+                    f"{STAGE_TITLES_AR[stage]} ({state.stack})",
+                )
         memory_stages = ("research", "product", "sprint", "design", "build")
         if stage in memory_stages and self._run_memory_on():
             query = state.idea + "\n" + (state.client or "")

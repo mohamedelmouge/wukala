@@ -1,0 +1,8 @@
+Flask login/logout (session cookie, no extra packages):
+- SECRET_KEY only from the environment; the app refuses to start without it.
+- Passwords with werkzeug generate_password_hash/check_password_hash; SQL always with ? placeholders.
+- CSRF token in the session, checked on every POST; logout is POST only.
+- session.clear() before setting the user id on login and signup (no session fixation).
+- One error text for unknown user and wrong password; unknown users still pay one hash check.
+- Failed-login limit (5 per IP+username per 15 min) -> 429; ?next= only for local paths.
+- Cookies HttpOnly, SameSite=Lax, Secure outside local http; private routes use a login_required check.

@@ -1,0 +1,24 @@
+# Add to settings.py (after INSTALLED_APPS += ["accounts"]).
+import os
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 10}},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+# Django hashes with PBKDF2 by default. For Argon2: pip install argon2-cffi and put
+# "django.contrib.auth.hashers.Argon2PasswordHasher" first in PASSWORD_HASHERS.
+
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "profile"
+LOGOUT_REDIRECT_URL = "login"
+
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 14
+SESSION_COOKIE_SECURE = os.environ.get("DJANGO_INSECURE_COOKIES") != "1"  # set =1 only for local http
+CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
+
+# Failed-login throttling uses the cache. The default per-process cache is fine for one
+# server; behind several workers configure a shared cache (Redis/Memcached).

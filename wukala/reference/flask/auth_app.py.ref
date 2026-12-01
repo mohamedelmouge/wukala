@@ -1,0 +1,129 @@
+import hmac
+import os
+import secrets
+import sqlite3
+import time
+from urllib.parse import urlparse
+
+from flask import Flask, abort, g, redirect, render_template_string, request, session, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
+
+MAX_FAILS, WINDOW = 5, 15 * 60
+_DUMMY_HASH = generate_password_hash("not-a-real-password")  # equalizes timing for unknown users
+_fails = {}  # key -> [count, first_ts]; use Redis when running several workers
+
+PAGE = """<h1>{{ title }}</h1>{% if error %}<p>{{ error }}</p>{% endif %}
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input name="username" autocomplete="username"><input name="password" type="password"
+autocomplete="current-password"><input type="hidden" name="next" value="{{ nxt }}">
+<button>OK</button></form>"""
+
+
+def create_app(db_path="app.db", secret_key=None):
+    app = Flask(__name__)
+    key = secret_key or os.environ.get("SECRET_KEY")
+    if not key:
+        raise RuntimeError("Set SECRET_KEY (random, 32+ bytes) in the environment")
+    app.config.update(
+        SECRET_KEY=key,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("INSECURE_COOKIES") != "1",
+        PERMANENT_SESSION_LIFETIME=14 * 24 * 3600,
+    )
+
+    def db():
+        if "db" not in g:
+            g.db = sqlite3.connect(db_path)
+            g.db.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, "
+                         "username TEXT UNIQUE NOT NULL, pw TEXT NOT NULL)")
+        return g.db
+
+    @app.teardown_appcontext
+    def close_db(_exc):
+        conn = g.pop("db", None)
+        if conn:
+            conn.close()
+
+    def csrf_token():
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_urlsafe(32)
+        return session["csrf"]
+
+    @app.before_request
+    def check_csrf():
+        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            sent = request.form.get("csrf", "")
+            if not sent or not hmac.compare_digest(sent.encode(), session.get("csrf", "").encode()):
+                abort(400)
+
+    def safe_next(target):
+        u = urlparse(target or "")
+        return target if target.startswith("/") and not target.startswith("//") and not u.netloc else "/profile"
+
+    def login_required(view):
+        def wrapper(*a, **kw):
+            if "uid" not in session:
+                return redirect(url_for("login", next=request.path))
+            return view(*a, **kw)
+        wrapper.__name__ = view.__name__
+        return wrapper
+
+    @app.route("/signup", methods=["GET", "POST"])
+    def signup():
+        error = ""
+        if request.method == "POST":
+            name = request.form.get("username", "").strip()
+            pw = request.form.get("password", "")
+            if not (3 <= len(name) <= 64) or len(pw) < 10 or pw.lower() in {"password123", "1234567890"}:
+                error = "Username 3-64 chars, password at least 10 chars."
+            else:
+                try:
+                    cur = db().execute("INSERT INTO users (username, pw) VALUES (?, ?)",
+                                       (name, generate_password_hash(pw)))
+                    db().commit()
+                except sqlite3.IntegrityError:
+                    error = "That username is taken."
+                else:
+                    session.clear()  # new session on privilege change
+                    session["uid"] = cur.lastrowid
+                    session["csrf"] = secrets.token_urlsafe(32)
+                    return redirect(url_for("profile"))
+        return render_template_string(PAGE, title="Sign up", error=error, csrf=csrf_token(), nxt="")
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        error = ""
+        if request.method == "POST":
+            name = request.form.get("username", "").strip().lower()
+            fkey = request.remote_addr + ":" + name
+            count, first = _fails.get(fkey, [0, time.time()])
+            if time.time() - first > WINDOW:
+                count, first = 0, time.time()
+            if count >= MAX_FAILS:
+                return render_template_string(PAGE, title="Log in", error="Too many attempts. Try later.",
+                                              csrf=csrf_token(), nxt=""), 429
+            row = db().execute("SELECT id, pw FROM users WHERE lower(username) = ?", (name,)).fetchone()
+            ok = check_password_hash(row[1] if row else _DUMMY_HASH, request.form.get("password", ""))
+            if row and ok:
+                _fails.pop(fkey, None)
+                session.clear()  # defeats session fixation
+                session["uid"] = row[0]
+                session["csrf"] = secrets.token_urlsafe(32)
+                return redirect(safe_next(request.form.get("next", "")))
+            _fails[fkey] = [count + 1, first]
+            error = "Invalid username or password."  # same text for both cases
+        return render_template_string(PAGE, title="Log in", error=error, csrf=csrf_token(),
+                                      nxt=request.args.get("next", ""))
+
+    @app.post("/logout")
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.route("/profile")
+    @login_required
+    def profile():
+        return "hello %s" % session["uid"]
+
+    return app
