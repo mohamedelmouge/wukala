@@ -4895,10 +4895,18 @@ class Pipeline:
                 return
         deliv = state.dir / "deliverable"
         deliv.mkdir(parents=True, exist_ok=True)
+        root = deliv.resolve()
         for rel, content in files:
             target = deliv / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
+            try:
+                # M128: a file "a" followed by "a/b" (or a symlink) must not
+                # crash the run or write outside the deliverable.
+                if not target.resolve().is_relative_to(root):
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+            except OSError:
+                continue
 
     def _write_delivery_readme(self, state: RunState, output: str) -> None:
         files = extract_files(output)

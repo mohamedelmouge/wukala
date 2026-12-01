@@ -24,6 +24,9 @@ _PATH_INFO_RE = re.compile(r"^path[:=]\s*(\S+)", re.IGNORECASE)
 _PATH_FIRSTLINE_RE = re.compile(r"^(?:#|//|--)\s*path[:=]\s*(\S+)\s*$", re.IGNORECASE)
 
 _SAFE_PATH_RE = re.compile(r"^[\w./-]+$")
+# M128: a model-written .git/config or hook runs code the moment the user
+# runs git in the deliverable; ssh/gnupg dirs are credential locations.
+_FORBIDDEN_DIRS = {".git", ".hg", ".svn", ".ssh", ".gnupg"}
 
 
 def _sanitize(path: str) -> str:
@@ -32,8 +35,15 @@ def _sanitize(path: str) -> str:
     path = path.strip().lstrip("/")
     while path.startswith("./"):
         path = path[2:]
-    if not path or ".." in path.split("/") or not _SAFE_PATH_RE.match(path):
+    parts = [x for x in path.split("/") if x]
+    if (
+        not path
+        or ".." in parts
+        or not _SAFE_PATH_RE.match(path)
+        or any(x.lower() in _FORBIDDEN_DIRS for x in parts)
+    ):
         return "unnamed.txt"
+    path = "/".join(parts)
     return path
 
 
