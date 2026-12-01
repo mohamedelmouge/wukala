@@ -3639,7 +3639,7 @@ class Pipeline:
                         }
                     )
         if stage in ("design", "build", "review", "qa") and self._base_rules_on():
-            # M132: the rules for login/logout and the account basics, for
+            # M132+M134: the rules for the parts this idea has, for
             # the stage the team is in - requirements, never code to copy
             from .rules import block_for as _rules_block
 
@@ -3648,7 +3648,7 @@ class Pipeline:
                 messages.append({"role": "user", "content": block})
                 self._activity(
                     state,
-                    "قواعد تسجيل الدخول والخروج اتضافت لمرحلة "
+                    "قواعد الأجزاء المتطابقة اتضافت لمرحلة "
                     f"{STAGE_TITLES_AR[stage]} ({state.stack or 'بدون ستاك'})",
                 )
         memory_stages = ("research", "product", "sprint", "design", "build")

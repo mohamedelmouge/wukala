@@ -895,6 +895,44 @@ _FORM_POST_RE = re.compile(r"(?i)<form\b[^>]*method\s*=\s*['\"]?post")
 _CSRF_RE = re.compile(r"(?i)csrf|authenticity_token|_token")
 
 
+_UPLOAD_CLIENT_NAME_RE = re.compile(
+    r"(?i)(?:os\.path\.join|open|Path)\([^)\n]{0,100}\.(?:name|filename)\b"
+)
+_CLIENT_AMOUNT_RE = re.compile(
+    r"(?i)request\.(?:POST|GET|data|json)\s*(?:\[|\.get\()\s*['\"]"
+    r"(?:amount|price|total|cost)"
+)
+
+
+def upload_payment_findings(path: str, body: str) -> List[SecurityFinding]:
+    """The upload and payment rules from wukala/rules that a pattern can
+    catch in generated Python (M134). Same discipline as auth_rule_findings:
+    one pattern is one violation, never a style opinion."""
+    out: List[SecurityFinding] = []
+    for i, line in enumerate(body.splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        if _UPLOAD_CLIENT_NAME_RE.search(line):
+            out.append(SecurityFinding(
+                "upload_path_from_client_name", path, i,
+                "rule files.upload.name: a stored path is built from the "
+                "client's filename - generate a random name and keep only "
+                "the allowlisted extension",
+                "قاعدة files.upload.name: مسار التخزين متبني من اسم ملف "
+                "العميل - ولّد اسم عشوائي وخُد الامتداد المسموح بس",
+            ))
+        if _CLIENT_AMOUNT_RE.search(line):
+            out.append(SecurityFinding(
+                "price_from_client", path, i,
+                "rule pay.amount.server: an amount or price is read from "
+                "the client's request - money figures come from the "
+                "server's own records only",
+                "قاعدة pay.amount.server: مبلغ أو سعر مقروء من طلب العميل "
+                "- الفلوس تيجي من سجلات السيرفر بس",
+            ))
+    return out
+
+
 def auth_rule_findings(path: str, body: str) -> List[SecurityFinding]:
     """The rules from wukala/rules that a pattern can catch in generated
     Python (M132). Deliberately narrow: each pattern is a violation on its
@@ -1043,6 +1081,7 @@ def security_checklist(files) -> List[SecurityFinding]:
         findings.extend(_security_python(path, tree))
         findings.extend(auth_reset_findings(path, body))
         findings.extend(auth_rule_findings(path, body))
+        findings.extend(upload_payment_findings(path, body))
         first_req = None
         for i, line in enumerate(body.splitlines(), 1):
             if _REQUEST_DATA_RE.search(line):

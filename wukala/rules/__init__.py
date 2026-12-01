@@ -1,8 +1,9 @@
-"""The rules every program's login/logout and account basics must follow (M132).
+"""The rules a program's parts must follow (M132 auth, M134 the rest).
 
 These are rules, not code: what has to be true of the password storage, the
-session, the login, the logout, the access checks, the reset flow and the
-error handling - and how each one is verified. There is nothing here to copy
+session, the login, the logout, the access checks, the reset flow, the error
+handling, and (M134) of file uploads, payments, APIs and reports - and how
+each one is verified. There is nothing here to copy
 into a project; the agents get the rules for the stage they are in and
 implement them with their own structure for their own stack.
 
@@ -344,6 +345,131 @@ RULES: Tuple[Rule, ...] = (
         "the test exceeds the limit and expects 429/lockout",
         ("qa",),
     ),
+    # ---- M134: non-auth parts -------------------------------------------
+    Rule(
+        "files.upload.allowlist", "Uploads",
+        "Accept only an explicit allowlist of extensions and content types; "
+        "the client's filename and declared type are never trusted as proof.",
+        "an uploaded .html or .svg becomes stored XSS and an executable becomes hosted malware",
+        "a renamed evil file (a script as .jpg, or any .svg) is rejected while a real allowed file passes",
+        ("build", "review", "qa"),
+    ),
+    Rule(
+        "files.upload.size", "Uploads",
+        "Enforce a maximum size per file and per request before the whole "
+        "body is read into memory or disk.",
+        "one endless upload can fill the disk or the RAM and take the site down",
+        "a file over the limit is rejected with a clear error and nothing is stored",
+        ("build", "review", "qa"),
+    ),
+    Rule(
+        "files.upload.name", "Uploads",
+        "Store every upload under a server-generated random name with the "
+        "allowlisted extension; never build a path from the client's filename.",
+        "../ segments and duplicate names overwrite other files or escape the uploads folder",
+        "the stored path comes from a uuid plus the checked extension, and two uploads of one client name never collide",
+        ("build", "review", "qa"),
+    ),
+    Rule(
+        "files.upload.serve", "Uploads",
+        "Serve uploads as data, never execute or import them: no shell, no "
+        "eval, and responses carry X-Content-Type-Options: nosniff.",
+        "an executed upload is a full server takeover",
+        "requesting an uploaded script returns bytes or 404, never runs, and the response has nosniff",
+        ("build", "review", "qa"),
+    ),
+    Rule(
+        "pay.cards.never", "Payments",
+        "Card numbers never touch this server: payment goes through the "
+        "provider's hosted page or token (Stripe, Paymob, Fawry). Never "
+        "store or log a card number or CVV.",
+        "one log line with a card number makes the project a breach and a legal problem",
+        "the codebase has no field, log line or table that holds a card number; the flow redirects to or tokenizes with the provider",
+        ALL,
+    ),
+    Rule(
+        "pay.amount.server", "Payments",
+        "Amounts, currency and prices come from the server's own records "
+        "(the cart, the price table), never from the client's request.",
+        "a client that sets the price sets it to zero",
+        "editing amount or price in the request changes nothing about what is charged",
+        ("build", "review", "qa"),
+    ),
+    Rule(
+        "pay.webhook.signature", "Payments",
+        "Provider webhooks are verified against the provider's signature "
+        "before anything in the database changes.",
+        "an unverified webhook lets anyone mark orders paid for free",
+        "a webhook with a wrong or missing signature is rejected and changes no state",
+        ("build", "review", "qa"),
+    ),
+    Rule(
+        "pay.idempotent", "Payments",
+        "A retried payment or a replayed webhook cannot charge twice or "
+        "grant twice: every money operation has an idempotency key or a "
+        "unique constraint.",
+        "providers retry webhooks and users double-click pay",
+        "replaying the same webhook or submitting the same payment twice yields exactly one charge and one grant",
+        ("build", "review", "qa"),
+    ),
+    Rule(
+        "api.auth.every", "API",
+        "Every endpoint that is not explicitly public requires "
+        "authentication, and every object access checks that the object "
+        "belongs to the caller.",
+        "logged-in is not ownership; without object checks one user reads another's data by changing an id",
+        "a protected endpoint answers 401/403 logged-out, and user A cannot fetch user B's object id",
+        ALL,
+    ),
+    Rule(
+        "api.validate.server", "API",
+        "All input is validated and typed on the server with a "
+        "serializer/form/schema, even when the client validates too.",
+        "the client is attacker-controlled; anything unchecked reaches the database or a query",
+        "a request with wrong types or unexpected fields is rejected with a 400-style error",
+        ("build", "review", "qa"),
+    ),
+    Rule(
+        "api.errors.safe", "API",
+        "API errors have one stable shape and never leak stack traces, "
+        "SQL, file paths or framework versions.",
+        "an error page full of internals is a map for the next attack",
+        "forcing an error returns the documented shape with no trace, query or path inside",
+        ("build", "review", "qa"),
+    ),
+    Rule(
+        "api.rate.limit", "API",
+        "Login, reset, and any expensive or provider-calling endpoint is "
+        "rate-limited per client.",
+        "without a limit, brute force and scraping are free",
+        "repeating the call past the limit gets 429 while normal use passes",
+        ("build", "review", "qa"),
+    ),
+    Rule(
+        "reports.scope", "Reports",
+        "A report or export contains only data the requester is allowed to "
+        "see: authorization filters the query, not just the parameters the "
+        "user sent.",
+        "an export endpoint that trusts a filter parameter dumps the whole table",
+        "user A's export never contains user B's rows, whatever parameters are sent",
+        ALL,
+    ),
+    Rule(
+        "reports.pii", "Reports",
+        "An export carries only the fields its purpose needs: never "
+        "passwords, tokens, session ids or unrelated personal data.",
+        "every extra field in a downloadable file is a leak waiting for a forwarded email",
+        "the export's columns are listed in the design and contain no credential or token field",
+        ALL,
+    ),
+    Rule(
+        "reports.scale", "Reports",
+        "Large reports paginate or stream instead of loading the whole "
+        "result into memory.",
+        "one big export can eat the server's RAM and take everything else down with it",
+        "exporting a large dataset streams or pages while memory stays flat",
+        ("build", "review"),
+    ),
 )
 
 AUTH_RE = re.compile(
@@ -403,6 +529,22 @@ PARTS: Tuple[Part, ...] = (
         "accounts.tests", "Tests", "the tests that prove the rules", "الاختبارات",
         always=True,
     ),
+    Part(
+        "files.upload", "Uploads", "file uploads", "رفع الملفات",
+        r"(?i)upload|attach|مرفق|ملفات مرفوعة|رفع (?:ال)?(?:ملف|ملفات|صور|فيديو)",
+    ),
+    Part(
+        "money.payments", "Payments", "payments", "الدفع",
+        r"(?i)payment|checkout|\bpay\b|stripe|paypal|paymob|fawry|billing|invoice|دفع|فاتورة|فواتير|تحصيل",
+    ),
+    Part(
+        "api.endpoints", "API", "the API", "الواجهة البرمجية",
+        r"(?i)\bapi\b|\brest\b|endpoint|webhook|واجهة برمجية",
+    ),
+    Part(
+        "reports.exports", "Reports", "reports and exports", "التقارير",
+        r"(?i)report|analytics|export|تقرير|تقارير|إحصائ|احصائ",
+    ),
 )
 
 PART_INDEX: Dict[str, Part] = {p.id: p for p in PARTS}
@@ -417,13 +559,16 @@ def parts_for(text: str) -> List[Part]:
             continue
         if part.triggers and re.search(part.triggers, text):
             hit.append(part)
-    if not hit and not needs_auth(text):
-        return []
-    if not hit:
+    accounts = [p for p in hit if p.id.startswith("accounts.")]
+    if not accounts and needs_auth(text):
         # the text says "accounts" without naming a part: load the core three
         core = {"accounts.password", "accounts.session", "accounts.login"}
-        hit = [p for p in PARTS if p.id in core]
-    hit.extend(p for p in PARTS if p.always)
+        accounts = [p for p in PARTS if p.id in core]
+        hit.extend(accounts)
+    if accounts:
+        # the always-on parts (auth Errors and Tests) belong to accounts
+        # only - an uploads-only idea does not pay for them (M134)
+        hit.extend(p for p in PARTS if p.always)
     return hit
 
 
@@ -446,21 +591,21 @@ def map_text() -> str:
 
 _HEADER = {
     "design": (
-        "AUTH RULES - settle these in the design. They are requirements, not code: "
-        "decide where the session lives, what is stored, what is denied by default, "
+        "PROJECT RULES - settle these in the design. They are requirements, not code: "
+        "decide where each one lives, what is stored, what is denied by default, "
         "and how each one will be checked. The build and the review are judged against them."
     ),
     "build": (
-        "AUTH RULES - implement login, logout and the account basics against these rules. "
+        "PROJECT RULES - implement the loaded parts against these rules. "
         "They are rules, not code: build them your own way for this project, but every rule "
         "must hold and the verify line must be true when you are done."
     ),
     "review": (
-        "AUTH RULES - reject this change if any rule below is violated, and name the rule id "
+        "PROJECT RULES - reject this change if any rule below is violated, and name the rule id "
         "in your verdict so the fix is aimed."
     ),
     "qa": (
-        "AUTH RULES - the deliverable must ship tests that prove each rule below. Write the "
+        "PROJECT RULES - the deliverable must ship tests that prove each rule below. Write the "
         "tests for this project's own routes; a rule without a test counts as unproven."
     ),
 }
@@ -502,7 +647,7 @@ def block_for(
     """The rules message for a pipeline stage, or "" when the idea has no
     accounts. Only the parts the idea names are loaded (see PARTS), so a
     login-only project does not pay for the reset and roles rules."""
-    if stage not in _HEADER or not needs_auth(idea):
+    if stage not in _HEADER:
         return ""
     parts = parts_for((idea or "") + "\n" + (extra or ""))
     if not parts:

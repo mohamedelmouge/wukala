@@ -147,7 +147,7 @@ def test_pipeline_injects_rules_into_build_prompt(tmp_path, monkeypatch):
     state = pipe.start("django app with login and signup for users", stack="django")
     assert state.status == "done"
     texts = ["\n".join(m["content"] for m in c["messages"]) for c in mock.calls]
-    assert any("AUTH RULES" in t and "auth.login.csrf" in t for t in texts)
+    assert any("PROJECT RULES" in t and "auth.login.csrf" in t for t in texts)
     # rules, not code to copy: no view or template source is injected
     assert not any("```path:accounts/views.py" in t for t in texts)
 
@@ -157,7 +157,7 @@ def test_pipeline_injects_rules_into_build_prompt(tmp_path, monkeypatch):
     pipe2 = Pipeline(load_config(cfg_file), mock2, runs_root=tmp_path / "runs2")
     pipe2.start("django app with login and signup for users", stack="django")
     assert not any(
-        "AUTH RULES" in "\n".join(m["content"] for m in c["messages"]) for c in mock2.calls
+        "PROJECT RULES" in "\n".join(m["content"] for m in c["messages"]) for c in mock2.calls
     )
 
 
@@ -175,4 +175,56 @@ def test_rules_cli_prints_the_map_and_a_block():
         capture_output=True, text=True, timeout=60,
     )
     assert block.returncode == 0, block.stderr
-    assert "AUTH RULES" in block.stdout and "auth.session.rotate" in block.stdout
+    assert "PROJECT RULES" in block.stdout and "auth.session.rotate" in block.stdout
+
+
+# ---- M134: the map extends past accounts -------------------------------
+
+
+def test_non_auth_parts_load_their_own_rules_only():
+    uploads = rules.block_for("django", "app for photo uploads", "build")
+    assert "files.upload.allowlist" in uploads
+    assert "auth.password.hash" not in uploads
+    ids = [p.id for p in rules.parts_for("app for photo uploads")]
+    assert ids == ["files.upload"]  # auth's always-on parts do not leak in
+
+
+def test_payments_api_reports_parts():
+    pay = rules.block_for("fastapi", "checkout with stripe payments", "build")
+    assert "pay.amount.server" in pay and "pay.webhook.signature" in pay
+    api = rules.block_for("fastapi", "a REST api with webhooks", "build")
+    assert "api.auth.every" in api
+    rep = rules.block_for("django", "analytics dashboard with reports and export", "build")
+    assert "reports.scope" in rep
+    arabic = rules.block_for("django", "تطبيق فيه دفع أونلاين ورفع صور", "build")
+    assert "pay.amount.server" in arabic and "files.upload.name" in arabic
+
+
+def test_mixed_idea_loads_both_and_keeps_always_auth_parts():
+    ids = [p.id for p in rules.parts_for("app with login and photo upload")]
+    assert "accounts.login" in ids and "files.upload" in ids
+    assert "accounts.errors" in ids and "accounts.tests" in ids
+
+
+def test_qa_sees_non_auth_rules_and_design_sees_decisions():
+    qa = rules.block_for("django", "app for photo uploads", "qa")
+    assert "files.upload.allowlist" in qa
+    design = rules.block_for("django", "checkout with stripe", "design")
+    assert "pay.cards.never" in design and "pay.amount.server" not in design
+
+
+def test_expense_tracker_still_loads_nothing():
+    assert rules.parts_for("تطبيق لتتبع المصاريف اليومية") == []
+
+
+def test_upload_and_payment_checks():
+    from wukala.staticgate import upload_payment_findings
+
+    found = upload_payment_findings("views.py", "import os\nos.path.join(MEDIA, f.name)\n")
+    assert "upload_path_from_client_name" in [f.check for f in found]
+    found = upload_payment_findings("views.py", "amount = request.POST['amount']\ncharge(amount)\n")
+    assert "price_from_client" in [f.check for f in found]
+    finding = next(f for f in found if f.check == "price_from_client")
+    assert "rule pay." in finding.message
+    good = "import uuid\nname = f'{uuid.uuid4()}.jpg'\namount = PRICES[plan]\n"
+    assert upload_payment_findings("views.py", good) == []

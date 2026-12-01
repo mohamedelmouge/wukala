@@ -392,7 +392,7 @@ def main(argv=None) -> int:
         if args.idea:
             block = rules.block_for(args.stack, args.idea, args.stage)
             if not block:
-                print("الفكرة دي مفيهاش حسابات، فمفيش قواعد بتتحمّل.", file=sys.stderr)
+                print("الفكرة دي مفيهاش أجزاء متغطية بالقواعد، فمفيش قواعد بتتحمّل.", file=sys.stderr)
                 return 0
             print(block)
             print(
