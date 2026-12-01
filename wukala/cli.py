@@ -246,7 +246,7 @@ def main(argv=None) -> int:
         with _zipfile.ZipFile(out, "w", _zipfile.ZIP_DEFLATED) as zf:
             for path in sorted(run_dir.rglob("*")):
                 if (
-                    path.is_file()
+                    path.is_file() and not path.is_symlink()
                     and "__pycache__" not in path.parts
                     and ".pytest_cache" not in path.parts
                 ):

@@ -180,7 +180,7 @@ def _run_detail(state: RunState) -> dict:
     if deliv.exists():
         for path in sorted(deliv.rglob("*")):
             if (
-                path.is_file()
+                path.is_file() and not path.is_symlink()
                 and "__pycache__" not in path.parts
                 and ".pytest_cache" not in path.parts
             ):
@@ -629,7 +629,7 @@ class Handler(BaseHTTPRequestHandler):
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for path in sorted(state.dir.rglob("*")):
                 if (
-                    path.is_file()
+                    path.is_file() and not path.is_symlink()
                     and "__pycache__" not in path.parts
                     and ".pytest_cache" not in path.parts
                 ):
@@ -655,7 +655,7 @@ class Handler(BaseHTTPRequestHandler):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for path in sorted(deliv.rglob("*")):
-                if path.is_file() and "__pycache__" not in path.parts and ".pytest_cache" not in path.parts:
+                if path.is_file() and not path.is_symlink() and "__pycache__" not in path.parts and ".pytest_cache" not in path.parts:
                     zf.write(path, f"deliverable/{path.relative_to(deliv).as_posix()}")
         body = buf.getvalue()
         self.send_response(200)
