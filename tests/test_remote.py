@@ -97,3 +97,34 @@ def test_enable_needs_exact_phrase(tmp_path):
     assert remote.WARNING_AR in out
     assert remote.enable(c, input_fn=lambda _p: remote.CONSENT_PHRASE, out=out.append)
     assert remote.has_consent(c) and '"consent": true' in c.path.read_text(encoding="utf-8")
+
+
+def test_setup_never_tries_to_pull_remote_models():
+    from wukala.setupenv import configured_models
+
+    cfg = {"models": {"default": "qwen:1b", "x": "remote:gpt-4o"}, "fallbacks": {"dev": ["remote:y", "q2"]}}
+    assert configured_models(cfg) == ["q2", "qwen:1b"]
+    assert configured_models({"models": {"default": "remote:gpt-4o"}}) == ["qwen2.5-coder:1.5b"]
+
+
+def test_doctor_does_not_warn_about_missing_local_model_for_remote_role(tmp_path, monkeypatch, capsys):
+    import json
+    from wukala import cli
+    import wukala.direct as direct
+
+    cfgp = tmp_path / "c.json"
+    cfgp.write_text(json.dumps({
+        "endpoint": {"backend": "direct"},
+        "remote": {"base_url": "https://api.openai.com/v1", "api_key_env": "WK_TEST_KEY"},
+        "roles": {"researcher": {"model": "remote:gpt-4o-mini"}},
+    }), encoding="utf-8")
+    monkeypatch.setattr(direct, "list_ollama_models", lambda *_a, **_k: {})
+    seen = []
+    def fake_resolve(name, *_a, **_k):
+        seen.append(name)
+        if name.startswith("remote:"):
+            raise LLMError("not found " + name)
+    monkeypatch.setattr(direct, "resolve_model", fake_resolve)
+    cli.main(["--config", str(cfgp), "doctor"])
+    assert not any(n.startswith("remote:") for n in seen)
+    assert "warning (researcher)" not in capsys.readouterr().out

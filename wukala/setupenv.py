@@ -85,6 +85,8 @@ def configured_models(config: Optional[dict] = None) -> List[str]:
     for chain in (config.get("fallbacks", {}) or {}).values():
         if isinstance(chain, list):
             names.update(m for m in chain if isinstance(m, str) and m)
+    # M130: remote: models live at the provider, there is nothing to pull
+    names = {n for n in names if not n.startswith("remote:")}
     return sorted(names) or list(DEFAULT_MODELS)
 
 

@@ -395,6 +395,8 @@ def main(argv=None) -> int:
             from .direct import resolve_model
 
             for r in ROLES:
+                if config.model_for(r.key).startswith("remote:"):
+                    continue  # M130: lives at the provider, nothing local to resolve
                 try:
                     resolve_model(config.model_for(r.key), config.raw.get("endpoint", {}).get("models_dir"))
                 except LLMError as exc:
@@ -415,7 +417,7 @@ def main(argv=None) -> int:
         print(f"OK: {config.base_url} reachable, {len(models)} model(s):")
         for m in models:
             print(f"  - {m}")
-        missing = [r.key for r in ROLES if config.model_for(r.key) not in models]
+        missing = [r.key for r in ROLES if config.model_for(r.key) not in models and not config.model_for(r.key).startswith("remote:")]
         if missing and models:
             print("warning: configured model not pulled yet for roles: " + ", ".join(missing))
         from .speed import advice_ar, classify, fetch_ps
