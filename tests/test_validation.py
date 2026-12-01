@@ -175,3 +175,41 @@ def test_product_story_gate():
     assert any("معايير القبول" in f for f in validate_stage_output("product", few))
     arabic = "ملخص المنتج: تطبيق مصاريف للطلبة، بيسجل المصروفات ويعرض الإجمالي الشهري بشكل واضح."
     assert validate_stage_output("product", arabic) == []
+
+
+class RepairBreaksReviewerMock(MockLLM):
+    """First review has no verdict; the corrective retry raises an LLMError
+    (timeout on a small model)."""
+
+    def __init__(self, mode):
+        super().__init__()
+        self.mode = mode
+
+    def chat(self, model, messages, **kwargs):
+        from wukala.llm import LLMError
+
+        system = messages[0]["content"]
+        user = "\n".join(m["content"] for m in messages if m["role"] == "user")
+        if (
+            "Role key: reviewer." in system
+            and "PRODUCT FIT CHECK" not in user
+            and "IMPROVEMENT PROPOSALS" not in user
+        ):
+            if "failed these validation checks" in user:
+                if self.mode == "error":
+                    raise LLMError("timeout")
+                return "I'm sorry, I cannot"  # worse: apology and too short
+            return "Notes about the code with no verdict line at all, long enough to count as a real review of it."
+        return super().chat(model, messages, **kwargs)
+
+
+@pytest.mark.parametrize("mode", ["error", "worse"])
+def test_failed_or_worse_repair_keeps_the_usable_output(tmp_path, monkeypatch, mode):
+    pipe = make_pipeline(
+        tmp_path, monkeypatch, RepairBreaksReviewerMock(mode),
+        {"pipeline": {"review_verification": False, "max_review_rounds": 0}},
+    )
+    state = pipe.start("تطبيق ملاحظات")
+    review = (state.dir / "06-review.md").read_text(encoding="utf-8")
+    assert "Notes about the code" in review
+    assert "sorry" not in review

@@ -779,9 +779,18 @@ class Pipeline:
         it is validated and recorded but never re-run - re-running N full
         builds on a wording issue would multiply cost for no quality gain.
         """
+        from .llm import LLMError
+
         retries_left = 0 if competition else self._validate_retries()
+        # M133: keep the best attempt. A repair that errors out, or comes back
+        # worse (more failures), must not replace output that was usable.
+        best = None  # (n_failures, output, model, failures)
         while True:
             failures = validate_stage_output(stage, output)
+            if best is None or len(failures) <= best[0]:
+                best = (len(failures), output, model, failures)
+            else:
+                _n, output, model, failures = best
             rec.validation_failures = failures
             if not failures:
                 return output, model
@@ -810,15 +819,25 @@ class Pipeline:
                     ),
                 },
             ]
-            if stage == "build" and self._dev_count() > 1:
-                output, model = self._run_dev_team(
-                    state, retry_messages, model, temperature
+            try:
+                if stage == "build" and self._dev_count() > 1:
+                    output, model = self._run_dev_team(
+                        state, retry_messages, model, temperature
+                    )
+                else:
+                    output, model = self._chat_with_fallback(
+                        state, role_key, model, retry_messages, temperature,
+                        on_chunk=on_chunk,
+                    )
+            except LLMError as exc:
+                _n, output, model, failures = best
+                rec.validation_failures = failures
+                self._activity(
+                    state,
+                    f"المحاولة التصحيحية وقعت ({str(exc)[:80]}) - كمّلت بأحسن مخرج متاح",
                 )
-            else:
-                output, model = self._chat_with_fallback(
-                    state, role_key, model, retry_messages, temperature,
-                    on_chunk=on_chunk,
-                )
+                state.save()
+                return output, model
             rec.model = model
 
     def _next_stage_index(self, state: RunState) -> int:
