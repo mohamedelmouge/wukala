@@ -110,9 +110,14 @@ def main(argv=None) -> int:
     p_bench.add_argument("run_id")
     p_bench.add_argument("--provider", choices=["openai", "mock"], default="openai")
     sub.add_parser("doctor", help="check the model server")
-    p_ref = sub.add_parser("reference", help="list or copy vetted reference code (login/logout) per stack")
-    p_ref.add_argument("stack", nargs="?", help="django | flask | fastapi")
-    p_ref.add_argument("--out", help="copy the stack's reference files (code + tests) into this folder")
+    p_rules = sub.add_parser(
+        "rules", help="the login/logout rules, the part->rules map, or the exact block a stage gets"
+    )
+    p_rules.add_argument("area", nargs="?", help="Password | Session | Login | Logout | Access | Reset | Errors | Tests | rule id")
+    p_rules.add_argument("--map", action="store_true", help="print the part -> rules map")
+    p_rules.add_argument("--for", dest="idea", metavar="IDEA", help="show the block the pipeline would inject for this idea")
+    p_rules.add_argument("--stack", default="", help="django | flask | fastapi | node | ... (adds stack notes)")
+    p_rules.add_argument("--stage", default="build", choices=["design", "build", "review", "qa"])
     sub.add_parser("remote-enable", help="show the third-party/cost warning and record explicit consent for the remote API")
     p_smoke = sub.add_parser(
         "smoke", help="real end-to-end check on YOUR model server: one tiny idea, full pipeline, per-stage timings"
@@ -378,21 +383,38 @@ def main(argv=None) -> int:
             config, llm=llm, idea=args.idea or SMOKE_IDEA, fast=args.fast
         )
 
-    if args.command == "reference":
-        from . import reference
+    if args.command == "rules":
+        from . import rules
 
-        if not args.stack:
-            for st in reference.stacks():
-                print(f"{st}: " + ", ".join(reference.files(st)))
+        if args.map:
+            print(rules.map_text())
             return 0
-        if not reference.has_reference(args.stack):
-            print(f"مفيش مرجع لـ {args.stack}. المتاح: " + ", ".join(reference.stacks()), file=sys.stderr)
-            return 1
-        if not args.out:
-            print(reference.properties(args.stack))
+        if args.idea:
+            block = rules.block_for(args.stack, args.idea, args.stage)
+            if not block:
+                print("الفكرة دي مفيهاش حسابات، فمفيش قواعد بتتحمّل.", file=sys.stderr)
+                return 0
+            print(block)
+            print(
+                f"[{len(block)} chars, ~{len(block) // 4} tokens, stage {args.stage}]",
+                file=sys.stderr,
+            )
             return 0
-        for rel in reference.copy_to(args.stack, Path(args.out)):
-            print(f"wrote {Path(args.out) / rel}")
+        if args.area:
+            body = rules.text_for(args.area, args.stack)
+            if not body:
+                print(
+                    "مفيش قواعد بالاسم ده. المتاح: " + ", ".join(rules.areas()),
+                    file=sys.stderr,
+                )
+                return 1
+            print(body)
+            return 0
+        for area in rules.areas():
+            ids = [r.id for r in rules.by_area(area)]
+            print(f"{area} ({len(ids)}): " + ", ".join(ids))
+        hint = '--map للخريطة، أو --for "فكرتك" --stage build تشوف البلوك بالظبط.'
+        print(hint, file=sys.stderr)
         return 0
 
     if args.command == "remote-enable":

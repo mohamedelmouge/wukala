@@ -1,7 +1,0 @@
-Django login/logout (use django.contrib.auth, do not write your own):
-- LoginView/LogoutView, UserCreationForm and AUTH_PASSWORD_VALIDATORS (min length 10, common-password check); passwords only via create_user/set_password (hashed).
-- Logout is POST with {% csrf_token %}; every POST form has {% csrf_token %}; no @csrf_exempt.
-- One generic error for unknown user and wrong password; failed-login limit (5 per IP+username per 15 min) -> 429.
-- ?next= redirects only to the same host (LoginView does this); login() rotates the session key.
-- @login_required on private views, and querysets filtered by request.user.
-- Session cookies HttpOnly, SameSite=Lax, Secure outside local http.

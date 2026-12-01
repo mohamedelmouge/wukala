@@ -845,6 +845,162 @@ def auth_reset_findings(path: str, body: str) -> List[SecurityFinding]:
     return out
 
 
+# --- M132: the rules in wukala/rules, the mechanically checkable half.
+# Each finding names the rule id so the dev repair prompt aims at the rule.
+_PLAIN_PW_COMPARE_RE = re.compile(
+    r"(?i)\b(u|user|account|acc|row|rec|profile|owner|obj|record)\s*\.\s*"
+    r"(password|passwd|pwd|password_hash)\s*(==|!=)"
+    r"|(==|!=)\s*\b(u|user|account|acc|row|rec|profile|owner|obj|record)\s*\.\s*"
+    r"(password|passwd|pwd|password_hash)\b"
+)
+_PW_IN_SESSION_RE = re.compile(
+    r"(?i)(request\.)?session\s*\[[^\]]{0,40}(password|passwd|pwd)"
+    r"|set_cookie\([^)]{0,90}(password|passwd|pwd)"
+)
+_INSECURE_COOKIE_RE = re.compile(
+    r"SESSION_COOKIE_HTTPONLY\s*=\s*False"
+    r"|SESSION_COOKIE_SECURE\s*=\s*False"
+    r"|SESSION_COOKIE_SAMESITE\s*=\s*(None|['\"]None['\"])"
+    r"|httponly\s*=\s*False"
+    r"|samesite\s*=\s*['\"]?none['\"]?"
+)
+_LOGOUT_ROUTE_RE = re.compile(
+    r"(?i)def\s+logout|path\(\s*['\"]/?logout|['\"]/?logout/?['\"]\s*[,)]"
+    r"|@app\.(route|post|get)\(\s*['\"]/?logout"
+)
+_LOGOUT_INVALIDATE_RE = re.compile(
+    r"(?i)session\.(clear|flush|invalidate|cycle_key|regenerate)"
+    r"|sign_out|signOut|\.logout\("
+    r"|session\[[^\]]+\]\s*=\s*None"
+)
+_UNKNOWN_USER_RE = re.compile(
+    r"(?i)no such user|unknown user|user (does not|doesn.t) exist|"
+    r"not registered|(email|username) not found|"
+    r"(المستخدم|اليوزر|الحساب) (مش|غير) موجود"
+)
+_WRONG_PW_RE = re.compile(
+    r"(?i)wrong password|incorrect password|invalid password|"
+    r"password (is )?(incorrect|wrong|invalid)|password doesn.t match|"
+    r"(كلمة|كلمه) (ال)?(سر|مرور) (مش|غير) صحيحة"
+)
+_ROLE_FROM_CLIENT_RE = re.compile(
+    r"(?i)if\s+[^:\n]{0,60}request\.(GET|POST|args|form|data|query_params)"
+    r"[^:\n]{0,40}(role|is_admin|permission)"
+)
+_CREDS_IN_URL_RE = re.compile(
+    r"(?i)redirect\([^)]{0,120}(password|passwd|pwd)=|"
+    r"['\"]/log-?in\?[^'\"]{0,80}(password|passwd)="
+)
+_FORM_POST_RE = re.compile(r"(?i)<form\b[^>]*method\s*=\s*['\"]?post")
+_CSRF_RE = re.compile(r"(?i)csrf|authenticity_token|_token")
+
+
+def auth_rule_findings(path: str, body: str) -> List[SecurityFinding]:
+    """The rules from wukala/rules that a pattern can catch in generated
+    Python (M132). Deliberately narrow: each pattern is a violation on its
+    own, not a style opinion, because a false finding costs a repair round."""
+    out: List[SecurityFinding] = []
+    lines = body.splitlines()
+    for i, line in enumerate(lines, 1):
+        if line.lstrip().startswith("#"):
+            continue
+        if _PLAIN_PW_COMPARE_RE.search(line):
+            out.append(SecurityFinding(
+                "plaintext_password_compare", path, i,
+                "rule auth.password.verify_api: a password is compared with == "
+                "against a stored value - use the hasher's verify function",
+                "الباسورد بيتقارن بـ == مع القيمة المتخزنة - لازم دالة التحقق "
+                "بتاعة الهاش",
+            ))
+        if _PW_IN_SESSION_RE.search(line):
+            out.append(SecurityFinding(
+                "password_in_session", path, i,
+                "rule auth.session.minimal / auth.password.never_plain: the "
+                "password is written into a session or cookie - the session "
+                "holds only the user id, a CSRF token and flash data",
+                "الباسورد بيتخزن في الجلسة أو الكوكي - الجلسة فيها user id "
+                "وتوكن CSRF وبس",
+            ))
+        if _INSECURE_COOKIE_RE.search(line):
+            out.append(SecurityFinding(
+                "insecure_session_cookie", path, i,
+                "rule auth.session.cookie_flags: the session cookie is set "
+                "without HttpOnly/Secure/SameSite - all three are required",
+                "كوكي الجلسة من غير HttpOnly أو Secure أو SameSite - التلاتة "
+                "لازمين",
+            ))
+        if _ROLE_FROM_CLIENT_RE.search(line):
+            out.append(SecurityFinding(
+                "role_from_client", path, i,
+                "rule auth.access.server_side_roles: an authorization decision "
+                "reads the role from request data - read it from the session "
+                "or the user record",
+                "قرار صلاحيات بيقرا الدور من بيانات الطلب - لازم من الجلسة "
+                "أو من بيانات المستخدم",
+            ))
+        if _CREDS_IN_URL_RE.search(line):
+            out.append(SecurityFinding(
+                "credentials_in_url", path, i,
+                "rule auth.login.post_only: credentials are put in a URL - "
+                "they land in logs and history; POST body only",
+                "الباسورد بيتحط في اللينك - بيتسجل في اللوجات والتاريخ؛ "
+                "POST بس",
+            ))
+    calls_logout = any(
+        not line.lstrip().startswith(("def ", "async def ", "class "))
+        and re.search(r"\blogout\(", line)
+        for line in lines
+    )
+    if (
+        _LOGOUT_ROUTE_RE.search(body)
+        and not calls_logout
+        and not _LOGOUT_INVALIDATE_RE.search(body)
+    ):
+        line_no = next(
+            (i for i, line in enumerate(lines, 1) if _LOGOUT_ROUTE_RE.search(line)), 0
+        )
+        out.append(SecurityFinding(
+            "logout_no_invalidation", path, line_no,
+            "rule auth.logout.invalidate: there is a logout route but "
+            "nothing invalidates the session on the server - clearing the "
+            "cookie is not logout",
+            "في راوت خروج بس مفيش إلغاء للجلسة في السيرفر - مسح الكوكي "
+            "مش خروج",
+        ))
+    if _UNKNOWN_USER_RE.search(body) and _WRONG_PW_RE.search(body):
+        line_no = next(
+            (i for i, line in enumerate(lines, 1) if _UNKNOWN_USER_RE.search(line)), 0
+        )
+        out.append(SecurityFinding(
+            "login_error_distinguishes_users", path, line_no,
+            "rule auth.login.single_response: unknown user and wrong password "
+            "have different messages - use one message for both",
+            "رسالة المستخدم غير الموجود مختلفة عن رسالة الباسورد الغلط - "
+            "رسالة واحدة للحالتين",
+        ))
+    return out
+
+
+def csrf_form_findings(path: str, body: str) -> List[SecurityFinding]:
+    """rule auth.login.csrf, template side (M132): a POST form with no token."""
+    out: List[SecurityFinding] = []
+    for match in _FORM_POST_RE.finditer(body):
+        start = match.start()
+        line_no = body.count("\n", 0, start) + 1
+        rest = body[start:]
+        end = rest.lower().find("</form>")
+        chunk = rest[: end if end != -1 else 1200]
+        if _CSRF_RE.search(chunk):
+            continue
+        out.append(SecurityFinding(
+            "form_post_without_csrf", path, line_no,
+            "rule auth.login.csrf: a POST form has no CSRF token - add the "
+            "framework's token inside the form",
+            "فورم POST من غير توكن CSRF - ضيف توكن الفريمورك جوه الفورم",
+        ))
+    return out
+
+
 def security_checklist(files) -> List[SecurityFinding]:
     """The 7-point scan over (path, body) pairs as extract_files returns
     them. Test modules are skipped (tests legitimately hold fake
@@ -886,6 +1042,7 @@ def security_checklist(files) -> List[SecurityFinding]:
             continue
         findings.extend(_security_python(path, tree))
         findings.extend(auth_reset_findings(path, body))
+        findings.extend(auth_rule_findings(path, body))
         first_req = None
         for i, line in enumerate(body.splitlines(), 1):
             if _REQUEST_DATA_RE.search(line):
@@ -922,6 +1079,8 @@ def security_checklist(files) -> List[SecurityFinding]:
 
     for path, body in files:
         name = Path(path).name.lower()
+        if name.endswith((".html", ".htm", ".jinja", ".jinja2", ".j2")):
+            findings.extend(csrf_form_findings(path, body))
         if name.startswith("requirements") and name.endswith(".txt"):
             unpinned = []
             for i, line in enumerate(body.splitlines(), 1):

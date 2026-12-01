@@ -2395,6 +2395,16 @@ class Pipeline:
             self.config.raw.get("pipeline", {}).get("security_checklist", True)
         )
 
+    def _base_rules_on(self) -> bool:
+        # M132: the login/logout rules (wukala/rules) go to the stages that
+        # decide, build, review and test them - as rules, not as code to
+        # copy. `pipeline.base_rules: false` opts out; the M131 key
+        # `reference_patterns: false` still turns it off for old configs.
+        pipe = self.config.raw.get("pipeline", {}) or {}
+        if pipe.get("base_rules") is False:
+            return False
+        return pipe.get("reference_patterns", True) is not False
+
     def _test_depth_on(self) -> bool:
         # Test-depth check on the qa output (M79). Zero model calls when
         # every test has real assertions; one targeted QA repair when
@@ -3609,19 +3619,18 @@ class Pipeline:
                             ),
                         }
                     )
-        if stage in ("design", "build", "review", "qa") and self.config.raw.get(
-            "pipeline", {}
-        ).get("reference_patterns", True):
-            # M131: vetted login/logout reference for the stack, when the idea needs accounts
-            from .reference import prompt_text as _ref_text
+        if stage in ("design", "build", "review", "qa") and self._base_rules_on():
+            # M132: the rules for login/logout and the account basics, for
+            # the stage the team is in - requirements, never code to copy
+            from .rules import block_for as _rules_block
 
-            ref = _ref_text(state.stack or "", state.idea, stage)
-            if ref:
-                messages.append({"role": "user", "content": ref})
+            block = _rules_block(state.stack or "", state.idea, stage)
+            if block:
+                messages.append({"role": "user", "content": block})
                 self._activity(
                     state,
-                    "مرجع تسجيل الدخول والخروج المجرَّب اتضاف لمرحلة "
-                    f"{STAGE_TITLES_AR[stage]} ({state.stack})",
+                    "قواعد تسجيل الدخول والخروج اتضافت لمرحلة "
+                    f"{STAGE_TITLES_AR[stage]} ({state.stack or 'بدون ستاك'})",
                 )
         memory_stages = ("research", "product", "sprint", "design", "build")
         if stage in memory_stages and self._run_memory_on():
