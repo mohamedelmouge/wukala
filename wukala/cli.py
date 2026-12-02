@@ -447,8 +447,13 @@ def main(argv=None) -> int:
             try:
                 import llama_cpp  # noqa: F401
                 print("llama-cpp-python: OK")
-            except ImportError:
-                print("llama-cpp-python مش متسطب: pip install llama-cpp-python (هيرجع لـ Ollama لحد ما تسطبه)")
+            except (ImportError, OSError) as exc:
+                # M137: a blocked native dll (OSError) is as graceful as a
+                # missing package: say it in Arabic and move on to Ollama.
+                print(
+                    f"llama-cpp-python مش شغال ({exc.__class__.__name__}) - الأداة هتكمل بسيرفر Ollama. "
+                    "لو عايز الوضع المباشر سطّب نسخة متوافقة: pip install -U llama-cpp-python"
+                )
             return 0
         client = OpenAICompatibleClient(config.base_url, api_key=config.api_key)
         try:

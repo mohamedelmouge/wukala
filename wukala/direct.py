@@ -93,10 +93,16 @@ class DirectClient:
     def __init__(self, models_dir=None, n_gpu_layers: int = -1, n_ctx: int = 8192):
         try:
             import llama_cpp  # noqa: F401
-        except ImportError as exc:
+        except (ImportError, OSError) as exc:
+            # M137: not only "not installed" (ImportError) - Windows can also
+            # block the native dll (OSError, e.g. an App Control policy).
+            # Either way the answer is the same: fall back to the Ollama
+            # server, never crash, never suggest weakening the policy.
             raise LLMError(
-                "llama-cpp-python مش متسطب. سطّبه مرة واحدة: pip install llama-cpp-python "
-                "(للـ GPU: CMAKE_ARGS=\"-DGGML_CUDA=on\" pip install llama-cpp-python)"
+                "الوضع المباشر (GGUF) مش شغال على الجهاز ده: "
+                f"{exc.__class__.__name__}. مكتبة llama-cpp مش متسطبة أو النظام "
+                "رافض يحمّلها. الأداة هتكمل بسيرفر Ollama تلقائيًا، ولو عايز "
+                "الوضع المباشر سطّب نسخة متوافقة: pip install -U llama-cpp-python"
             ) from exc
         self.models_dir = Path(models_dir) if models_dir else None
         self.n_gpu_layers = n_gpu_layers

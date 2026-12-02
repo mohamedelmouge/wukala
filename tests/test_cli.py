@@ -50,3 +50,20 @@ def test_stats_command(tmp_path, monkeypatch, capsys):
     assert "success rate: 100%" in out
     assert "total tokens:" in out
     assert "avg run duration:" in out
+
+
+def test_doctor_survives_a_blocked_llama_dll(monkeypatch, capsys):
+    # Windows App Control blocks llama.dll with OSError: doctor must print
+    # the Arabic hint and exit 0, not die with a traceback (M137)
+    real_import = __builtins__["__import__"] if isinstance(__builtins__, dict) else __builtins__.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "llama_cpp" or name.startswith("llama_cpp."):
+            raise OSError(4551, "blocked by policy")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", fake_import)
+    monkeypatch.delenv("WUKALA_BACKEND", raising=False)
+    assert main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "Ollama" in out and "llama-cpp-python مش شغال" in out

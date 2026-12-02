@@ -89,3 +89,38 @@ def test_default_without_library_falls_back_quietly_once(monkeypatch):
     c2 = direct.make_client(Config(), warn=warned.append)
     assert isinstance(c1, OpenAICompatibleClient) and isinstance(c2, OpenAICompatibleClient)
     assert len(warned) == 1
+
+
+def _import_blocked(monkeypatch, exc):
+    real_import = __builtins__["__import__"] if isinstance(__builtins__, dict) else __builtins__.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "llama_cpp" or name.startswith("llama_cpp."):
+            raise exc
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", fake_import)
+
+
+def test_oserror_from_blocked_dll_falls_back_to_ollama(monkeypatch):
+    # Windows App Control blocks llama.dll with OSError (WinError 4551):
+    # same graceful fallback as a missing package, never a traceback (M137)
+    _import_blocked(monkeypatch, OSError(4551, "blocked by policy"))
+    direct._warned.clear()
+    cfg = Config()
+    cfg.raw["endpoint"]["backend"] = "direct"
+    warned = []
+    client = direct.make_client(cfg, warn=warned.append)
+    assert isinstance(client, OpenAICompatibleClient)
+    assert warned and "Ollama" in warned[0]
+    assert "4551" not in warned[0]  # no raw winerror dump, just the class name
+
+
+def test_direct_client_raises_llmerror_not_oserror(monkeypatch):
+    import pytest
+
+    from wukala.llm import LLMError
+
+    _import_blocked(monkeypatch, OSError(4551, "blocked by policy"))
+    with pytest.raises(LLMError):
+        direct.DirectClient()
