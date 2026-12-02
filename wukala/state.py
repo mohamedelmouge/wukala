@@ -73,9 +73,15 @@ class RunState:
     def save(self) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
         data = asdict(self)
-        (self.dir / "state.json").write_text(
-            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        payload = json.dumps(data, ensure_ascii=False, indent=2)
+        # M140: write-then-rename. A crash (Ctrl-C, power loss, full disk)
+        # in the middle of a direct write_text leaves a truncated
+        # state.json that every load - resume, web list, cleanup - then
+        # crashes on. The rename is atomic, so readers only ever see the
+        # old complete file or the new complete file.
+        tmp = self.dir / "state.json.tmp"
+        tmp.write_text(payload, encoding="utf-8")
+        tmp.replace(self.dir / "state.json")
 
     @classmethod
     def load(cls, run_dir: Path) -> "RunState":

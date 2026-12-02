@@ -80,3 +80,17 @@ def test_cli_cleanup_dry_run_then_yes(tmp_path, monkeypatch, capsys):
     # nothing left
     assert main(["cleanup", "--days", "30", "--yes"]) == 0
     assert "no failed/canceled runs older than 30 days" in capsys.readouterr().out
+
+
+def test_cleanup_skips_unreadable_state(tmp_path):
+    # M140: one corrupt state.json (from before atomic saves, or a hand edit)
+    # must not crash cleanup, and must never be deleted blindly.
+    _make_run(tmp_path, "old-failed", "failed", 40)
+    bad = tmp_path / "corrupt-run"
+    bad.mkdir()
+    (bad / "state.json").write_text('{"run_id": "corrupt-run", "stat', encoding="utf-8")
+
+    stale = {r["id"] for r in find_stale_runs(tmp_path, days=30, now=NOW)}
+    assert stale == {"old-failed"}
+    assert delete_runs(tmp_path, ["corrupt-run"]) == 0
+    assert bad.exists()  # unreadable is not proof of deletable

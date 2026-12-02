@@ -30,7 +30,13 @@ def find_stale_runs(
     cutoff = now - days * 86400
     stale = []
     for run_id in list_runs(runs_root):
-        state = RunState.load(runs_root / run_id)
+        try:
+            state = RunState.load(runs_root / run_id)
+        except (OSError, ValueError, TypeError):
+            # M140: an unreadable state (e.g. corrupted before atomic saves)
+            # must not crash the whole cleanup, and a run we cannot read is
+            # never a run we can prove deletable.
+            continue
         if state.status not in statuses:
             continue
         if state.created_at >= cutoff:
@@ -61,7 +67,10 @@ def delete_runs(runs_root: Path, run_ids: list[str]) -> int:
         state_file = run_dir / "state.json"
         if not state_file.exists():
             continue
-        state = RunState.load(run_dir)
+        try:
+            state = RunState.load(run_dir)
+        except (OSError, ValueError, TypeError):
+            continue  # M140: unreadable state - never guess deletability
         if state.status not in DELETABLE_STATUSES:
             continue  # never delete running/done via cleanup
         shutil.rmtree(run_dir)
