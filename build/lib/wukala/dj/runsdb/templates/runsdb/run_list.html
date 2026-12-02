@@ -1,0 +1,33 @@
+{% extends "runsdb/base.html" %}
+{% block title %}الجولات - وكالة{% endblock %}
+{% block content %}
+<h2>الجولات</h2>
+<div class="card">
+  <form method="post" action="{% url 'runsdb-start-run' %}">
+    {% csrf_token %}
+    <input type="text" name="idea" placeholder="اكتب فكرة التطبيق..."
+           style="width: 70%; padding: 8px;" required>
+    <button type="submit" style="padding: 8px 16px;">ابدأ جولة</button>
+  </form>
+  <p style="color: #55606d; font-size: 12px; margin-bottom: 0;">
+    الجولة بتشتغل جوه السيرفر نفسه (مفيش طابور مهام) - مناسب لاستخدامك
+    لوحدك على جهازك، مش لعدة مستخدمين.
+  </p>
+</div>
+{% if runs %}
+<table>
+  <tr><th>الجولة</th><th>الفكرة</th><th>الحالة</th><th>الفريق</th><th>بدأت</th></tr>
+  {% for run in runs %}
+  <tr>
+    <td><a href="{% url 'runsdb-run-detail-page' run.run_id %}">{{ run.run_id }}</a></td>
+    <td>{{ run.idea|truncatechars:60 }}</td>
+    <td><span class="pill {{ run.status }}">{{ run.status_label }}</span></td>
+    <td>{{ run.stack|default:"-" }}</td>
+    <td>{{ run.created_at|date:"Y-m-d H:i" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="empty">مفيش جولات لسه. ابدأ واحدة من لوحة التحكم أو من سطر الأوامر.</p>
+{% endif %}
+{% endblock %}

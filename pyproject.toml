@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wukala"
+version = "0.135.0"
+description = "Local-first multi-agent software company: research, build and test product ideas with Scrum roles"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Proprietary" }
+dependencies = [
+    "Django>=4.2,<6",
+]
+
+[project.scripts]
+wukala = "wukala.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["wukala*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.html", "*.css", "*.js", "*.yml", "*.yaml", "*.txt", "*.json", "*.gz"]

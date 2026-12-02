@@ -1,0 +1,54 @@
+{% extends "runsdb/base.html" %}
+{% block title %}الأفكار - وكالة{% endblock %}
+{% block content %}
+<h2>صندوق الأفكار</h2>
+<div class="card">
+  <form method="post" action="{% url 'runsdb-idea-add' %}">
+    {% csrf_token %}
+    <input type="text" name="text" placeholder="اكتب فكرة جديدة..."
+           style="width: 55%; padding: 8px;" required>
+    <select name="client_id" style="padding: 8px;">
+      <option value="">من غير عميل</option>
+      {% for c in clients %}
+      <option value="{{ c.id }}">{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" style="padding: 8px 16px;">ضيفها</button>
+  </form>
+</div>
+{% if ideas %}
+<table>
+  <tr><th>الفكرة</th><th>العميل</th><th>الحالة</th><th>اتضافت</th><th></th></tr>
+  {% for idea in ideas %}
+  <tr>
+    <td>{{ idea.text|truncatechars:60 }}</td>
+    <td>{{ idea.client_name|default:"-" }}</td>
+    <td>
+      {% if idea.status == "started" and idea.run_id %}
+      <a href="{% url 'runsdb-run-detail-page' idea.run_id %}">{{ idea.status_label }}</a>
+      {% else %}
+      {{ idea.status_label }}
+      {% endif %}
+    </td>
+    <td>{{ idea.created_label }}</td>
+    <td>
+      {% if idea.status == "inbox" %}
+      <form method="post" action="{% url 'runsdb-idea-start' idea.id %}"
+            style="display:inline;">
+        {% csrf_token %}
+        <button type="submit">ابدأ جولة</button>
+      </form>
+      {% endif %}
+      <form method="post" action="{% url 'runsdb-idea-delete' idea.id %}"
+            style="display:inline;">
+        {% csrf_token %}
+        <button type="submit">امسح</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="empty">الصندوق فاضي. ضيف أول فكرة من الفورم اللي فوق.</p>
+{% endif %}
+{% endblock %}

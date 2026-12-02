@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}وكالة{% endblock %}</title>
+{% block extra_head %}{% endblock %}
+<style>
+  body { font-family: Tahoma, Arial, sans-serif; margin: 0; background: #f6f7f9; color: #1c2733; }
+  header { background: #1c2733; color: #fff; padding: 12px 20px; display: flex; gap: 16px; align-items: center; }
+  header a { color: #9fd0ff; text-decoration: none; }
+  header h1 { font-size: 18px; margin: 0; }
+  main { padding: 20px; max-width: 960px; margin: 0 auto; }
+  table { width: 100%; border-collapse: collapse; background: #fff; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid #e3e7ec; text-align: right; }
+  th { background: #eef1f4; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 12px; }
+  .done { background: #dff5e1; color: #1e7b2e; }
+  .running { background: #fff3d6; color: #946200; }
+  .failed, .canceled { background: #ffe1e1; color: #a12626; }
+  .pending { background: #e8ebef; color: #55606d; }
+  .card { background: #fff; border: 1px solid #e3e7ec; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .empty { color: #55606d; padding: 30px 0; text-align: center; }
+  a { color: #1258a6; }
+</style>
+</head>
+<body>
+<header>
+  <h1>وكالة - شركة السوفتوير بالوكلاء</h1>
+  <a href="/app/">الجولات</a>
+  <a href="/app/stats/">إحصائيات</a>
+  <a href="/app/ideas/">الأفكار</a>
+  <a href="/app/clients/">العملاء</a>
+  <a href="/app/queue/">الطابور</a>
+  <a href="/app/memory/">الذاكرة</a>
+  <a href="/app/search/">بحث</a>
+  <a href="/app/digest/">الملخص</a>
+  <a href="/app/competitors/">المنافسون</a>
+  <a href="/">لوحة التحكم القديمة</a>
+  <a href="/admin/">الأدمن</a>
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

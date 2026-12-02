@@ -1,0 +1,129 @@
+{% extends "runsdb/base.html" %}
+{% block title %}{{ run.run_id }} - وكالة{% endblock %}
+{% block extra_head %}{% if is_running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block content %}
+<h2>{{ run.run_id }}</h2>
+<div class="card">
+  <p><strong>الفكرة:</strong> {{ run.idea }}</p>
+  <p><strong>الحالة:</strong> <span class="pill {{ run.status }}">{{ run.status_label }}</span>
+     <strong>الفريق:</strong> {{ run.stack|default:"-" }}
+     <strong>العميل:</strong> {{ run.client_name|default:"-" }}</p>
+  <p>
+    <a href="/api/runs/{{ run.run_id }}/download">تنزيل التسليم (zip)</a> |
+    <a href="{% url 'admin:runsdb_run_change' run.pk %}">افتح في الأدمن</a>
+  </p>
+  {% if run.status == "running" %}
+  <form method="post" action="{% url 'runsdb-cancel-run' run.run_id %}" style="display: inline;">
+    {% csrf_token %}
+    <button type="submit" style="padding: 6px 14px;">إلغاء الجولة</button>
+  </form>
+  {% elif run.status == "failed" or run.status == "canceled" %}
+  <form method="post" action="{% url 'runsdb-resume-run' run.run_id %}" style="display: inline;">
+    {% csrf_token %}
+    <button type="submit" style="padding: 6px 14px;">استكمال الجولة</button>
+  </form>
+  {% endif %}
+</div>
+{% if votes %}
+<div class="card">
+  <h3 style="margin-top: 0;">تصويت المراجع ({{ votes.taken }} عينات)</h3>
+  <p>
+    {% for v in votes.items %}
+    <span class="pill {% if v.approve %}done{% else %}failed{% endif %}">{{ v.label }}: {{ v.n }}</span>
+    {% endfor %}
+    {% if votes.esc %}<span class="pill pending">إيقاف مبكر (ESC)</span>{% endif %}
+  </p>
+  <p style="margin-bottom: 0;">
+    <a href="{% url 'runsdb-artifact-page' run.run_id votes.name %}">كل العينات كاملة</a>
+  </p>
+</div>
+{% endif %}
+{% if investor %}
+<div class="card">
+  <h3 style="margin-top: 0;">رؤية المستثمر{% if investor.verdict_label %} - الحكم: {{ investor.verdict_label }}{% endif %}</h3>
+  <pre style="white-space: pre-wrap; font-size: 12px; margin: 0 0 8px;">{{ investor.preview }}</pre>
+  <p style="margin-bottom: 0;">
+    <a href="{% url 'runsdb-artifact-page' run.run_id investor.name %}">الكل</a>
+  </p>
+</div>
+{% endif %}
+{% if suggestions %}
+<div class="card">
+  <h3 style="margin-top: 0;">تعديلات مقترحة من الموديل - وافق أو ارفض</h3>
+  {% for s in suggestions %}
+  <div style="margin-bottom: 8px;">
+    <b>[{{ s.priority }}] {{ s.title }}</b>
+    {% if s.reason %}<div style="font-size: 12px;">{{ s.reason }}</div>{% endif %}
+    <form method="post" action="{% url 'runsdb-suggestion-decide' run.run_id s.id 'approve' %}" style="display:inline">{% csrf_token %}<button type="submit">موافق</button></form>
+    <form method="post" action="{% url 'runsdb-suggestion-decide' run.run_id s.id 'reject' %}" style="display:inline">{% csrf_token %}<button type="submit">ارفض</button></form>
+    <span style="font-size: 12px;">الحالة: {% if s.status == 'approved' %}موافَق عليه{% elif s.status == 'rejected' %}مرفوض{% else %}منتظر قرارك{% endif %}</span>
+  </div>
+  {% endfor %}
+  {% if suggestions_approved %}
+  <form method="post" action="{% url 'runsdb-suggestion-apply' run.run_id %}">{% csrf_token %}<button type="submit">ابدأ جولة بالتعديلات المعتمدة</button></form>
+  {% endif %}
+</div>
+{% endif %}
+{% if assumptions %}
+<div class="card">
+  <h3 style="margin-top: 0;">أسئلة مفتوحة وافتراضات الفريق</h3>
+  <pre style="white-space: pre-wrap; font-size: 12px; margin: 0 0 8px;">{{ assumptions.preview }}</pre>
+  <p style="margin-bottom: 0;">
+    <a href="{% url 'runsdb-artifact-page' run.run_id assumptions.name %}">الكل</a>
+  </p>
+</div>
+{% endif %}
+{% if canvas %}
+<div class="card">
+  <h3 style="margin-top: 0;">كانفس البيزنس</h3>
+  <pre style="white-space: pre-wrap; font-size: 12px; margin: 0 0 8px;">{{ canvas.preview }}</pre>
+  <p style="margin-bottom: 0;">
+    <a href="{% url 'runsdb-artifact-page' run.run_id canvas.name %}">الكانفس كامل</a>
+  </p>
+</div>
+{% endif %}
+{% if spec %}
+<div class="card">
+  <h3 style="margin-top: 0;">المواصفة اللي المبرمج فهمها</h3>
+  <pre style="white-space: pre-wrap; font-size: 12px; margin: 0 0 8px;">{{ spec.preview }}</pre>
+  <p style="margin-bottom: 0;">
+    <a href="{% url 'runsdb-artifact-page' run.run_id spec.name %}">المواصفة المدركة كاملة</a>
+  </p>
+</div>
+{% endif %}
+{% if fit %}
+<div class="card">
+  <h3 style="margin-top: 0;">ملاءمة المنتج لنطاق الـ MVP</h3>
+  <p>
+    {% if fit.label %}<span class="pill {{ fit.css }}">{{ fit.label }}</span>{% endif %}
+    <a href="{% url 'runsdb-artifact-page' run.run_id fit.name %}">الفحص كامل</a>
+  </p>
+</div>
+{% endif %}
+<h3>المراحل</h3>
+<table>
+  <tr><th>المرحلة</th><th>الدور</th><th>الحالة</th><th>المدة</th><th>محاولات التحقق</th><th>التوكنز</th></tr>
+  {% for stage in stages %}
+  <tr>
+    <td>{{ stage.stage }}</td>
+    <td>{{ stage.role }}</td>
+    <td><span class="pill {{ stage.status }}">{{ stage.status_label }}</span></td>
+    <td>{{ stage.duration_label }}</td>
+    <td>{{ stage.validation_retries }}</td>
+    <td>{{ stage.tokens_prompt }} / {{ stage.tokens_completion }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% if activity %}
+<h3>آخر النشاط</h3>
+<pre class="card" style="white-space: pre-wrap; font-size: 12px;">{{ activity }}</pre>
+{% endif %}
+{% if artifacts %}
+<h3>الملفات</h3>
+<ul>
+  {% for artifact in artifacts %}
+  <li><a href="{% url 'runsdb-artifact-page' run.run_id artifact.name %}">{{ artifact.name }}</a> ({{ artifact.size }} بايت)</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "runsdb/base.html" %}
+{% block title %}الذاكرة - وكالة{% endblock %}
+{% block content %}
+<h2>ذاكرة الشركة</h2>
+<p style="color: #55606d; font-size: 13px;">
+  بعد كل جولة، الشركة بتكتب كارت ذاكرة ملخص - الجولات الجديدة بتقراها
+  عشان تفضل فاكرة اللي اتقرر واتبنى قبل كده.
+</p>
+{% if cards %}
+{% for c in cards %}
+<div class="card">
+  <h3 style="margin-top: 0;">
+    <a href="{% url 'runsdb-run-detail-page' c.run_id %}">{{ c.idea|truncatechars:80|default:c.run_id }}</a>
+  </h3>
+  <p style="color: #55606d; font-size: 12px;">{{ c.run_id }}</p>
+  <pre style="white-space: pre-wrap; font-family: inherit; margin-bottom: 0;">{{ c.content }}</pre>
+</div>
+{% endfor %}
+{% else %}
+<p class="empty">لسه مفيش كروت ذاكرة. بتتكتب لوحدها بعد أول جولة تخلص.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,2 @@
+[console_scripts]
+wukala = wukala.cli:main
