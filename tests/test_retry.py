@@ -135,3 +135,17 @@ def test_retries_dropped_connection(monkeypatch):
 def test_no_timeout_by_default():
     client = OpenAICompatibleClient("http://x:1")
     assert client.timeout is None
+
+
+def test_404_names_the_model_and_the_fix(monkeypatch):
+    def not_found(req, timeout=None):
+        raise _http_error(404)
+
+    monkeypatch.setattr(urllib.request, "urlopen", not_found)
+    client = OpenAICompatibleClient("http://x:1")
+    with pytest.raises(LLMError) as excinfo:
+        client.chat("qwen2.5:3b", [{"role": "user", "content": "hi"}])
+    msg = str(excinfo.value)
+    assert "qwen2.5:3b" in msg
+    assert "ollama pull qwen2.5:3b" in msg
+    assert "wukala init --model" in msg

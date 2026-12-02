@@ -69,14 +69,14 @@ class OpenAICompatibleClient:
             payload["stream"] = False
         req = self._chat_request(payload)
         try:
-            body = self._post_with_retry(req)
+            body = self._post_with_retry(req, model)
         except LLMError:
             if not response_format:
                 raise
             # Older model servers reject response_format: retry the same
             # call without it and let the classic parser handle prose.
             payload.pop("response_format", None)
-            body = self._post_with_retry(self._chat_request(payload))
+            body = self._post_with_retry(self._chat_request(payload), model)
         try:
             content = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError) as exc:
@@ -105,7 +105,9 @@ class OpenAICompatibleClient:
             method="POST",
         )
 
-    def _post_with_retry(self, req: urllib.request.Request) -> Dict[str, object]:
+    def _post_with_retry(
+        self, req: urllib.request.Request, model: str = ""
+    ) -> Dict[str, object]:
         """POST with retry on transient failures only.
 
         Retried: connection errors, timeouts, HTTP 429 and 5xx.
@@ -122,6 +124,15 @@ class OpenAICompatibleClient:
                         f"model server at {self.base_url} answered HTTP {exc.code} "
                         f"(attempt {attempt + 1}/{self.max_retries})"
                     )
+                elif exc.code == 404:
+                    # Ollama answers 404 when the model name is not pulled.
+                    # Name the model and the fix so the run page is the
+                    # manual, not a dead end (M136).
+                    raise LLMError(
+                        f"model '{model}' is not on the server at {self.base_url} "
+                        f"(HTTP 404) - pull it with `ollama pull {model}` or point "
+                        "the tool at a pulled name with `wukala init --model NAME --force`"
+                    ) from exc
                 else:
                     raise LLMError(
                         f"model server at {self.base_url} refused the request "
