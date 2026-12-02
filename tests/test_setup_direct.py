@@ -34,3 +34,43 @@ def test_setup_failure_is_soft_and_falls_back(monkeypatch):
     res = se.run_setup(install_python_libs=False, pull_models=False, runner=runner, out=lines.append)
     assert "Ollama" in res["direct"]
     assert any("cu124" in l for l in lines)
+
+
+def test_installed_but_blocked_dll_is_honest_and_skips_reinstall(monkeypatch):
+    # M139: the user's Windows machine has the wheel installed but App
+    # Control blocks the dll - setup must not claim "ready" and must not
+    # run pip again (the same wheel would be blocked again).
+    monkeypatch.setattr(se, "llama_cpp_installed", lambda: True)
+    monkeypatch.setattr(se, "llama_cpp_loadable", lambda: False)
+    calls = []
+    monkeypatch.setattr(se.subprocess, "run", lambda *a, **k: calls.append(a[0]) or _P())
+
+    lines = []
+    res = se.run_setup(install_python_libs=False, pull_models=False, out=lines.append)
+    assert calls == [], "no pip reinstall when the dll is policy-blocked"
+    assert res["direct"] == "متسطب بس مش بيشتغل (هيرجع لـ Ollama)"
+    assert any("رافض يشغّل" in l for l in lines)
+    assert any("Ollama" in l for l in lines)
+    assert not any("متسطب أصلا" in l for l in lines)
+
+
+def test_installed_and_loadable_reports_ready(monkeypatch):
+    monkeypatch.setattr(se, "llama_cpp_installed", lambda: True)
+    monkeypatch.setattr(se, "llama_cpp_loadable", lambda: True)
+
+    lines = []
+    res = se.run_setup(install_python_libs=False, pull_models=False, out=lines.append)
+    assert res["direct"] == "متسطب"
+    assert any("الموديل المباشر جاهز" in l for l in lines)
+
+
+def test_loadable_treats_oserror_like_importerror(monkeypatch):
+    real_import = __import__
+
+    def fake_import(name, *a, **k):
+        if name == "llama_cpp":
+            raise OSError(4551, "blocked by policy")
+        return real_import(name, *a, **k)
+
+    monkeypatch.setattr("builtins.__import__", fake_import)
+    assert se.llama_cpp_loadable() is False

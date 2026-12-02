@@ -72,6 +72,20 @@ def llama_cpp_installed() -> bool:
     return importlib.util.find_spec("llama_cpp") is not None
 
 
+def llama_cpp_loadable() -> bool:
+    """True only when the package AND its native library actually load (M139).
+
+    find_spec() alone lies on a machine where the wheel is installed but the
+    OS refuses the dll (e.g. a Windows App Control policy, WinError 4551):
+    setup would then claim the direct model is ready while every run falls
+    back to Ollama. Importing here is the same check DirectClient does."""
+    try:
+        import llama_cpp  # noqa: F401
+    except (ImportError, OSError):
+        return False
+    return True
+
+
 def ollama_available() -> bool:
     return shutil.which("ollama") is not None
 
@@ -123,8 +137,17 @@ def run_setup(
 
     if install_direct:
         if llama_cpp_installed():
-            results["direct"] = "متسطب"
-            out("✅ llama-cpp-python متسطب أصلا (الموديل المباشر جاهز)")
+            if llama_cpp_loadable():
+                results["direct"] = "متسطب"
+                out("✅ llama-cpp-python متسطب أصلا (الموديل المباشر جاهز)")
+            else:
+                # M139: installed but the native library will not load (a
+                # system policy can block the dll; reinstalling the same
+                # wheel will not change that). Never claim it is ready, and
+                # never suggest weakening the policy - Ollama carries on.
+                results["direct"] = "متسطب بس مش بيشتغل (هيرجع لـ Ollama)"
+                out("⚠️  llama-cpp-python متسطب بس النظام رافض يشغّل المكتبة (محجوبة أو نسخة مش متوافقة).")
+                out("   مفيش مشكلة: الأداة هتكمّل على Ollama. لإصلاح الوضع المباشر: pip install -U llama-cpp-python")
         else:
             tag = detect_cuda_tag(runner)
             cmd = llama_cpp_command(tag)
