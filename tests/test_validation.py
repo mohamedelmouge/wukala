@@ -213,3 +213,12 @@ def test_failed_or_worse_repair_keeps_the_usable_output(tmp_path, monkeypatch, m
     review = (state.dir / "06-review.md").read_text(encoding="utf-8")
     assert "Notes about the code" in review
     assert "sorry" not in review
+
+
+def test_review_verdict_accepts_underscore_like_the_parser():
+    # M141: parse_guided_verdict normalizes CHANGES_REQUESTED; validation
+    # must not reject what the parser accepts (a wasted bounded retry).
+    from wukala.validate import validate_stage_output
+
+    out = "مراجعة كاملة للكود.\nVerdict: CHANGES_REQUESTED\n- ملاحظة"
+    assert not any("Verdict" in f for f in validate_stage_output("review", out))

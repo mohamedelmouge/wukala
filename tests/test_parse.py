@@ -31,3 +31,14 @@ def test_verdict_parsing():
     assert verdict_passed("APPROVED", "approved")
     assert not verdict_passed("CHANGES REQUESTED: fix bug", "APPROVED")
     assert strip_verdict("no verdict here") == ""
+
+
+def test_annotations_are_introspectable():
+    # M141: Optional was used in a signature without being imported;
+    # deferred annotations hid it until anything called get_type_hints.
+    import typing
+
+    from wukala import parse
+
+    hints = typing.get_type_hints(parse.parse_guided_critique)
+    assert "return" in hints

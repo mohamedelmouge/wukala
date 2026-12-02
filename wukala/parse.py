@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 import json
-from typing import List, Tuple
+from typing import List, Optional, Tuple  # M141: Optional was used unimported
 
 _FENCE_RE = re.compile(r"```([^\n`]*)\n(.*?)```", re.DOTALL)
 _PATH_INFO_RE = re.compile(r"^path[:=]\s*(\S+)", re.IGNORECASE)

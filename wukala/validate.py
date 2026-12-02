@@ -40,7 +40,10 @@ def _has_files(text: str) -> bool:
 
 
 def _has_review_verdict(text: str) -> bool:
-    return bool(re.search(r"Verdict:\s*(APPROVED|CHANGES REQUESTED)", text, re.IGNORECASE))
+    # M141: accept CHANGES_REQUESTED too - parse_guided_verdict already
+    # normalizes underscores, so validation must not reject (and burn a
+    # retry on) a verdict the parser itself would read fine.
+    return bool(re.search(r"Verdict:\s*(APPROVED|CHANGES[ _]REQUESTED)", text, re.IGNORECASE))
 
 
 def _has_qa_verdict(text: str) -> bool:
