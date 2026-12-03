@@ -255,3 +255,16 @@ def test_api_post_rejects_unusable_bodies_with_400(server, payload):
         assert len(payload) > 1024 * 1024
     else:
         raise AssertionError("request was accepted")
+
+
+def test_corrupt_state_does_not_break_run_list(server):
+    # M145: one truncated state.json must not 500 GET /api/runs.
+    base, tmp_path = server
+    bad = tmp_path / "runs" / "corrupt-run"
+    bad.mkdir(parents=True)
+    (bad / "state.json").write_text("{trunc", encoding="utf-8")
+    code, data = get_json(base, "/api/runs")
+    assert code == 200 and isinstance(data["runs"], list)
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(base + "/api/runs/corrupt-run", timeout=10)
+    assert exc.value.code == 404

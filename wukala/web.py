@@ -230,7 +230,10 @@ class Handler(BaseHTTPRequestHandler):
         run_dir = self.server.runs_root / run_id
         if not (run_dir / "state.json").exists():
             return None
-        return RunState.load(run_dir)
+        try:
+            return RunState.load(run_dir)
+        except (OSError, ValueError, TypeError):
+            return None  # M145: a corrupt run is skipped/404, not a 500 for the whole list
 
     def _doctor(self):
         """Local pre-flight checks: endpoint, models, storage, workload."""
