@@ -30,3 +30,23 @@ def test_save_leaves_no_tmp_file(tmp_path):
     state.save()
     assert not (state.dir / "state.json.tmp").exists()
     assert RunState.load(state.dir).idea == "تجربة"
+
+
+def test_ops_sidecar_write_is_atomic(tmp_path, monkeypatch):
+    # M142: queue/pins/archives/etc. use write+rename like state.json.
+    from wukala.ops import _atomic_write
+
+    f = tmp_path / "wukala.pins.json"
+    f.write_text("[\"a\"]", encoding="utf-8")
+
+    def boom(self, *a, **k):
+        raise OSError("crash before rename")
+
+    monkeypatch.setattr(Path, "replace", boom)
+    with pytest.raises(OSError):
+        _atomic_write(f, "[\"a\", \"b\"")
+    assert f.read_text(encoding="utf-8") == "[\"a\"]"
+    monkeypatch.undo()
+    _atomic_write(f, "[\"a\", \"b\"]")
+    assert f.read_text(encoding="utf-8") == "[\"a\", \"b\"]"
+    assert not (tmp_path / "wukala.pins.json.tmp").exists()

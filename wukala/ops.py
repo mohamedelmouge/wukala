@@ -20,6 +20,16 @@ from .roles import ROLE_BY_KEY
 from .state import RunState, list_runs
 
 
+
+def _atomic_write(path, text: str) -> None:
+    """M142: write-then-rename so a crash mid-save never leaves a truncated
+    pins/archives/queue/ideas/clients/schedules/config file."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
 class CompanyOps:
     """All company behavior, independent of the HTTP layer.
 
@@ -75,9 +85,7 @@ class CompanyOps:
             return []
 
     def _write_clients(self, clients: list) -> None:
-        self.clients_path.write_text(
-            json.dumps(clients, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        _atomic_write(self.clients_path, json.dumps(clients, ensure_ascii=False, indent=2))
 
     def save_client(self, data: dict) -> dict:
         """Create or update a client profile. Returns the saved client."""
@@ -138,9 +146,7 @@ class CompanyOps:
                 return []
 
     def _write_ideas(self, ideas: list) -> None:
-        self.ideas_path.write_text(
-            json.dumps(ideas, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        _atomic_write(self.ideas_path, json.dumps(ideas, ensure_ascii=False, indent=2))
 
     def add_idea(self, data: dict) -> dict:
         import uuid
@@ -282,9 +288,7 @@ class CompanyOps:
             else:
                 pins.append(run_id)
                 pinned = True
-            self.pins_path.write_text(
-                json.dumps(pins, ensure_ascii=False), encoding="utf-8"
-            )
+            _atomic_write(self.pins_path, json.dumps(pins, ensure_ascii=False))
             return pinned
 
     def list_archives(self) -> list:
@@ -304,9 +308,7 @@ class CompanyOps:
             else:
                 archives.append(run_id)
                 archived = True
-            self.archives_path.write_text(
-                json.dumps(archives, ensure_ascii=False), encoding="utf-8"
-            )
+            _atomic_write(self.archives_path, json.dumps(archives, ensure_ascii=False))
             return archived
 
     # -- scheduled runs ------------------------------------------------------
@@ -319,9 +321,7 @@ class CompanyOps:
                 return []
 
     def _write_schedules(self, items: list) -> None:
-        self.schedules_path.write_text(
-            json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        _atomic_write(self.schedules_path, json.dumps(items, ensure_ascii=False, indent=2))
 
     def save_schedule(self, data: dict) -> dict:
         """Schedule an idea to fire once (in_minutes) or recur (every_minutes)."""
@@ -410,9 +410,7 @@ class CompanyOps:
                 return []
 
     def _write_queue(self, items: list) -> None:
-        self.queue_path.write_text(
-            json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        _atomic_write(self.queue_path, json.dumps(items, ensure_ascii=False, indent=2))
 
     def enqueue(self, data: dict) -> dict:
         import uuid
@@ -595,9 +593,7 @@ class CompanyOps:
                     )
                 target["webhook_events"] = list(events)
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
-        cfg_path.write_text(
-            json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        _atomic_write(cfg_path, json.dumps(raw, ensure_ascii=False, indent=2) + "\n")
         # apply to the live config
         for key, value in raw.items():
             if isinstance(value, dict) and isinstance(self.config.raw.get(key), dict):
