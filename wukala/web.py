@@ -671,13 +671,27 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    MAX_BODY_BYTES = 1024 * 1024  # M144: no API call needs more than 1 MB
+
     def _read_json_body(self):
-        length = int(self.headers.get("Content-Length", 0))
-        raw = self.rfile.read(length).decode("utf-8")
+        """Parsed JSON object, {} for an empty body, None when unusable.
+
+        M144: a bad or huge Content-Length, non-UTF-8 bytes, or a JSON value
+        that is not an object (a list, a number) used to raise out of the
+        handler (500, or a 1 GB read into memory). All of them are now a
+        plain 400 through the callers' existing None check."""
         try:
-            return json.loads(raw) if raw.strip() else {}
-        except json.JSONDecodeError:
+            length = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
             return None
+        if length < 0 or length > self.MAX_BODY_BYTES:
+            return None
+        try:
+            raw = self.rfile.read(length).decode("utf-8")
+            data = json.loads(raw) if raw.strip() else {}
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        return data if isinstance(data, dict) else None
 
     def do_POST(self):
         from .dj.middleware import cross_site_reason

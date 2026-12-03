@@ -230,3 +230,28 @@ def test_download_deliverable_zip(server):
 
     names = zipfile.ZipFile(io.BytesIO(data)).namelist()
     assert "deliverable/main.py" in names
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [b"[1, 2, 3]", b"\xff\xfe\x00bad", b"123", b"x" * (1024 * 1024 + 10)],
+)
+def test_api_post_rejects_unusable_bodies_with_400(server, payload):
+    # M144: list/number JSON, non-UTF-8 bytes and an oversized body are a
+    # plain 400, never a 500 or an unbounded read.
+    base, _ = server
+    req = urllib.request.Request(
+        base + "/api/runs", data=payload,
+        headers={"Content-Type": "application/json"}, method="POST",
+    )
+    # An oversized body is refused before it is read, so the server may
+    # close the socket while the client is still sending: that race shows
+    # up as a reset/broken pipe instead of the 400. Both mean "refused".
+    try:
+        urllib.request.urlopen(req, timeout=10)
+    except urllib.error.HTTPError as exc:
+        assert exc.code == 400
+    except (ConnectionError, urllib.error.URLError):
+        assert len(payload) > 1024 * 1024
+    else:
+        raise AssertionError("request was accepted")
