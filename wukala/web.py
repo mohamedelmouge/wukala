@@ -84,7 +84,10 @@ def _aggregate_stats(runs_root) -> dict:
         run_dir = runs_root / run_id
         if not (run_dir / "state.json").exists():
             continue
-        state = RunState.load(run_dir)
+        try:
+            state = RunState.load(run_dir)
+        except (OSError, ValueError, TypeError):
+            continue  # M143: skip an unreadable run
         total += 1
         if state.status == "done":
             completed += 1

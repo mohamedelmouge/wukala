@@ -300,7 +300,10 @@ def main(argv=None) -> int:
         for run_id in list_runs():
             if args.archived != (run_id in archived_ids):
                 continue
-            state = RunState.load(Path("runs") / run_id)
+            try:
+                state = RunState.load(Path("runs") / run_id)
+            except (OSError, ValueError, TypeError):
+                continue  # M143: skip an unreadable run
             if args.status and state.status != args.status:
                 continue
             if args.q:
@@ -322,7 +325,10 @@ def main(argv=None) -> int:
         total = done = failed = running = canceled = tokens = 0
         durations = []
         for run_id in list_runs():
-            state = RunState.load(Path("runs") / run_id)
+            try:
+                state = RunState.load(Path("runs") / run_id)
+            except (OSError, ValueError, TypeError):
+                continue  # M143: skip an unreadable run
             total += 1
             if state.status == "done":
                 done += 1

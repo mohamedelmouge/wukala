@@ -94,3 +94,29 @@ def test_cleanup_skips_unreadable_state(tmp_path):
     assert stale == {"old-failed"}
     assert delete_runs(tmp_path, ["corrupt-run"]) == 0
     assert bad.exists()  # unreadable is not proof of deletable
+
+
+def test_digest_skips_unreadable_state(tmp_path):
+    # M143: a corrupt state.json must not crash the digest report.
+    from wukala.digest import build_digest
+
+    _make_run(tmp_path, "good", "done", 1)
+    bad = tmp_path / "corrupt-run"
+    bad.mkdir()
+    (bad / "state.json").write_text('{"run_id": "corr', encoding="utf-8")
+    md = build_digest(tmp_path, days=7, now=NOW)
+    assert "إجمالي التشغيلات: 1" in md
+
+
+def test_stats_and_list_skip_unreadable_state(tmp_path, monkeypatch, capsys):
+    from wukala.cli import main
+    from wukala.web import _aggregate_stats
+
+    _make_run(tmp_path / "runs", "good", "done", 1)
+    bad = tmp_path / "runs" / "corrupt-run"
+    bad.mkdir()
+    (bad / "state.json").write_text("{trunc", encoding="utf-8")
+    assert _aggregate_stats(tmp_path / "runs")["total_runs"] == 1
+    monkeypatch.chdir(tmp_path)
+    assert main(["list"]) == 0
+    assert main(["stats"]) == 0

@@ -51,7 +51,10 @@ def build_digest(
 
     runs = []
     for run_id in list_runs(runs_root):
-        state = RunState.load(runs_root / run_id)
+        try:
+            state = RunState.load(runs_root / run_id)
+        except (OSError, ValueError, TypeError):
+            continue  # M143: one unreadable run must not kill the whole report
         if state.created_at < cutoff:
             continue
         if client and (state.client_name or "").strip().lower() != client:
