@@ -143,3 +143,22 @@ def test_config_with_bom_loads_and_bad_json_is_a_clear_error(tmp_path, capsys):
     lst.write_text("[1]", encoding="utf-8")
     with pytest.raises(ConfigError):
         load_config(lst)
+
+
+def test_config_accessors_tolerate_hand_edited_bad_values(tmp_path):
+    # M148: a typo in a number or a null section must not crash a run halfway.
+    from wukala.config import load_config
+
+    f = tmp_path / "c.json"
+    f.write_text(
+        '{"pipeline": {"max_retries": "abc", "request_timeout": "x"},'
+        ' "roles": {"dev": null, "qa": {"temperature": "hot"}}, "models": null}',
+        encoding="utf-8",
+    )
+    c = load_config(f)
+    assert c.max_retries == 2
+    assert c.request_timeout is None
+    assert c.temperature_for("qa") == 0.2
+    assert c.temperature_for("dev") == 0.2
+    assert c.model_for("dev") == "qwen2.5-coder:1.5b"
+    assert c.fallbacks_for("dev") == []

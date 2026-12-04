@@ -91,7 +91,7 @@ class Config:
 
     def fallbacks_for(self, role_key: str) -> list:
         """Ordered backup models for a role: role-specific, else global."""
-        role_cfg = self.raw.get("roles", {}).get(role_key) or {}
+        role_cfg = (self.raw.get("roles") or {}).get(role_key) or {}
         chain = role_cfg.get("fallbacks")
         if not chain:
             chain = self.raw.get("fallbacks") or []
@@ -99,7 +99,12 @@ class Config:
 
     @property
     def max_retries(self) -> int:
-        return int(self.raw.get("pipeline", {}).get("max_retries", 2))
+        # M148: a hand-edited bad value falls back to the default instead of
+        # crashing a run halfway (same tolerance max_review_rounds has).
+        try:
+            return max(int(self.raw.get("pipeline", {}).get("max_retries", 2)), 0)
+        except (TypeError, ValueError):
+            return 2
 
     @property
     def max_review_rounds(self) -> int:
@@ -119,20 +124,28 @@ class Config:
         val = self.raw.get("pipeline", {}).get("request_timeout", None)
         if val in (None, 0):
             return None
-        return int(val)
+        try:
+            return int(val)
+        except (TypeError, ValueError):
+            return None
 
     def model_for(self, role_key: str) -> str:
         override = os.environ.get("WUKALA_MODEL")
         if override:
             return override
-        role_cfg = self.raw.get("roles", {}).get(role_key, {})
+        role_cfg = (self.raw.get("roles") or {}).get(role_key) or {}
         ref = role_cfg.get("model", "default")
-        models = self.raw.get("models", {})
+        models = self.raw.get("models") or {}
+        if ref == "default" and "default" not in models:
+            return DEFAULTS["models"]["default"]
         return models.get(ref, ref)
 
     def temperature_for(self, role_key: str, fallback: float = 0.2) -> float:
-        role_cfg = self.raw.get("roles", {}).get(role_key, {})
-        return float(role_cfg.get("temperature", fallback))
+        role_cfg = (self.raw.get("roles") or {}).get(role_key) or {}
+        try:
+            return float(role_cfg.get("temperature", fallback))
+        except (TypeError, ValueError):
+            return fallback
 
 
 def load_config(path: str | os.PathLike | None = None) -> Config:
