@@ -72,6 +72,14 @@ DEFAULTS: Dict[str, Any] = {
 }
 
 
+def int_setting(section: Dict[str, Any], key: str, default: int, minimum: int = 0) -> int:
+    """Integer from a hand-editable section; bad or missing -> default (M149)."""
+    try:
+        return max(int(section.get(key, default)), minimum)
+    except (TypeError, ValueError, AttributeError):
+        return default
+
+
 class ConfigError(ValueError):
     """The config file exists but cannot be read as a JSON object (M147)."""
 

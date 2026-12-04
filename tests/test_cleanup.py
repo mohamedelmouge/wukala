@@ -162,3 +162,19 @@ def test_config_accessors_tolerate_hand_edited_bad_values(tmp_path):
     assert c.temperature_for("dev") == 0.2
     assert c.model_for("dev") == "qwen2.5-coder:1.5b"
     assert c.fallbacks_for("dev") == []
+
+
+def test_int_settings_tolerate_bad_values(tmp_path):
+    # M149: dev_count / test_timeout typed as text or null fall back, never crash.
+    from wukala.config import Config, int_setting
+    from wukala.pipeline import Pipeline
+    from wukala.llm import MockLLM
+
+    assert int_setting({"a": "x"}, "a", 5) == 5
+    assert int_setting({"a": None}, "a", 5) == 5
+    assert int_setting({"a": 0}, "a", 5, minimum=1) == 1
+    assert int_setting({"a": "7"}, "a", 5) == 7
+    cfg = Config()
+    cfg.raw["pipeline"]["dev_count"] = "two"
+    p = Pipeline(cfg, MockLLM(lambda *a, **k: "x"), tmp_path / "runs")
+    assert p._dev_count() == 1

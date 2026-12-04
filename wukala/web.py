@@ -35,7 +35,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .config import Config
+from .config import Config, int_setting
 from .ops import CompanyOps
 from .llm import MockLLM, OpenAICompatibleClient
 from .pipeline import STAGES, STAGE_TITLES_AR, Pipeline
@@ -620,7 +620,7 @@ class Handler(BaseHTTPRequestHandler):
                 "pipeline_readonly": {
                     "run_tests": bool(pipe.get("run_tests", False)),
                     "test_runner": pipe.get("test_runner", "none"),
-                    "dev_count": int(pipe.get("dev_count", 1)),
+                    "dev_count": int_setting(pipe, "dev_count", 1, minimum=1),
                 },
                 "path": str(self.server.config.path or ""),
             }

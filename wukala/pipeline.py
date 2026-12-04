@@ -4041,7 +4041,9 @@ class Pipeline:
         return output
 
     def _dev_count(self) -> int:
-        return int(self.config.raw.get("pipeline", {}).get("dev_count", 1))
+        from .config import int_setting
+
+        return int_setting(self.config.raw.get("pipeline") or {}, "dev_count", 1, minimum=1)
 
     # -- candidate competition (M39) -----------------------------------------
     # Technique: multiagent debate (Du et al., 2023, arXiv:2305.14325) with
@@ -5033,7 +5035,9 @@ class Pipeline:
                 "Install Docker or switch test_runner.\n"
             )
         deliv = (state.dir / "deliverable").resolve()
-        timeout = int(pipe.get("test_timeout", 300))
+        from .config import int_setting
+
+        timeout = int_setting(pipe, "test_timeout", 300, minimum=1)
         container_cmd = pipe.get("test_command")
         if not container_cmd:
             container_cmd = self._DOCKER_DEFAULT_CMD
@@ -5083,7 +5087,9 @@ class Pipeline:
         Only reachable when run_tests AND allow_host_execution are both true.
         """
         deliv = state.dir / "deliverable"
-        timeout = int(pipe.get("test_timeout", 300))
+        from .config import int_setting
+
+        timeout = int_setting(pipe, "test_timeout", 300, minimum=1)
         try:
             proc = subprocess.run(
                 [sys.executable, "-m", "pytest", "-q", "-x", "--tb=short", "."],
