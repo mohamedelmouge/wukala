@@ -120,3 +120,26 @@ def test_stats_and_list_skip_unreadable_state(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert main(["list"]) == 0
     assert main(["stats"]) == 0
+
+
+def test_config_with_bom_loads_and_bad_json_is_a_clear_error(tmp_path, capsys):
+    # M147: Notepad's BOM must load; a typo is a plain Arabic message, not a traceback.
+    from wukala.cli import main
+    from wukala.config import ConfigError, load_config
+
+    ok = tmp_path / "bom.json"
+    ok.write_bytes(b"\xef\xbb\xbf" + '{"models": {"default": "m1"}}'.encode())
+    assert load_config(ok).raw["models"]["default"] == "m1"
+
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"models": {"default": "x",}}', encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load_config(bad)
+    assert main(["--config", str(bad), "doctor"]) == 2
+    err = capsys.readouterr().err
+    assert "سطر 1" in err and "Traceback" not in err
+
+    lst = tmp_path / "list.json"
+    lst.write_text("[1]", encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load_config(lst)

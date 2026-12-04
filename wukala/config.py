@@ -72,6 +72,10 @@ DEFAULTS: Dict[str, Any] = {
 }
 
 
+class ConfigError(ValueError):
+    """The config file exists but cannot be read as a JSON object (M147)."""
+
+
 @dataclass
 class Config:
     raw: Dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULTS)))
@@ -135,7 +139,18 @@ def load_config(path: str | os.PathLike | None = None) -> Config:
     cfg_path = Path(path or os.environ.get("WUKALA_CONFIG") or DEFAULT_CONFIG_PATH)
     raw: Dict[str, Any] = json.loads(json.dumps(DEFAULTS))
     if cfg_path.exists():
-        user = json.loads(cfg_path.read_text(encoding="utf-8"))
+        # M147: utf-8-sig, because Windows Notepad saves a BOM that plain
+        # utf-8 hands to json as an invalid first character.
+        try:
+            user = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+        except json.JSONDecodeError as exc:
+            raise ConfigError(
+                f"ملف الإعدادات {cfg_path} فيه غلط في صيغة JSON "
+                f"(سطر {exc.lineno}، عمود {exc.colno}): {exc.msg}. "
+                "غالبا فاصلة زيادة أو علامة تنصيص ناقصة."
+            ) from exc
+        if not isinstance(user, dict):
+            raise ConfigError(f"ملف الإعدادات {cfg_path} لازم يبدأ بـ {{ }} (كائن JSON).")
         for key, value in user.items():
             if isinstance(value, dict) and isinstance(raw.get(key), dict):
                 raw[key].update(value)

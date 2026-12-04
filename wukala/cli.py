@@ -14,7 +14,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .config import load_config
+from .config import ConfigError, load_config
 from .llm import LLMError, MockLLM, OpenAICompatibleClient
 from .pipeline import Pipeline, STAGE_TITLES_AR, run_manifest
 from .roles import ROLES
@@ -138,7 +138,11 @@ def main(argv=None) -> int:
     p_setup.add_argument("--model", action="append", help="model to pull (repeatable); defaults to the config's models")
 
     args = parser.parse_args(argv)
-    config = load_config(args.config)
+    try:
+        config = load_config(args.config)
+    except ConfigError as exc:
+        print(f"NOT OK: {exc}", file=sys.stderr)
+        return 2
 
     if args.command == "setup":
         from .setupenv import configured_models, run_setup
