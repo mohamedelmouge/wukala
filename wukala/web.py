@@ -773,7 +773,10 @@ class Handler(BaseHTTPRequestHandler):
             data = self._read_json_body()
             if data is None:
                 return self._json({"error": "invalid JSON"}, code=400)
-            item = self.server.enqueue(data)
+            try:
+                item = self.server.enqueue(data)
+            except ValueError as exc:
+                return self._json({"error": str(exc)}, code=400)
             if not item:
                 return self._json({"error": "idea is required"}, code=400)
             return self._json(item, code=201)

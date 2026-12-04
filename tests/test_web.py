@@ -268,3 +268,17 @@ def test_corrupt_state_does_not_break_run_list(server):
     with pytest.raises(urllib.error.HTTPError) as exc:
         urllib.request.urlopen(base + "/api/runs/corrupt-run", timeout=10)
     assert exc.value.code == 404
+
+
+def test_queue_rejects_unknown_stack_with_400(server):
+    # M146: validated at enqueue, not a background-thread traceback.
+    base, tmp_path = server
+    req = urllib.request.Request(
+        base + "/api/queue",
+        data=json.dumps({"idea": "فكرة", "stack": "bogus-stack"}).encode(),
+        headers={"Content-Type": "application/json"}, method="POST",
+    )
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(req, timeout=10)
+    assert exc.value.code == 400
+    assert not (tmp_path / "wukala.queue.json").exists()

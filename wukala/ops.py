@@ -418,6 +418,17 @@ class CompanyOps:
         idea = str(data.get("idea", "")).strip()[:2000]
         if not idea:
             return {}
+        stack = str(data.get("stack", "")).strip()
+        if stack:
+            # M146: validate at enqueue like start_run does; a bad stack used
+            # to be accepted, then die in the background thread with a raw
+            # traceback and a silently "failed" queue item.
+            from .stacks import STACKS, valid_stack
+
+            if not valid_stack(stack):
+                raise ValueError(
+                    "unknown stack " + repr(stack) + "; known: " + ", ".join(sorted(STACKS))
+                )
         with self.queue_lock:
             items = self.list_queue()
             item = {
