@@ -455,15 +455,18 @@ def extract_stack_tag(text: str):
     """
     import re
 
-    match = re.search(r"#([\w؀-ۿ]+)", text or "")
-    if not match:
-        return "", text
-    key = TAG_ALIASES.get(match.group(1).lower(), "")
-    if not key:
-        return "", text
-    cleaned = (text[: match.start()] + text[match.end():]).strip()
-    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
-    return key, cleaned
+    # M153: look at every #token, not just the first one. "#1 فكرة في السوق
+    # بـ #django" used to stop at "#1", decide it was not a known tag and
+    # silently drop the real one, so the forced team was ignored and the
+    # "#django" token leaked into the artifacts.
+    for match in re.finditer(r"#([\w؀-ۿ]+)", text or ""):
+        key = TAG_ALIASES.get(match.group(1).lower(), "")
+        if not key:
+            continue
+        cleaned = (text[: match.start()] + text[match.end():]).strip()
+        cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+        return key, cleaned
+    return "", text
 
 
 def profile_for(key: str, api: bool = False) -> StackProfile:

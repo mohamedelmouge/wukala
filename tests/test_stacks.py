@@ -265,3 +265,16 @@ def test_api_accepts_and_rejects_stack(tmp_path, monkeypatch):
         assert match["stack_title_ar"].startswith("React")
     finally:
         httpd.shutdown()
+
+
+def test_team_tag_survives_an_earlier_non_tag_hash():
+    # M153: "#1" is not a team tag. Stopping at the first #token meant a real
+    # "#django" later in the idea was ignored - the forced team was lost and
+    # the token leaked into the artifacts.
+    key, cleaned = extract_stack_tag("#1 فكرة في السوق بـ #django")
+    assert key == "django"
+    assert "#django" not in cleaned
+    assert "#1" in cleaned
+    assert extract_stack_tag("#1 #2 #react app") == ("react", "#1 #2 app")
+    assert extract_stack_tag("#1 متجر") == ("", "#1 متجر")
+
