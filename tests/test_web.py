@@ -150,6 +150,18 @@ def test_api_activity_log(server):
     assert "التشغيلة خلصت بنجاح" in data["log"]
 
 
+def test_api_activity_log_survives_non_utf8_bytes(server):
+    # M151: one stray byte in the activity log (a redirected console write,
+    # a half-written line) used to 500 the whole run page
+    base, tmp_path = server
+    run_id = next((tmp_path / "runs").iterdir()).name
+    log = tmp_path / "runs" / run_id / "00-activity.log"
+    log.write_bytes(log.read_bytes() + b"\n\xff\xfe broken \x80\n")
+    status, data = get_json(base, f"/api/runs/{run_id}/log")
+    assert status == 200
+    assert "broken" in data["log"]
+
+
 def test_api_tokens_and_durations(server):
     base, tmp_path = server
     run_id = next((tmp_path / "runs").iterdir()).name

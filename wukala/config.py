@@ -177,4 +177,13 @@ def load_config(path: str | os.PathLike | None = None) -> Config:
                 raw[key].update(value)
             else:
                 raw[key] = value
+        # M151: a whole section set to null (or to a string, or a number) -
+        # "pipeline": null in a hand-edited file - replaced the default
+        # section with None, and every reader of raw["pipeline"] then died
+        # on None.get(...) mid-run or on the settings page. Restore the
+        # default section here, at the one place every config passes
+        # through, instead of guarding each of the ~40 readers.
+        for key, default_value in DEFAULTS.items():
+            if isinstance(default_value, dict) and not isinstance(raw.get(key), dict):
+                raw[key] = json.loads(json.dumps(default_value))
     return Config(raw=raw, path=cfg_path)

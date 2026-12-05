@@ -57,3 +57,44 @@ def test_request_timeout_unlimited_by_default_and_zero(tmp_path, monkeypatch):
     assert load_config(cfg_file).request_timeout is None
     cfg_file.write_text(json.dumps({"pipeline": {"request_timeout": 900}}))
     assert load_config(cfg_file).request_timeout == 900
+
+
+def test_null_or_wrong_typed_sections_fall_back_to_defaults(tmp_path):
+    # M151: "pipeline": null in a hand-edited config made max_retries,
+    # max_review_rounds and request_timeout raise AttributeError mid-run,
+    # and "endpoint": null did the same to base_url/api_key, so the run and
+    # the settings page both died. A section set to the wrong type is
+    # replaced by the default section at load time.
+    path = tmp_path / "c.json"
+    for section in ("pipeline", "endpoint", "models", "roles", "notifications"):
+        for bad in (None, "off", 7, []):
+            path.write_text(json.dumps({section: bad}), encoding="utf-8")
+            cfg = load_config(path)
+            assert cfg.raw[section] == DEFAULTS[section], (section, bad)
+            assert cfg.base_url == DEFAULTS["endpoint"]["base_url"]
+            assert cfg.api_key == "ollama"
+            assert cfg.max_retries == 2
+            assert cfg.max_review_rounds == 2
+            assert cfg.request_timeout is None
+            assert cfg.model_for("dev") == DEFAULTS["models"]["default"]
+            assert cfg.temperature_for("dev") == 0.2
+            assert cfg.fallbacks_for("dev") == []
+
+
+def test_real_section_values_still_win_after_normalization(tmp_path):
+    path = tmp_path / "c.json"
+    path.write_text(
+        json.dumps(
+            {
+                "endpoint": {"base_url": "http://192.168.1.9:11434/v1"},
+                "pipeline": {"max_retries": 0, "max_review_rounds": 4},
+                "roles": {"dev": {"model": "big:30b"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = load_config(path)
+    assert cfg.base_url == "http://192.168.1.9:11434/v1"
+    assert cfg.max_retries == 0
+    assert cfg.max_review_rounds == 4
+    assert cfg.model_for("dev") == "big:30b"

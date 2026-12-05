@@ -557,9 +557,10 @@ class Handler(BaseHTTPRequestHandler):
             state = self._load_state(parts[2])
             if not state:
                 return self._not_found()
-            log_path = state.dir / "00-activity.log"
-            text = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
-            return self._json({"log": text})
+            # M151: same tolerance as the file viewer below - a log with a
+            # stray non-UTF-8 byte (a redirected console write, a half
+            # written line) used to 500 the whole run page
+            return self._json({"log": _read_text(state.dir / "00-activity.log")})
         if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "file":
             state = self._load_state(parts[2])
             query = urllib.parse.parse_qs(parsed.query)
