@@ -1,7 +1,9 @@
+import json
+
 import pytest
 
 from wukala import remote
-from wukala.config import Config
+from wukala.config import Config, load_config
 from wukala.direct import make_client
 from wukala.llm import LLMError, MockLLM
 from wukala.roles import ROLES
@@ -128,3 +130,31 @@ def test_doctor_does_not_warn_about_missing_local_model_for_remote_role(tmp_path
     cli.main(["--config", str(cfgp), "doctor"])
     assert not any(n.startswith("remote:") for n in seen)
     assert "warning (researcher)" not in capsys.readouterr().out
+
+
+def test_enable_reads_a_config_saved_with_a_bom(tmp_path):
+    # M154: a config saved from Notepad on Windows starts with a BOM, and
+    # remote-enable read it with plain utf-8, so it died with a
+    # JSONDecodeError traceback and recorded no consent.
+    path = tmp_path / "c.json"
+    body = {"remote": {"base_url": "https://api.openai.com/v1"}}
+    path.write_bytes(("\ufeff" + json.dumps(body)).encode("utf-8"))
+    c = load_config(path)
+    out = []
+    assert remote.enable(c, input_fn=lambda _p: remote.CONSENT_PHRASE, out=out.append)
+    assert remote.has_consent(c)
+    saved = json.loads(path.read_text(encoding="utf-8-sig"))
+    assert saved["remote"]["consent"] is True
+    assert saved["remote"]["base_url"] == "https://api.openai.com/v1"
+
+
+def test_enable_tolerates_a_null_remote_section(tmp_path):
+    # M154: "remote": null made setdefault return None and the command died
+    # with a TypeError before recording anything
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps({"remote": None}), encoding="utf-8")
+    c = load_config(path)
+    assert remote.enable(c, input_fn=lambda _p: remote.CONSENT_PHRASE, out=[].append)
+    assert remote.has_consent(c)
+    assert json.loads(path.read_text(encoding="utf-8"))["remote"]["consent"] is True
+

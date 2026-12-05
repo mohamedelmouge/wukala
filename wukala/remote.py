@@ -133,10 +133,37 @@ def enable(config, input_fn=input, out=print) -> bool:
         out("اتلغى. الـ API الخارجي فضل مقفول.")
         return False
     path = config.path
-    raw = json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else {}
-    raw.setdefault("remote", {})["consent"] = True
-    path.write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8")
-    config.raw.setdefault("remote", {})["consent"] = True
+    if path is None:
+        out("مفيش مسار لملف الإعدادات، مش هقدر أحفظ الموافقة.")
+        return False
+    raw = {}
+    if path.exists():
+        # M154: read it the way load_config does (utf-8-sig). A config saved
+        # from Notepad on Windows carries a BOM, and this command used to die
+        # with a JSONDecodeError traceback before recording anything; a file
+        # that is not readable JSON now gets a clear line and no change.
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))
+        except json.JSONDecodeError as exc:
+            out(
+                f"ملف الإعدادات مش مقروء ({path}، سطر {exc.lineno}، عمود {exc.colno}): "
+                f"{exc.msg}. مفيش تغيير."
+            )
+            return False
+        if not isinstance(raw, dict):
+            out(f"ملف الإعدادات {path} لازم يبدأ بـ {{ }}. مفيش تغيير.")
+            return False
+    if not isinstance(raw.get("remote"), dict):
+        raw["remote"] = {}  # "remote": null, or written as a string
+    raw["remote"]["consent"] = True
+    # M154: write-then-rename (the M142/M150 rule) so a crash here cannot
+    # truncate the config every later command reads.
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+    if not isinstance(config.raw.get("remote"), dict):
+        config.raw["remote"] = {}
+    config.raw["remote"]["consent"] = True
     out("اتفعّل. (المفتاح لسه من متغير البيئة بس.)")
     return True
 
