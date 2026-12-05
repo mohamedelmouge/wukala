@@ -20,6 +20,7 @@ import threading
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from .config import int_setting
 from .llm import LLMError, OpenAICompatibleClient
 
 Message = Dict[str, str]
@@ -196,10 +197,14 @@ def _make_local(config, timeout=None, warn=print):
     if wants_direct(config):
         ep = config.raw.get("endpoint", {})
         try:
+            # M152: int() on a hand-edited value ("auto", "8k", null) raised
+            # ValueError/TypeError out of make_client, so `wukala run` died
+            # before the pipeline started even though Ollama would have
+            # worked. Bad numbers fall back to the default, like M149.
             return DirectClient(
                 models_dir=ep.get("models_dir"),
-                n_gpu_layers=int(ep.get("n_gpu_layers", -1)),
-                n_ctx=int(ep.get("n_ctx", 8192)),
+                n_gpu_layers=int_setting(ep, "n_gpu_layers", -1, minimum=-1),
+                n_ctx=int_setting(ep, "n_ctx", 8192, minimum=1),
             )
         except LLMError as exc:
             if str(exc) not in _warned:

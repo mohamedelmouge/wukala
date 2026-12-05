@@ -142,11 +142,16 @@ class Config:
         if override:
             return override
         role_cfg = (self.raw.get("roles") or {}).get(role_key) or {}
-        ref = role_cfg.get("model", "default")
+        ref = role_cfg.get("model") or "default"
         models = self.raw.get("models") or {}
-        if ref == "default" and "default" not in models:
+        name = models.get(ref, ref)
+        # M152: "models": {"default": null} (or a blank/number name, or a role
+        # model pointing at a null entry) used to resolve to None, so every
+        # call sent "model": null and the server answered 400 mid-run, or the
+        # direct backend died on None.lower(). Fall back to the default name.
+        if not isinstance(name, str) or not name.strip():
             return DEFAULTS["models"]["default"]
-        return models.get(ref, ref)
+        return name
 
     def temperature_for(self, role_key: str, fallback: float = 0.2) -> float:
         role_cfg = (self.raw.get("roles") or {}).get(role_key) or {}

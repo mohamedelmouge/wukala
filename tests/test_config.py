@@ -98,3 +98,27 @@ def test_real_section_values_still_win_after_normalization(tmp_path):
     assert cfg.max_retries == 0
     assert cfg.max_review_rounds == 4
     assert cfg.model_for("dev") == "big:30b"
+
+
+def test_null_or_blank_model_name_falls_back_to_the_default(tmp_path, monkeypatch):
+    # M152: "models": {"default": null} resolved to None, so every call sent
+    # "model": null (HTTP 400 mid-run) and the direct backend died on
+    # None.lower(). Blank and non-string names get the same fallback.
+    for var in ("WUKALA_MODEL", "WUKALA_BASE_URL"):
+        monkeypatch.delenv(var, raising=False)
+    path = tmp_path / "c.json"
+    default = DEFAULTS["models"]["default"]
+    for body in (
+        {"models": {"default": None}},
+        {"models": {"default": "   "}},
+        {"models": {"default": 7}},
+        {"roles": {"dev": {"model": None}}},
+        {"models": {"default": "m", "big": None}, "roles": {"dev": {"model": "big"}}},
+        {"models": {"default": "m"}, "roles": {"dev": {"model": 5}}},
+    ):
+        path.write_text(json.dumps(body), encoding="utf-8")
+        assert load_config(path).model_for("dev") == default, body
+    # a real name still wins
+    path.write_text(json.dumps({"models": {"default": "real:7b"}}), encoding="utf-8")
+    assert load_config(path).model_for("dev") == "real:7b"
+

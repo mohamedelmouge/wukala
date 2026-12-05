@@ -124,3 +124,34 @@ def test_direct_client_raises_llmerror_not_oserror(monkeypatch):
     _import_blocked(monkeypatch, OSError(4551, "blocked by policy"))
     with pytest.raises(LLMError):
         direct.DirectClient()
+
+
+def test_bad_numeric_endpoint_values_do_not_kill_startup(monkeypatch):
+    # M152: n_gpu_layers/n_ctx went through a bare int(), so "auto", "8k" or
+    # null raised ValueError/TypeError out of make_client and `wukala run`
+    # died before the pipeline started. Bad values now fall back to defaults.
+    seen = {}
+
+    class Stub:
+        def __init__(self, models_dir=None, n_gpu_layers=-1, n_ctx=8192):
+            seen.update(
+                models_dir=models_dir, n_gpu_layers=n_gpu_layers, n_ctx=n_ctx
+            )
+
+    monkeypatch.setattr(direct, "DirectClient", Stub)
+    for bad in (
+        {"n_gpu_layers": None, "n_ctx": None},
+        {"n_gpu_layers": "auto", "n_ctx": "8k"},
+        {"n_gpu_layers": [], "n_ctx": {}},
+    ):
+        cfg = Config(raw={"endpoint": {"backend": "direct", **bad}})
+        seen.clear()
+        direct._make_local(cfg, timeout=5, warn=lambda m: None)
+        assert seen["n_gpu_layers"] == -1, bad
+        assert seen["n_ctx"] == 8192, bad
+    # real numbers still pass through
+    cfg = Config(raw={"endpoint": {"backend": "direct", "n_gpu_layers": 12, "n_ctx": 4096}})
+    seen.clear()
+    direct._make_local(cfg, timeout=5, warn=lambda m: None)
+    assert seen["n_gpu_layers"] == 12 and seen["n_ctx"] == 4096
+
