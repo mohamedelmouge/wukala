@@ -151,10 +151,27 @@ def _check_python(root: Path, py_files: List[Path]) -> List[Finding]:
     for p in py_files:
         rel = _rel(root, p)
         try:
-            trees[p] = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+            source = p.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            # M155: a file that cannot be read (locked by an editor on
+            # Windows, permissions) used to raise out of analyze() and kill
+            # the QA stage with a traceback. Record it and keep going.
+            findings.append(
+                Finding("warning", rel, 1, f"unreadable, skipped ({type(exc).__name__})")
+            )
+            continue
+        try:
+            trees[p] = ast.parse(source)
         except SyntaxError as exc:
             findings.append(
                 Finding("error", rel, exc.lineno or 1, f"syntax error: {exc.msg}")
+            )
+        except ValueError as exc:
+            # M155: a stray null byte in generated code made ast.parse raise
+            # ValueError ("source code string cannot contain null bytes"),
+            # which escaped analyze() and killed the stage the same way.
+            findings.append(
+                Finding("error", rel, 1, f"cannot parse: {exc}")
             )
     for p, tree in trees.items():
         rel = _rel(root, p)

@@ -299,3 +299,27 @@ def test_gate_report_has_no_secrets_and_names_method(tmp_path):
     report = format_report(analyze(tmp_path))
     assert "execution-free" in report
     assert re.search(r"cli|a\.py:1", report)
+
+
+def test_gate_survives_a_null_byte_and_an_unreadable_file(tmp_path):
+    # M155: ast.parse raises ValueError on a null byte, and read_text raises
+    # OSError on a locked file. Both escaped analyze() and killed the QA
+    # stage (and the draft gate) with a traceback instead of a finding.
+    import os
+
+    root = tmp_path / "deliverable"
+    _write(root, "app.py", "def main():\n    return 1\n")
+    (root / "bad.py").write_bytes(b"print('hi')\x00\n")
+    locked = _write(root, "locked.py", "x = 1\n")
+    os.chmod(locked, 0o000)
+    try:
+        findings = analyze(root)
+    finally:
+        os.chmod(locked, 0o644)
+    rendered = [f.render() for f in findings]
+    assert any(f.path == "bad.py" and f.severity == "error" for f in findings), rendered
+    assert any(f.path == "locked.py" and f.severity == "warning" for f in findings), rendered
+    assert not any(f.path == "app.py" for f in findings), rendered
+    # an unreadable file must never start a fix round on its own
+    assert all(f.path != "locked.py" for f in errors_only(findings))
+
