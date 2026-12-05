@@ -52,13 +52,18 @@ def build_config(base_url: str, model: str) -> dict:
 
 def write_config(path: Path, base_url: str, model: str, force: bool = False) -> bool:
     """Write the config file. Returns False (writes nothing) if it exists
-    and force is off."""
+    and force is off.
+
+    M150: written to a temp file and renamed over the target (same rule as
+    M142 for the other sidecar files), so a crash or a full disk while
+    --force overwrites the config can never leave a truncated file that
+    breaks every later command."""
     if path.exists() and not force:
         return False
-    path.write_text(
-        json.dumps(build_config(base_url, model), ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    text = json.dumps(build_config(base_url, model), ensure_ascii=False, indent=2) + "\n"
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
     return True
 
 
@@ -106,7 +111,16 @@ def run_init(
                 p("مرّر الموديل بـ --model (الوضع التفاعلي محتاج ترمينال)")
                 return 1
             choice = input_func(f"اختار رقم الموديل [1-{len(models)}] (افتراضي 1): ").strip()
-            idx = 1 if not choice else int(choice)
+            if not choice:
+                idx = 1
+            else:
+                # M150: a typed non-number ("abc", "1,2") used to crash the
+                # wizard with a ValueError traceback on the very first run
+                try:
+                    idx = int(choice)
+                except ValueError:
+                    p(f"«{choice[:20]}» مش رقم. اختار رقم من 1 لـ {len(models)}.")
+                    return 1
             if idx < 1 or idx > len(models):
                 p("رقم مش صح.")
                 return 1

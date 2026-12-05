@@ -2,6 +2,7 @@
 
 import io
 import json
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -126,6 +127,53 @@ def test_run_init_single_model_autopicks(tmp_path):
         assert json.loads((tmp_path / "c.json").read_text())["models"]["default"] == "only-model:1b"
     finally:
         srv.shutdown()
+
+
+class _Tty(io.StringIO):
+    """A stdin stand-in that claims to be a terminal."""
+
+    def isatty(self):
+        return True
+
+
+def test_run_init_bad_menu_choice_is_a_clear_error(ollama, tmp_path, monkeypatch):
+    # M150: typing letters at the model menu used to kill the wizard with a
+    # ValueError traceback before it ever wrote a config
+    path = tmp_path / "c.json"
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdin", _Tty())
+    rc = run_init(path, base_url=ollama, input_func=lambda prompt: "abc", out=out)
+    assert rc == 1
+    assert "مش رقم" in out.getvalue()
+    assert not path.exists()
+
+
+def test_run_init_menu_choice_picks_that_model(ollama, tmp_path, monkeypatch):
+    path = tmp_path / "c.json"
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdin", _Tty())
+    rc = run_init(path, base_url=ollama, input_func=lambda prompt: "2", out=out)
+    assert rc == 0
+    assert json.loads(path.read_text())["models"]["default"] == "llama3.2:3b"
+
+
+def test_write_config_failed_force_overwrite_keeps_old_file(tmp_path, monkeypatch):
+    # M150: the config is written to a temp file and renamed, so a failure
+    # while --force overwrites it leaves the old working config in place
+    path = tmp_path / "wukala.config.json"
+    write_config(path, "http://127.0.0.1:11434", "m1")
+    before = path.read_text()
+    real = Path.write_text
+
+    def boom(self, *a, **k):
+        if self.name.endswith(".tmp"):
+            raise OSError("disk full")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "write_text", boom)
+    with pytest.raises(OSError):
+        write_config(path, "http://127.0.0.1:11434", "m2", force=True)
+    assert path.read_text() == before
 
 
 def test_run_init_server_down(tmp_path):
