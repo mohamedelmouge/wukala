@@ -50,7 +50,11 @@ def map_python(source: str) -> List[str]:
     """Symbols from real parsing: imports, classes (+methods), functions."""
     try:
         tree = ast.parse(source)
-    except SyntaxError:
+    except (SyntaxError, ValueError, RecursionError):
+        # M157: a stray null byte makes ast.parse raise ValueError (not
+        # SyntaxError), and deeply nested generated code raises
+        # RecursionError. Either one used to escape build_map() and kill the
+        # stage that was only asking for a navigation aid.
         return ["  (unparseable python)"]
     lines: List[str] = []
     for node in tree.body:
@@ -217,7 +221,10 @@ def map_from_sources(sources: Dict[str, str], header: str = "") -> str:
         if file_count >= MAX_FILES:
             blocks.append(f"... (map truncated at {MAX_FILES} files)")
             break
-        symbols = map_file(Path(rel), sources[rel])
+        try:
+            symbols = map_file(Path(rel), sources[rel])
+        except Exception:  # one bad file must never cost the whole map
+            symbols = ["  (map failed)"]
         block = rel + ":\n" + ("\n".join(symbols) if symbols else "  (no symbols)")
         if total + len(block) > MAX_MAP_CHARS:
             blocks.append(f"... (map truncated at {MAX_MAP_CHARS} chars)")

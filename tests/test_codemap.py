@@ -118,3 +118,18 @@ def test_map_disabled_by_config(tmp_path, monkeypatch):
         all_text = "\n".join(m["content"] for m in c["messages"])
         assert "CODE MAP of the current codebase" not in all_text
     assert not (state.dir / "05b-code-map.md").exists()
+
+
+def test_map_survives_a_null_byte_and_keeps_the_other_files(tmp_path):
+    # M157: ast.parse raises ValueError (not SyntaxError) on a null byte, and
+    # that escaped build_map() into the stage that only wanted a navigation
+    # aid, killing the run
+    from wukala.codemap import build_map, map_python
+
+    assert map_python("x = 1\x00\n") == ["  (unparseable python)"]
+    (tmp_path / "ok.py").write_text("def a():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "bad.py").write_bytes(b"x = 1\x00\n")
+    text = build_map(tmp_path)
+    assert "ok.py" in text and "def a()" in text
+    assert "bad.py" in text and "(unparseable python)" in text
+
