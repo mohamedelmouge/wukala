@@ -178,3 +178,40 @@ def test_int_settings_tolerate_bad_values(tmp_path):
     cfg.raw["pipeline"]["dev_count"] = "two"
     p = Pipeline(cfg, MockLLM(lambda *a, **k: "x"), tmp_path / "runs")
     assert p._dev_count() == 1
+
+
+def test_stale_listing_skips_a_run_without_a_readable_date(tmp_path):
+    # M159: a null created_at raised TypeError and killed the whole listing
+    _make_run(tmp_path, "old-failed", "failed", 40)
+    bad = _make_run(tmp_path, "no-date", "failed", 40)
+    state_file = bad.dir / "state.json"
+    data = json.loads(state_file.read_text(encoding="utf-8"))
+    data["created_at"] = None
+    state_file.write_text(json.dumps(data), encoding="utf-8")
+    assert [r["id"] for r in find_stale_runs(tmp_path, days=30, now=NOW)] == [
+        "old-failed"
+    ]
+
+
+def test_delete_skips_an_undeletable_run_and_still_cleans_pins(tmp_path):
+    # M159: one locked folder (a file open in an editor on Windows) used to
+    # abort the whole cleanup with a traceback, before the pins/archives
+    # entries were fixed up
+    import os
+
+    locked = _make_run(tmp_path, "locked", "failed", 40)
+    removable = _make_run(tmp_path, "removable", "failed", 40)
+    pins = tmp_path.parent / "wukala.pins.json"
+    pins.write_text(json.dumps(["locked", "removable"]), encoding="utf-8")
+    blocked = locked.dir / "deliverable"
+    blocked.mkdir()
+    (blocked / "x.txt").write_text("1", encoding="utf-8")
+    os.chmod(blocked, 0o500)
+    try:
+        assert delete_runs(tmp_path, ["locked", "removable"]) == 1
+    finally:
+        os.chmod(blocked, 0o700)
+    assert locked.dir.exists()
+    assert not removable.dir.exists()
+    assert json.loads(pins.read_text(encoding="utf-8")) == ["locked"]
+
