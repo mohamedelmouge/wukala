@@ -109,6 +109,16 @@ def main(argv=None) -> int:
     )
     p_bench.add_argument("run_id")
     p_bench.add_argument("--provider", choices=["openai", "mock"], default="openai")
+    p_audit = sub.add_parser(
+        "audit",
+        help="security audit of a delivered project: entry points, per-door checks, "
+        "verified findings, proposed patches (never applied)",
+    )
+    p_audit.add_argument("run_id", nargs="?", help="audit this run's deliverable/")
+    p_audit.add_argument("--path", help="audit any project folder instead of a run")
+    p_audit.add_argument("--out", help="where to write the report (default: the run folder, or ./wukala-audit)")
+    p_audit.add_argument("--no-model", action="store_true", help="skip the model verification pass")
+    p_audit.add_argument("--provider", choices=["openai", "mock"], default="openai")
     sub.add_parser("doctor", help="check the model server")
     p_rules = sub.add_parser(
         "rules", help="the login/logout rules, the part->rules map, or the exact block a stage gets"
@@ -189,6 +199,43 @@ def main(argv=None) -> int:
             print(f"المقارنة محتاجة رد من الموديل على البرومبت الواحد، والاتصال فشل: {exc}")
             print("اتأكد إن الخادم شغّال: python3 -m wukala doctor")
             return 1
+        return 0
+
+    if args.command == "audit":
+        from . import audit
+
+        if args.path:
+            root = Path(args.path)
+            out_dir = Path(args.out) if args.out else Path("wukala-audit")
+        elif args.run_id:
+            run_dir = Path("runs") / args.run_id
+            root = run_dir / "deliverable"
+            out_dir = Path(args.out) if args.out else run_dir
+        else:
+            print("لازم تديني run_id أو --path لمجلد المشروع")
+            return 1
+        if not root.is_dir():
+            print(f"مش لاقي المجلد ده: {root}")
+            return 1
+        llm = None
+        model = ""
+        if not args.no_model:
+            try:
+                llm = _make_llm(args, config)
+                model = config.model_for("reviewer")
+            except Exception:  # noqa: BLE001 - no model is a degraded audit, not a failure
+                llm = None
+        result = audit.run_audit(root, llm=llm, model=model)
+        if result.files_scanned == 0:
+            print("المجلد ده مفيهوش ملفات كود أقدر أفحصها.")
+            return 1
+        report = audit.write_outputs(result, out_dir)
+        print(audit.summary_line(result))
+        if result.model_note:
+            print(result.model_note)
+        for f in result.findings[:8]:
+            print(f"  {f.id} [{f.severity}] {f.path}:{f.line}  {f.title_ar}")
+        print(f"التقرير: {report}")
         return 0
 
     if args.command == "init":

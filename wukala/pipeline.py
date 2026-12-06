@@ -371,10 +371,13 @@ def _context(state: RunState, upto: str) -> str:
     if upto == "report":
         # M81: the client report summarizes the security posture too.
         sec = []
-        for name in ("05o-security-checklist.md", "05k-security-steering.md"):
+        for name in ("05o-security-checklist.md", "05k-security-steering.md",
+                     "11-security-audit.md"):
             sec_path = state.dir / name
             if sec_path.exists():
-                sec.append(sec_path.read_text(encoding="utf-8"))
+                # M161: the audit report can be long; the client report only
+                # needs its summary block
+                sec.append(sec_path.read_text(encoding="utf-8")[:2500])
         if sec:
             parts.append(
                 "SECURITY GATE RESULTS (summarize briefly in Arabic in "
@@ -719,6 +722,8 @@ class Pipeline:
                     self._reflect(state, "البوابة الساكنة", gate_format(findings))
                     idx = STAGES.index(("build", "dev"))
                     continue
+            if stage == "qa" and self._security_audit_on():
+                self._run_security_audit(state)
             if stage == "qa":
                 outcome, log = self._maybe_run_tests(state)
                 log_file = state.dir / "08-test-results.txt"
@@ -4540,6 +4545,30 @@ class Pipeline:
     # structural map instead of reading raw files. Pure-python v1.
     def _code_map_on(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("code_map", True))
+
+    def _security_audit_on(self) -> bool:
+        # M161: the entry-point security audit (wukala/audit.py). Pure local
+        # read of the deliverable, zero model calls here; the model-assisted
+        # verification is the explicit `wukala audit` command.
+        # pipeline.security_audit: false opts out.
+        return bool(self.config.raw.get("pipeline", {}).get("security_audit", True))
+
+    def _run_security_audit(self, state: RunState) -> None:
+        """Write 11-security-audit.md for the current deliverable. Never
+        blocks or fails a run, never edits the deliverable."""
+        from . import audit
+
+        deliv = state.dir / "deliverable"
+        if not deliv.is_dir():
+            return
+        try:
+            result = audit.run_audit(deliv)
+            audit.write_outputs(result, state.dir)
+            self._activity(state, audit.summary_line(result))
+        except Exception as exc:  # noqa: BLE001 - an audit bug must not fail a run
+            self._activity(
+                state, f"الفحص الأمني اتخطى: حصل خطأ ({type(exc).__name__}) - الجولة كملت عادي"
+            )
 
     def _static_gate_on(self) -> bool:
         return bool(self.config.raw.get("pipeline", {}).get("static_gate", True))
