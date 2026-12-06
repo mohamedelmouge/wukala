@@ -185,3 +185,57 @@ def test_api_digest_client(server):
     data = _get(base, "/api/digest?days=7&client=" + urllib.parse.quote("كافيه النور"))
     assert "شغل كافيه" in data["markdown"]
     assert "شغل عيادة" not in data["markdown"]
+
+
+def test_digest_survives_null_and_wrong_typed_state_fields(tmp_path):
+    # M158: one state.json with a null idea, a null created_at or null stage
+    # token counts killed the whole report with AttributeError/TypeError
+    import json
+    import time
+
+    from wukala.digest import build_digest
+
+    root = tmp_path / "runs"
+
+    def write(name, **over):
+        d = root / name
+        d.mkdir(parents=True)
+        data = {
+            "run_id": name,
+            "idea": "فكرة",
+            "created_at": time.time(),
+            "runs_root": str(root),
+            "status": "done",
+            "stages": {},
+            "client_name": "",
+        }
+        data.update(over)
+        (d / "state.json").write_text(json.dumps(data), encoding="utf-8")
+
+    write("20261206-100000-aaa111", idea=None)
+    write("20261206-110000-bbb222", created_at=None)
+    write("20261206-120000-ccc333", idea=5)
+    write(
+        "20261206-130000-ddd444",
+        stages={
+            "build": {
+                "stage": "build",
+                "role": "dev",
+                "model": "m",
+                "status": "done",
+                "attempts": 1,
+                "tokens_prompt": None,
+                "tokens_completion": None,
+                "started_at": 1.0,
+                "finished_at": "later",
+            }
+        },
+    )
+    text = build_digest(root, days=7)
+    assert "تقرير وكالة" in text
+    # the three datable runs are reported; the undated one is skipped
+    assert "إجمالي التشغيلات: 3" in text
+    assert "20261206-100000-aaa111" in text  # null idea -> the run id
+    assert "— 5 (" in text  # a numeric idea still renders
+    assert "فكرة" in text
+

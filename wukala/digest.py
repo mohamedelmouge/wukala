@@ -55,15 +55,31 @@ def build_digest(
             state = RunState.load(runs_root / run_id)
         except (OSError, ValueError, TypeError):
             continue  # M143: one unreadable run must not kill the whole report
-        if state.created_at < cutoff:
+        # M158: a state.json with a null or wrong-typed field (idea,
+        # created_at, a stage's token counts) used to kill the whole report
+        # with AttributeError/TypeError - the M143 class, one level deeper.
+        try:
+            created_at = float(state.created_at)
+        except (TypeError, ValueError):
+            created_at = 0.0
+        if created_at < cutoff:
             continue
         if client and (state.client_name or "").strip().lower() != client:
             continue
-        tokens = sum(
-            rec.tokens_prompt + rec.tokens_completion for rec in state.stages.values()
-        )
-        finished = [rec.finished_at for rec in state.stages.values() if rec.finished_at]
-        duration = (max(finished) - state.created_at) if finished else None
+        tokens = 0
+        for rec in state.stages.values():
+            try:
+                tokens += int(rec.tokens_prompt or 0) + int(rec.tokens_completion or 0)
+            except (TypeError, ValueError):
+                continue
+        finished = [
+            rec.finished_at
+            for rec in state.stages.values()
+            if isinstance(rec.finished_at, (int, float))
+        ]
+        duration = (max(finished) - created_at) if finished else None
+        if duration is not None and duration < 0:
+            duration = None  # mixed or hand-edited timestamps: no duration
         note = ""
         try:
             note = (state.dir / "note.txt").read_text(encoding="utf-8").strip()
@@ -72,9 +88,9 @@ def build_digest(
         runs.append(
             {
                 "id": run_id,
-                "idea": state.idea,
-                "status": state.status,
-                "created_at": state.created_at,
+                "idea": str(state.idea or ""),
+                "status": str(state.status or ""),
+                "created_at": created_at,
                 "client_name": state.client_name or "بدون عميل",
                 "tokens": tokens,
                 "duration": duration,

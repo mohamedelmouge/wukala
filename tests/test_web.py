@@ -294,3 +294,42 @@ def test_queue_rejects_unknown_stack_with_400(server):
         urllib.request.urlopen(req, timeout=10)
     assert exc.value.code == 400
     assert not (tmp_path / "wukala.queue.json").exists()
+
+
+def test_bad_state_fields_do_not_break_the_dashboard(server):
+    # M158: null idea / created_at / stage token counts in a hand-edited
+    # state.json used to 500 the runs list, the search filter, the stats and
+    # the digest
+    base, tmp_path = server
+    bad = tmp_path / "runs" / "20261206-120000-bad111"
+    bad.mkdir()
+    (bad / "state.json").write_text(
+        json.dumps(
+            {
+                "run_id": bad.name,
+                "idea": None,
+                "created_at": None,
+                "runs_root": str(tmp_path / "runs"),
+                "status": None,
+                "client_name": None,
+                "stages": {
+                    "build": {
+                        "stage": "build",
+                        "role": "dev",
+                        "model": "m",
+                        "status": "done",
+                        "attempts": 1,
+                        "tokens_prompt": None,
+                        "tokens_completion": None,
+                        "started_at": None,
+                        "finished_at": None,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    for path in ("/api/runs", "/api/runs?q=zzz", "/api/stats", "/api/digest"):
+        status, _ = get_json(base, path)
+        assert status == 200, path
+

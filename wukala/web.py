@@ -68,12 +68,29 @@ class CompanyServer(ThreadingHTTPServer, CompanyOps):
 
 
 def _run_totals(state: RunState) -> dict:
-    tokens = sum(
-        rec.tokens_prompt + rec.tokens_completion
+    # M158: a null or wrong-typed stage field in a hand-edited state.json used
+    # to 500 the whole runs list (the M143 class, one level deeper). Count
+    # what is readable and leave the rest out.
+    tokens = 0
+    for rec in state.stages.values():
+        try:
+            tokens += int(rec.tokens_prompt or 0) + int(rec.tokens_completion or 0)
+        except (TypeError, ValueError):
+            continue
+    finished = [
+        rec.finished_at
         for rec in state.stages.values()
+        if isinstance(rec.finished_at, (int, float))
+    ]
+    try:
+        created_at = float(state.created_at)
+    except (TypeError, ValueError):
+        created_at = None
+    duration = (
+        (max(finished) - created_at) if finished and created_at is not None else None
     )
-    finished = [rec.finished_at for rec in state.stages.values() if rec.finished_at]
-    duration = (max(finished) - state.created_at) if finished else None
+    if duration is not None and duration < 0:
+        duration = None
     return {"tokens": tokens, "duration": duration}
 
 
@@ -432,7 +449,8 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 if status_filter and state.status != status_filter:
                     continue
-                if q and q not in state.idea.lower() and q not in _run_note(state.dir).lower():
+                idea_text = str(state.idea or "").lower()
+                if q and q not in idea_text and q not in _run_note(state.dir).lower():
                     continue
                 runs.append(_run_summary(state))
             pins = set(self.server.list_pins())
