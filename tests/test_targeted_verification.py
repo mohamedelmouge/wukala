@@ -141,3 +141,22 @@ def test_flag_off_skips_verification(tmp_path, monkeypatch):
         for c in llm.calls
         for m in c["messages"]
     )
+
+
+def test_unparseable_files_are_skipped_not_a_crash():
+    """M160: a null byte (ValueError) or nesting past the parser limit
+    (RecursionError) out of ast.parse crashed the targeted-verification
+    scan instead of skipping that one file."""
+    deep = "x = " + "(" * 400 + "1" + ")" * 400 + "\n"
+    code = (
+        "```path:a.py\n"
+        "y = 1\x00\n"
+        "```\n"
+        "```path:b.py\n" + deep + "```\n"
+        "```path:c.py\n"
+        "def f(x=[]):\n"
+        "    return x\n"
+        "```\n"
+    )
+    qs = targeted_questions(code)
+    assert [q.path for q in qs] == ["c.py"]

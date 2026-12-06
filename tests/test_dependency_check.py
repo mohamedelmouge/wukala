@@ -163,3 +163,15 @@ def test_flag_off_skips_the_gate(tmp_path, monkeypatch):
     assert state.status == "done"
     assert _repair_calls(llm) == []
     assert not list((tmp_path / "runs").rglob("05i-dependency-check.md"))
+
+
+def test_unparseable_build_code_is_skipped_not_a_crash():
+    """M160: a null byte in generated code raised ValueError out of
+    ast.parse (a file nested past the parser limit raises RecursionError),
+    and the dependency scan crashed the build stage instead of skipping
+    that one unparseable file."""
+    deep = "x = " + "(" * 400 + "1" + ")" * 400 + "\n"
+    assert Pipeline._third_party_imports("a.py", "import requests\nx = 1\x00\n", set()) == set()
+    assert Pipeline._third_party_imports("a.py", deep, set()) == set()
+    # and a good file after the bad one still counts
+    assert Pipeline._third_party_imports("a.py", "import requests\n", set()) == {"requests"}

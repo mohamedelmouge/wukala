@@ -58,3 +58,37 @@ def test_fast_mode_flips_the_quality_flags(tmp_path):
     for flag, value in FAST_FLAGS.items():
         assert config.raw["pipeline"][flag] == value
     assert "--fast" in "\n".join(lines)
+
+
+def test_smoke_survives_a_server_that_answers_non_json(tmp_path):
+    """M160: only LLMError was caught, so a wrong port answering with HTML
+    (JSONDecodeError) killed the smoke check with a traceback instead of
+    printing the fix."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b"<html>not the model server</html>"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        lines = []
+        config = make_config(
+            tmp_path,
+            {"endpoint": {"base_url": f"http://127.0.0.1:{server.server_port}/v1"}},
+        )
+        rc = run_smoke(config, llm=None, runs_root=tmp_path / "runs", out=lines.append)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert rc == 2
+    assert "مش قادر أوصل للخادم" in "\n".join(lines)

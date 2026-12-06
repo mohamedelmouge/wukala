@@ -181,7 +181,14 @@ def main(argv=None) -> int:
         except (OSError, ValueError):
             print("مش لاقي الجولة")
             return 1
-        print(run_bench(llm, config, st.idea, st.dir))
+        try:
+            print(run_bench(llm, config, st.idea, st.dir))
+        except LLMError as exc:
+            # M160: the baseline needs one real model call; when the server
+            # is down the user got a Python traceback instead of the fix.
+            print(f"المقارنة محتاجة رد من الموديل على البرومبت الواحد، والاتصال فشل: {exc}")
+            print("اتأكد إن الخادم شغّال: python3 -m wukala doctor")
+            return 1
         return 0
 
     if args.command == "init":

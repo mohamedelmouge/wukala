@@ -40,3 +40,33 @@ def test_baseline_single_call_writes_files(tmp_path):
     n = baseline_deliverable(llm, "m", "idea", tmp_path)
     assert n == 1 and (tmp_path / "a" / "b.py").is_file()
     assert len(llm.calls) == 1
+
+
+def test_scorecard_survives_a_null_byte_and_deep_nesting(tmp_path):
+    """M160: a null byte or an expression nested past the parser limit in
+    the baseline answer crashed the whole bench (ValueError/RecursionError
+    out of ast.parse) instead of counting one bad file."""
+    _w(tmp_path, "nul.py", "x = 1\x00\n")
+    _w(tmp_path, "deep.py", "x = " + "(" * 400 + "1" + ")" * 400 + "\n")
+    _w(tmp_path, "ok.py", "y = 2\n")
+    c = scorecard(tmp_path)
+    assert c["syntax_errors"] >= 1
+    assert c["python_files"] == 3
+
+
+def test_bench_on_a_run_with_no_deliverable_says_so(tmp_path):
+    """M160: a run that never delivered scored as a nearly clean card and
+    printed a comparison table that read like a verdict."""
+    from wukala.bench import run_bench
+    from wukala.config import load_config
+
+    llm = MockLLM(lambda s, m: "```path=a.py\nx = 1\n```\n")
+    run = tmp_path / "run-empty"
+    run.mkdir()
+    text = run_bench(llm, load_config(tmp_path / "missing.json"), "فكرة", run)
+    assert "مفيش حاجة نقارنها" in text
+    assert "إجمالي العيوب" not in text
+    assert llm.calls == []  # no baseline call spent on an empty run
+    report = run / "10-bench-vs-single-prompt.md"
+    assert report.is_file() and "مفيش حاجة نقارنها" in report.read_text(encoding="utf-8")
+    assert not list(run.glob("*.tmp"))

@@ -48,6 +48,12 @@ def _endpoint_check(client: OpenAICompatibleClient) -> Tuple[bool, List[str]]:
         return True, client.list_models()
     except LLMError:
         return False, []
+    except (OSError, ValueError, AttributeError):
+        # M160: only LLMError was caught, so a wrong port that answers with
+        # HTML (JSONDecodeError), a dropped connection (OSError) or a reply
+        # that is not the expected object (AttributeError) killed the smoke
+        # check with a traceback instead of printing the fix.
+        return False, []
 
 
 def run_smoke(

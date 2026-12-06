@@ -63,6 +63,12 @@ def scorecard(root: Path) -> Dict[str, int]:
             ast.parse(body)
         except SyntaxError:
             syntax += 1
+        except (ValueError, RecursionError):
+            # M160: a null byte in a file (ValueError) or an expression
+            # nested past the parser limit (RecursionError) is a real
+            # defect in that file, but it used to kill the whole bench
+            # with a traceback instead of counting one bad file.
+            syntax += 1
     gate_errors = len(staticgate.errors_only(staticgate.analyze(root)))
     is_test = lambda p: Path(p).name.startswith("test_") or Path(p).name.endswith("_test.py")
     tests = [p for p, _ in py if is_test(p)]
@@ -127,16 +133,40 @@ def compare(pipeline_card: Dict[str, int], baseline_card: Dict[str, int]) -> str
     return "\n".join(lines) + "\n"
 
 
+def _write_report(path: Path, text: str) -> None:
+    """Write-then-rename (M160): a crash mid-write left a truncated report."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+NO_DELIVERABLE = (
+    "التشغيلة دي مفيهاش ملفات في مجلد deliverable، فمفيش حاجة نقارنها.\n"
+    "شوف هي وقفت فين في 00-activity.log جوّه مجلد التشغيلة،\n"
+    "وشغّل المقارنة تاني بعد ما التشغيلة تخلص.\n"
+)
+
+
 def run_bench(llm, config, idea: str, run_dir: Path, out_path: Path = None) -> str:
     """Score an existing run's deliverable against a one-call baseline."""
     run_dir = Path(run_dir)
     deliv = run_dir / "deliverable"
+    out_path = Path(out_path) if out_path else (run_dir / "10-bench-vs-single-prompt.md")
+    # M160: a run that failed before delivery used to score as a nearly
+    # clean card (no files = no gate errors) and print a comparison table
+    # that read like a verdict. Say plainly there is nothing to compare,
+    # and skip the baseline model call.
+    has_files = deliv.is_dir() and any(p.is_file() for p in deliv.rglob("*"))
+    if not has_files:
+        _write_report(out_path, NO_DELIVERABLE)
+        return NO_DELIVERABLE
     tmp = Path(tempfile.mkdtemp(prefix="wukala-bench-"))
     try:
         baseline_deliverable(llm, config.model_for("dev"), idea, tmp)
         text = compare(scorecard(deliv), scorecard(tmp))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    out_path = out_path or (run_dir / "10-bench-vs-single-prompt.md")
-    out_path.write_text("# مقارنة: الأداة مقابل برومبت واحد\n\n" + text, encoding="utf-8")
+    _write_report(out_path, "# مقارنة: الأداة مقابل برومبت واحد\n\n" + text)
     return text

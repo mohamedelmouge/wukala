@@ -1670,6 +1670,8 @@ class Pipeline:
                 tree = ast.parse(content)
             except SyntaxError:
                 return deps  # the static gate owns syntax errors
+            except (ValueError, RecursionError):
+                return deps  # M160: unparseable, same as a syntax error
             names: Set[str] = set()
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
@@ -2327,6 +2329,8 @@ class Pipeline:
                 tree = ast.parse(content)
             except SyntaxError:
                 return alerts  # the static gate owns syntax errors
+            except (ValueError, RecursionError):
+                return alerts  # M160: unparseable, same as a syntax error
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Call):
                     continue

@@ -152,6 +152,8 @@ def targeted_questions(build_output: str) -> List[Question]:
             tree = ast.parse(body)
         except SyntaxError:
             continue
+        except (ValueError, RecursionError):
+            continue  # M160: null byte / too deep is one unparseable file
         questions.extend(_mutable_default_questions(tree, path))
         questions.extend(_bare_except_questions(tree, path))
         questions.extend(_none_equality_questions(tree, path))

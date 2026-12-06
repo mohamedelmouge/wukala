@@ -482,6 +482,12 @@ def shallow_test_functions(files) -> List[Tuple[str, str]]:
             tree = ast.parse(body)
         except SyntaxError:
             continue
+        except (ValueError, RecursionError):
+            # M160: a null byte raises ValueError and nesting past the
+            # parser limit raises RecursionError out of ast.parse; both
+            # killed the whole check with a traceback instead of skipping
+            # the one unparseable file (the gate's syntax check owns it).
+            continue
         for node in ast.walk(tree):
             if (
                 isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
@@ -549,6 +555,8 @@ def stub_functions(files) -> List[Tuple[str, str]]:
             tree = ast.parse(body)
         except SyntaxError:
             continue
+        except (ValueError, RecursionError):
+            continue  # M160: same as above - one bad file, not a crash
         for node in ast.walk(tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
@@ -1090,6 +1098,8 @@ def security_checklist(files) -> List[SecurityFinding]:
             trees[path] = ast.parse(body)
         except SyntaxError:
             continue  # the static gate owns syntax errors
+        except (ValueError, RecursionError):
+            continue  # M160: unparseable (null byte / too deep), not a crash
 
     for path, body in py_files:
         tree = trees.get(path)

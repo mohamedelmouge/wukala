@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from wukala.cli import main
@@ -67,3 +69,26 @@ def test_doctor_survives_a_blocked_llama_dll(monkeypatch, capsys):
     assert main(["doctor"]) == 0
     out = capsys.readouterr().out
     assert "Ollama" in out and "llama-cpp-python مش شغال" in out
+
+
+def test_bench_reports_a_dead_model_server_without_a_traceback(tmp_path, monkeypatch, capsys):
+    # M160: the baseline needs one real model call, so `bench` against a
+    # server that is down raised LLMError straight out of main()
+    from wukala import bench as bench_mod
+    from wukala.llm import LLMError
+    from wukala.state import RunState
+
+    monkeypatch.chdir(tmp_path)
+    st = RunState.new("فكرة", runs_root=Path("runs"))
+    st.save()
+
+    def boom(*args, **kwargs):
+        raise LLMError("cannot reach model server at http://127.0.0.1:9/v1")
+
+    monkeypatch.setattr(bench_mod, "run_bench", boom)
+    monkeypatch.setattr("wukala.cli._make_llm", lambda args, config: object())
+    rc = main(["--config", str(tmp_path / "missing.json"), "bench", st.run_id])
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "الاتصال فشل" in out
+    assert "python3 -m wukala doctor" in out

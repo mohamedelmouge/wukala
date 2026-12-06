@@ -323,3 +323,21 @@ def test_gate_survives_a_null_byte_and_an_unreadable_file(tmp_path):
     # an unreadable file must never start a fix round on its own
     assert all(f.path != "locked.py" for f in errors_only(findings))
 
+
+
+def test_ast_checks_skip_a_null_byte_and_deep_nesting():
+    """M160: a null byte raises ValueError and nesting past the parser limit
+    raises RecursionError out of ast.parse; the stub check, the shallow-test
+    check and the security checklist each crashed the whole gate on one bad
+    file instead of skipping it (the gate's syntax check owns it)."""
+    from wukala.staticgate import security_checklist, shallow_test_functions, stub_functions
+
+    files = [
+        ("app.py", "x = 1\x00\n"),
+        ("deep.py", "x = " + "(" * 400 + "1" + ")" * 400 + "\n"),
+        ("test_app.py", "def test_x():\n    assert 1\x00\n"),
+        ("ok.py", "def f():\n    return 1\n"),
+    ]
+    assert stub_functions(files) == []
+    assert shallow_test_functions(files) == []
+    assert security_checklist(files) == []

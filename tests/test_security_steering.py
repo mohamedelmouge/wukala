@@ -150,3 +150,12 @@ def test_flag_off_skips_the_gate(tmp_path, monkeypatch):
     assert state.status == "done"
     assert _steering_calls(llm) == []
     assert not list((tmp_path / "runs").rglob("05k-security-steering.md"))
+
+
+def test_unparseable_build_code_is_skipped_not_a_crash():
+    """M160: a null byte (ValueError) or nesting past the parser limit
+    (RecursionError) out of ast.parse crashed the security-steering scan
+    instead of skipping that one unparseable file."""
+    deep = "x = " + "(" * 400 + "1" + ")" * 400 + "\n"
+    assert Pipeline._security_alerts("a.py", "eval('1')\x00\n") == []
+    assert Pipeline._security_alerts("a.py", deep) == []
