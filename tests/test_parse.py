@@ -42,3 +42,24 @@ def test_annotations_are_introspectable():
 
     hints = typing.get_type_hints(parse.parse_guided_critique)
     assert "return" in hints
+
+
+def test_file_body_may_contain_its_own_fenced_block():
+    # M156: a README with a ```bash usage snippet was cut at the inner fence,
+    # so everything after it was silently lost from the deliverable
+    text = (
+        "```path:README.md\n# Project\n\nRun it:\n\n```bash\npython main.py\n"
+        "```\n\nThen open the site\n```\n\n```path:main.py\nprint(1)\n```\n"
+    )
+    files = dict(extract_files(text))
+    assert files["main.py"] == "print(1)\n"
+    assert "python main.py" in files["README.md"]
+    assert "Then open the site" in files["README.md"]
+
+
+def test_file_without_a_closing_fence_ends_at_the_next_path_tag():
+    # M156: the model forgetting a closing fence used to lose the next file
+    # entirely (the old regex ate its opening fence)
+    text = "```path:a.py\nprint(1)\n```path:b.py\nprint(2)\n```\n"
+    assert extract_files(text) == [("a.py", "print(1)\n"), ("b.py", "print(2)\n")]
+

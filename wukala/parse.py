@@ -47,11 +47,58 @@ def _sanitize(path: str) -> str:
     return path
 
 
+def _blocks(text: str):
+    """Yield (info, body) for each fenced block, one file per block.
+
+    M156: line by line instead of one lazy regex, because a file's own body
+    can contain a fenced block - a README with a ```bash usage snippet. The
+    old regex cut such a file at the inner fence and silently dropped
+    everything after it. Inside a path-tagged block a language-tagged block
+    is body text, and the file ends at the next bare fence. A new path tag
+    always starts a new file, and a file whose closing fence the model
+    forgot ends where the next one begins.
+    """
+    lines = text.splitlines(keepends=True)
+    i, n = 0, len(lines)
+    while i < n:
+        stripped = lines[i].lstrip()
+        if not stripped.startswith("```"):
+            i += 1
+            continue
+        info = stripped[3:].strip()
+        is_path = bool(_PATH_INFO_RE.match(info))
+        body: List[str] = []
+        i += 1
+        while i < n:
+            cur = lines[i]
+            cur_stripped = cur.lstrip()
+            if cur_stripped.startswith("```"):
+                cur_info = cur_stripped[3:].strip()
+                if cur_info:
+                    if not is_path or _PATH_INFO_RE.match(cur_info):
+                        break  # the next file (or block) starts here
+                    # a nested snippet inside this file: keep it as content
+                    body.append(cur)
+                    i += 1
+                    while i < n:
+                        inner = lines[i]
+                        body.append(inner)
+                        i += 1
+                        if inner.lstrip().startswith("```"):
+                            break
+                    continue
+                i += 1  # bare fence: this file ends here
+                break
+            body.append(cur)
+            i += 1
+        yield info, "".join(body)
+
+
 def extract_files(text: str) -> List[Tuple[str, str]]:
     files: List[Tuple[str, str]] = []
-    for info, body in _FENCE_RE.findall(text):
+    for info, body in _blocks(text):
         path = None
-        m = _PATH_INFO_RE.match(info.strip())
+        m = _PATH_INFO_RE.match(info)
         if m:
             path = m.group(1)
         else:
