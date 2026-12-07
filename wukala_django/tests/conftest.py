@@ -40,6 +40,21 @@ def _runs_root():
     return Path(settings.WUKALA_RUNS_DIR)
 
 
+@pytest.fixture(autouse=True)
+def offline_search(monkeypatch):
+    """The suite never touches the network.
+
+    The research hooks call the live web and literature search; with the
+    network slow or blocked each run waited out a DNS timeout, so the same
+    tests took 20s or 0.2s depending on the day. Stub both at the hook's own
+    names: a run then continues on the model's knowledge exactly as it does
+    offline. A test that wants results passes them in itself."""
+    from wk_runs.gates import research_sources
+
+    monkeypatch.setattr(research_sources, "search_web", lambda *a, **k: ([], ""))
+    monkeypatch.setattr(research_sources, "search_literature", lambda *a, **k: ([], ""))
+
+
 @pytest.fixture
 def db():
     """Clean wukala tables (and users) for a test that needs the database."""
