@@ -54,6 +54,11 @@ ALLOWED_HOSTS = os.environ.get(
     "WUKALA_DJ_ALLOWED_HOSTS", "127.0.0.1,localhost"
 ).split(",")
 
+# M162: the UI is behind a login. WUKALA_DJ_REQUIRE_LOGIN=0 switches it off
+# for a loopback-only machine; `wukala serve` ignores the opt-out for any
+# non-loopback host.
+REQUIRE_LOGIN = os.environ.get("WUKALA_DJ_REQUIRE_LOGIN", "1") != "0"
+
 ROOT_URLCONF = "wukala.dj.urls"
 WSGI_APPLICATION = "wukala.dj.wsgi.application"
 
@@ -71,7 +76,13 @@ INSTALLED_APPS = [
 # settings reach every response; the API's JSON views are exempted from
 # CSRF below because they authenticate nothing with cookies (loopback
 # local tool) - the admin keeps full CSRF protection.
-MIDDLEWARE = [
+_AUTH_GATE = [
+    # Django's own (5.1+): anonymous browsers are sent to LOGIN_URL, except
+    # views marked @login_not_required (the login page, static assets).
+    "wukala.dj.middleware.WukalaAccessMiddleware",
+    "django.contrib.auth.middleware.LoginRequiredMiddleware",
+]
+_MIDDLEWARE_NO_GATE = [
     "django.middleware.security.SecurityMiddleware",
     "wukala.dj.middleware.SameOriginGuardMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -83,6 +94,23 @@ MIDDLEWARE = [
     "wukala.dj.middleware.ApiCsrfExemptMiddleware",
     "wukala.dj.middleware.SecurityHeadersMiddleware",
 ]
+_i = _MIDDLEWARE_NO_GATE.index("django.contrib.auth.middleware.AuthenticationMiddleware") + 1
+AUTH_MIDDLEWARE = _MIDDLEWARE_NO_GATE[:_i] + _AUTH_GATE + _MIDDLEWARE_NO_GATE[_i:]
+MIDDLEWARE = AUTH_MIDDLEWARE if REQUIRE_LOGIN else _MIDDLEWARE_NO_GATE
+
+LOGIN_URL = "/accounts/login/"
+LOGIN_REDIRECT_URL = "/app/"
+LOGOUT_REDIRECT_URL = "/accounts/login/"
+SESSION_COOKIE_AGE = 8 * 60 * 60
+SESSION_COOKIE_SECURE = os.environ.get("WUKALA_DJ_HTTPS", "") == "1"
+CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
 TEMPLATES = [
     {

@@ -1,11 +1,30 @@
 from django.contrib import admin
+from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import views, views_company, views_insights, views_runs
+from . import auth, views, views_company, views_insights, views_runs
 from .runsdb import views as runsdb_views
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # django.contrib.auth's own views and forms (M162)
+    path("accounts/login/", auth.ThrottledLoginView.as_view(), name="login"),
+    path("accounts/logout/", auth_views.LogoutView.as_view(), name="logout"),
+    path(
+        "accounts/password_change/",
+        auth_views.PasswordChangeView.as_view(
+            template_name="runsdb/password_change.html",
+            success_url="/accounts/password_change/done/",
+        ),
+        name="password_change",
+    ),
+    path(
+        "accounts/password_change/done/",
+        auth_views.PasswordChangeDoneView.as_view(
+            template_name="runsdb/password_change_done.html"
+        ),
+        name="password_change_done",
+    ),
     path("app/", runsdb_views.run_list_page, name="runsdb-run-list-page"),
     path("app/start/", runsdb_views.start_run_page, name="runsdb-start-run"),
     path("app/stats/", runsdb_views.stats_page, name="runsdb-stats"),

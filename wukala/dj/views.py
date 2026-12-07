@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 
+from django.contrib.auth.decorators import login_not_required
 from django.http import HttpResponse, JsonResponse
 
 from ..config import Config
@@ -22,6 +23,7 @@ def index(request):
     return HttpResponse(target.read_bytes(), content_type="text/html; charset=utf-8")
 
 
+@login_not_required
 def static_file(request, name: str):
     """Serve one file from wukala/static/. No slashes, no traversal."""
     if not name or "/" in name or "\\" in name or name.startswith("."):
@@ -33,6 +35,7 @@ def static_file(request, name: str):
     return HttpResponse(target.read_bytes(), content_type=content_type)
 
 
+@login_not_required
 def admin_static(request, rest: str):
     """Serve django.contrib.admin static assets on the CLI's wsgiref
     server (M86). DEBUG is off by default, so Django's own dev static

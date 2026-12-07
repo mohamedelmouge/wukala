@@ -484,7 +484,8 @@ class Pipeline:
         self.progress = progress or (lambda msg: None)
 
     def start(
-        self, idea: str, client_name: str = "", client: str = "", stack: str = ""
+        self, idea: str, client_name: str = "", client: str = "", stack: str = "",
+        owner: str = "",
     ) -> RunState:
         if stack and not valid_stack(stack):
             from .stacks import STACKS
@@ -493,7 +494,8 @@ class Pipeline:
                 "unknown stack " + repr(stack) + "; known: " + ", ".join(sorted(STACKS))
             )
         state = RunState.new(
-            idea, runs_root=self.runs_root, client_name=client_name, client=client
+            idea, runs_root=self.runs_root, client_name=client_name, client=client,
+            owner=owner,
         )
         if stack:
             state.stack = stack

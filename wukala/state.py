@@ -47,6 +47,9 @@ class RunState:
     # mode (JSON API, no templates) - from composition or an explicit ask.
     stack_frontend: str = ""
     stack_api: bool = False
+    # M162: the web login name that started the run ("" = CLI / legacy /
+    # before M162). Non-superuser staff only see runs they own.
+    owner: str = ""
 
     @classmethod
     def new(
@@ -55,6 +58,7 @@ class RunState:
         runs_root: Path = RUNS_DIR,
         client_name: str = "",
         client: str = "",
+        owner: str = "",
     ) -> "RunState":
         run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
         return cls(
@@ -64,6 +68,7 @@ class RunState:
             runs_root=str(runs_root),
             client_name=client_name,
             client=client,
+            owner=owner,
         )
 
     @property

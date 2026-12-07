@@ -177,7 +177,7 @@ class CompanyOps:
             self._write_ideas(remaining)
             return True
 
-    def start_idea(self, idea_id: str):
+    def start_idea(self, idea_id: str, owner: str = ""):
         """Start a run from an inbox idea. Returns run_id or ""."""
         with self.ideas_lock:
             ideas = self.list_ideas()
@@ -185,7 +185,9 @@ class CompanyOps:
             if item is None or item["status"] != "inbox":
                 return ""
         client_name, brief = self.client_brief(item.get("client_id", ""))
-        run_id = self.start_run(item["text"], client_name=client_name, client=brief)
+        run_id = self.start_run(
+            item["text"], client_name=client_name, client=brief, owner=owner
+        )
         if run_id:
             with self.ideas_lock:
                 ideas = self.list_ideas()
@@ -203,6 +205,7 @@ class CompanyOps:
         client: str = "",
         on_done=None,
         stack: str = "",
+        owner: str = "",
     ) -> str:
         pipe = self.make_pipeline()
         holder: dict = {}
@@ -210,7 +213,8 @@ class CompanyOps:
         def work():
             try:
                 holder["state"] = pipe.start(
-                    idea, client_name=client_name, client=client, stack=stack
+                    idea, client_name=client_name, client=client, stack=stack,
+                    owner=owner,
                 )
             finally:
                 st = holder.get("state")
@@ -246,7 +250,8 @@ class CompanyOps:
             self.active.pop(key, None)
 
     def start_run(
-        self, idea: str, client_name: str = "", client: str = "", stack: str = ""
+        self, idea: str, client_name: str = "", client: str = "", stack: str = "",
+        owner: str = "",
     ) -> str:
         if stack:
             from .stacks import valid_stack
@@ -266,6 +271,7 @@ class CompanyOps:
             client=client,
             on_done=lambda st: self._pump_queue(),
             stack=stack,
+            owner=owner,
         )
         return run_id
 
@@ -345,6 +351,7 @@ class CompanyOps:
             "id": uuid.uuid4().hex[:8],
             "idea": idea,
             "client_id": str(data.get("client_id", "")).strip(),
+            "owner": str(data.get("owner", ""))[:150],
             "every_minutes": every_minutes or 0,
             "next_fire": now + in_minutes * 60,
             "enabled": True,
@@ -388,7 +395,11 @@ class CompanyOps:
             for item in items:
                 if not item.get("enabled") or item.get("next_fire", 0) > now:
                     continue
-                due.append({"idea": item["idea"], "client_id": item.get("client_id", "")})
+                due.append({
+                    "idea": item["idea"],
+                    "client_id": item.get("client_id", ""),
+                    "owner": item.get("owner", ""),
+                })
                 item["last_fired"] = now
                 if item.get("every_minutes"):
                     item["next_fire"] = now + item["every_minutes"] * 60
@@ -435,6 +446,7 @@ class CompanyOps:
                 "id": uuid.uuid4().hex[:8],
                 "idea": idea,
             "stack": str(data.get("stack", "")).strip(),
+                "owner": str(data.get("owner", ""))[:150],
                 "client_id": str(data.get("client_id", "")).strip(),
                 "added_at": time.time(),
                 "status": "queued",  # queued | running | done | failed
@@ -490,6 +502,7 @@ class CompanyOps:
                 client=brief,
                 on_done=done,
                 stack=item.get("stack", ""),
+                owner=str(item.get("owner", "")),
             )
             # a fast run may have completed inline and already been marked done
             current = next((i for i in self.list_queue() if i["id"] == qid), None)
