@@ -12,6 +12,11 @@ The original engine is imported from the repository root (the folder
 that holds `wukala/`); nothing in it is modified. Both runs use a
 temporary folder and are thrown away unless --keep is given.
 
+Both engines run with live literature/web search switched off by default
+so the comparison is about the pipeline, not about what the internet
+returned this minute; --live compares with the network on (the two runs
+then search independently, so the sources sections may differ).
+
 Exit code 0 only when every core artifact exists in both runs with the
 same content and every stage ended in the same state.
 """
@@ -27,6 +32,8 @@ from django.core.management.base import BaseCommand, CommandError
 from wk_core.config import load_config
 from wk_core.llm import MockLLM
 from wk_runs.engine import ARTIFACT_NAMES, BUILD_ARTIFACT, STAGES, Pipeline
+
+_LIVE = False
 
 CORE_ARTIFACTS = [
     "01-research.md",
@@ -74,6 +81,11 @@ def run_old_engine(idea: str, runs_root: Path) -> dict:
 
 
 def run_new_engine(idea: str, runs_root: Path) -> dict:
+    from wk_runs.gates import research_sources
+
+    if not _LIVE:
+        research_sources.search_literature = lambda query, limit=5: ([], "")
+        research_sources.search_web = lambda query, limit=5: ([], "")
     pipe = Pipeline(load_config(settings.WUKALA_CONFIG or None), MockLLM(), runs_root=runs_root)
     run = pipe.start(idea)
     return {
@@ -101,8 +113,13 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("idea", help="فكرة العميل")
         parser.add_argument("--keep", action="store_true", help="سيب مجلدات التشغيل للمراجعة")
+        parser.add_argument(
+            "--live", action="store_true", help="خلي بحث المصادر والسوق شغال (مقارنة غير حتمية)"
+        )
 
     def handle(self, *args, **opts):
+        global _LIVE
+        _LIVE = bool(opts.get("live"))
         idea = opts["idea"]
         base = Path(tempfile.mkdtemp(prefix="wukala-parity-"))
         old_root = base / "old"

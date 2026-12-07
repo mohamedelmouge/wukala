@@ -1,21 +1,26 @@
 """Quality gates: small checks that run on a stage's output after the
 model call and before the artifact is saved.
 
-Each gate is a function
+Three plug-in points per stage, registered in engine.PRE_HOOKS,
+engine.GATES and engine.POST_GATES (post gates run after validation):
 
-    gate(engine, run, stage_key, output, messages, model, temperature)
-        -> (output, model)
+    hook(engine, run, stage, messages, ctx)            # before the model
+    gate(engine, run, stage, output, messages, model,
+         temperature, ctx) -> (output, model)          # after the model
 
-registered per stage in engine.GATES. They are ported one batch at a
-time from the original pipeline; PORTING.md lists which are in and which
-are still missing. A gate that needs the model calls
-engine._chat_with_fallback so it inherits the fallback chain and the
-token accounting.
+`ctx` is a dict shared by the hooks and gates of one stage, so a hook can
+stash what its gate needs (the live sources it found, for example).
+
+Gates are ported one batch at a time from the original pipeline;
+PORTING.md lists which are in and which are still missing. A gate that
+needs the model calls engine._chat_with_fallback so it inherits the
+fallback chain and the token accounting.
 """
 from __future__ import annotations
 
 
-def register_all(gates: dict) -> None:
-    from . import report_gaps
+def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
+    from . import clarify, readme_check, report_gaps, research_sources, test_depth
 
-    report_gaps.register(gates)
+    for module in (report_gaps, readme_check, research_sources, clarify, test_depth):
+        module.register(gates, hooks, post_gates)

@@ -54,7 +54,7 @@ def known_gaps(run) -> list:
     return gaps
 
 
-def gate(engine, run, stage, output, messages, model, temperature):
+def gate(engine, run, stage, output, messages, model, temperature, ctx=None):
     gaps = known_gaps(run)
     if not gaps or KNOWN_GAPS_HEADING in output:
         return output, model
@@ -67,5 +67,5 @@ def gate(engine, run, stage, output, messages, model, temperature):
     ), model
 
 
-def register(gates: dict) -> None:
+def register(gates: dict, hooks: dict, post_gates: dict) -> None:
     gates.setdefault("report", []).append(gate)

@@ -29,6 +29,10 @@ Only the imports changed.
 - `wk_teams/roles.py` <- `wukala/roles.py`
 - `wk_teams/stacks.py` <- `wukala/stacks.py`
 - `wk_runs/validate.py` <- `wukala/validate.py` (import path only)
+- `wk_core/scholar.py` <- `wukala/scholar.py` (live literature search)
+- `wk_core/market.py` <- `wukala/market.py` (live web/market search)
+- `wk_runs/gates/staticgate.py` <- `wukala/staticgate.py` (AST analysis; the
+  test-depth gate uses its shallow-test scan, the static gate comes later)
 
 ## WRITTEN FRESH
 
@@ -47,17 +51,21 @@ Only the imports changed.
 - `wk_runs/admin.py` - readable admin for runs, stages, artifacts, events.
 - `wk_web/` - login (throttled), access middleware (staff-only, per-run
   ownership, 404 for someone else's run), Arabic RTL templates, admin.
-- `wk_runs/gates/report_gaps.py` - the report's "known gaps" section
-  (deterministic, zero model calls).
+- `wk_runs/gates/` - the gate plug-ins: `report_gaps` (the report's "known
+  gaps" section), `research_sources` (live sources for research/product and
+  the sources block on the note), `clarify` (open questions + assumptions,
+  01b), `readme_check` (08a, with the one bounded repair), `test_depth`
+  (07c, shallow tests sent back once).
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 58 passed, 1 xfailed.
+`python3 -m pytest tests -q` -> 92 passed.
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
 a temp sqlite once, and gives a `db` fixture that wipes the wukala tables.
 
 Ported with the same assertions: `test_config.py`, `test_llm.py`,
-`test_parse.py`, and the detection/tag/fallback/failure parts of
+`test_parse.py`, `test_scholar.py`, `test_market.py`, `test_readme_check.py`,
+`test_testdepth.py`, and the detection/tag/fallback/failure parts of
 `test_stacks.py`.
 
 New: `test_engine.py` (a real run end to end, cancel, review loop,
@@ -71,8 +79,19 @@ validation retry, resume, ownership), `test_auth.py` (login required,
 Runs the original engine (imported from the repo root, unmodified) and the
 Django engine on the same idea with the mock model in temp folders, then
 compares stage states and artifact files. Exit code 0 only when every core
-artifact exists in both with identical content. Today it exits 1 and says
-exactly what differs - that is the honest state of the port.
+artifact exists in both with identical content.
+
+Current state: all nine stages end in the same state, and all ten core
+artifacts (01-research, 02-product, 03-sprint, 04-design, 05-build-log,
+06-review, 07-qa, 08-test-results, 09-client-report-ar, deliverable/README)
+are byte-identical. The command still lists the 16 extra files the original
+writes (design debate, business canvas, code map, decomposition,
+self-refine, dependency check, security steering/checklist, product fit,
+CoVe review, verdict votes, docstring audit, memory card, report grounding,
+security audit) - those are the open gate ports below.
+
+Both engines run with live search off by default so the comparison is about
+the pipeline; `--live` compares with the network on.
 
 ## Still missing (the todo list, in rough order)
 
@@ -81,15 +100,19 @@ yet):
 
 - [ ] design debate (`04a-design-debate.md`)
 - [ ] business canvas / investor view (`01a`, `01c`)
-- [ ] research sources note + live literature/web search (`scholar`, `market`)
+- [x] research sources note + live literature/web search (`scholar`, `market`)
+- [x] open questions and assumptions (`01b`) - clarify
 - [ ] memory: cards, retrieval, `buildmem` (`09-memory-card.md`)
 - [ ] code map, task decomposition, self-refine, file expansion (`05b`, `05d`, `05e`, `05b`)
 - [ ] static gate + draft gate (`07b`)
 - [ ] security checklist / steering / security audit (`05k`, `05o`, `11-*`)
 - [ ] dependency check, traceability, targeted verification, stub check (`05i`, ...)
-- [ ] QA: verdict normalization, test depth, test presence, metamorphic
+- [x] QA test depth (`07c`)
+- [ ] QA: test presence, metamorphic, traceability (`07a`)
 - [ ] review: chain-of-verification, verdict votes (`06a`, `06b`)
-- [ ] product fit, docstring audit, a11y audit, README link check (`05p`, `08a`, `08b`, `08c`)
+- [x] README link check (`08a`) - feeds the report's known gaps
+- [ ] product fit, docstring audit, a11y audit (`05p`, `08b`, `08c`)
+- [x] report known-gaps section (deterministic)
 - [ ] report grounding (`09a`)
 - [ ] suggestions / follow-up runs
 - [ ] test execution: docker + host (with the pinned flags and the double opt-in)

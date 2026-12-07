@@ -110,10 +110,19 @@ CONTEXT_LABELS: Dict[str, str] = {
     "report": "CLIENT REPORT",
 }
 
-# A gate is a callable(engine, run, stage_key, output, messages, model,
-# temperature) -> new output. They run in list order right after the model
-# call and before validation. Registered by wk_runs.gates modules.
+# Two plug-in points per stage, both registered by wk_runs.gates modules:
+#
+#   PRE_HOOKS[stage]  callable(engine, run, stage, messages, ctx) - may
+#                     append prompt messages and stash data in ctx (a
+#                     per-stage dict) for the post gate to use.
+#   GATES[stage]      callable(engine, run, stage, output, messages, model,
+#                     temperature, ctx) -> (output, model) - runs right
+#                     after the model call, before validation.
+PRE_HOOKS: Dict[str, List[Callable]] = {}
 GATES: Dict[str, List[Callable]] = {}
+# POST_GATES run after validation and before the artifact is saved: things
+# the original engine appends to a finished stage (the sources block).
+POST_GATES: Dict[str, List[Callable]] = {}
 
 VALIDATE_RETRY_CAP = 2
 MAX_FIX_ROUNDS = 3
@@ -417,14 +426,23 @@ class Pipeline:
             except OSError:
                 pass
 
+        ctx: dict = {}
+        for hook in PRE_HOOKS.get(stage, []):
+            hook(self, run, stage, messages, ctx)
         output, model = self._chat_with_fallback(
             run, role_key, model, messages, temperature, on_chunk=on_chunk
         )
         for gate in GATES.get(stage, []):
-            output, model = gate(self, run, stage, output, messages, model, temperature)
+            output, model = gate(
+                self, run, stage, output, messages, model, temperature, ctx
+            )
         output, model = self._validate_and_retry(
             run, stage, role_key, output, model, messages, temperature, rec
         )
+        for gate in POST_GATES.get(stage, []):
+            output, model = gate(
+                self, run, stage, output, messages, model, temperature, ctx
+            )
         rec.model = model
         rec.finished_at = _now()
         for entry in getattr(self.llm, "usage_log", [])[usage_mark:]:
@@ -686,4 +704,4 @@ class Pipeline:
 
 from .gates import register_all as _register_gates  # noqa: E402
 
-_register_gates(GATES)
+_register_gates(GATES, PRE_HOOKS, POST_GATES)

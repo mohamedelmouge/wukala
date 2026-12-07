@@ -46,11 +46,6 @@ def test_core_artifacts_exist_in_both_engines(tmp_path, settings, db):
         assert name in new_files, name
 
 
-@pytest.mark.xfail(
-    reason="two gates are not ported yet: the QA verdict normalization and "
-    "the README link check that feeds the report's known-gaps section",
-    strict=True,
-)
 def test_core_artifacts_have_identical_content(tmp_path, settings, db):
     old = parity.run_old_engine("موقع حجز مواعيد", tmp_path / "old")
     new = parity.run_new_engine("موقع حجز مواعيد", tmp_path / "new")
@@ -62,12 +57,10 @@ def test_core_artifacts_have_identical_content(tmp_path, settings, db):
         ), name
 
 
-def test_parity_command_prints_the_comparison(tmp_path, settings, db):
+def test_parity_command_passes_on_the_core_artifacts(tmp_path, settings, db):
     out = StringIO()
-    try:
-        call_command("parity", "موقع حجز مواعيد", stdout=out)
-    except CommandError:
-        pass  # today the command exits non-zero while gates are missing
+    call_command("parity", "موقع حجز مواعيد", stdout=out)  # raises if not equal
     text = out.getvalue()
     assert "المراحل" in text
     assert "01-research.md" in text
+    assert "مطابق للملفات الأساسية" in text
