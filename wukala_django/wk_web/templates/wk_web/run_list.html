@@ -1,0 +1,55 @@
+{% extends "wk_web/base.html" %}
+{% block title %}التشغيلات - وكالة{% endblock %}
+{% block content %}
+<div class="card">
+  <h2 style="margin-top:0">تشغيلة جديدة</h2>
+  <form method="post" action="{% url 'wk_web:start_run' %}">
+    {% csrf_token %}
+    <label>فكرة العميل</label>
+    <textarea name="idea" required placeholder="مثال: عايز موقع حجز مواعيد لعيادة أسنان"></textarea>
+    <div style="display:flex; gap:12px">
+      <div style="flex:1">
+        <label>اسم العميل (اختياري)</label>
+        <input type="text" name="client_name">
+      </div>
+      <div style="flex:1">
+        <label>الفريق التقني (اختياري)</label>
+        <input type="text" name="stack" placeholder="django / react / ...">
+      </div>
+    </div>
+    <p><button class="primary" type="submit">ابدأ</button></p>
+  </form>
+</div>
+
+<div class="card">
+  <form method="get" style="display:flex; gap:10px; align-items:end">
+    <div style="flex:2"><label>بحث</label><input type="text" name="q" value="{{ q }}"></div>
+    <div style="flex:1"><label>الحالة</label>
+      <select name="status">
+        <option value="">الكل</option>
+        {% for key, label in status_choices.items %}
+        <option value="{{ key }}" {% if key == status %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div><button type="submit">تصفية</button></div>
+  </form>
+</div>
+
+{% if runs %}
+<table>
+  <tr><th>الفكرة</th><th>الحالة</th><th>العميل</th><th>الفريق</th><th>التاريخ</th></tr>
+  {% for run in runs %}
+  <tr>
+    <td><a href="{% url 'wk_web:run_detail' run.run_id %}">{{ run.idea|truncatechars:90 }}</a></td>
+    <td><span class="pill {{ run.status }}">{{ run.status_ar }}</span></td>
+    <td>{{ run.client_name }}</td>
+    <td>{{ run.stack }}</td>
+    <td class="muted">{{ run.created_at|date:"Y-m-d H:i" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="empty">مفيش تشغيلات لسه.</p>
+{% endif %}
+{% endblock %}

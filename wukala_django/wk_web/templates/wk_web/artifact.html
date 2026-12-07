@@ -1,0 +1,9 @@
+{% extends "wk_web/base.html" %}
+{% block title %}{{ name }} - {{ run.run_id }}{% endblock %}
+{% block content %}
+<div class="card">
+  <p><a href="{% url 'wk_web:run_detail' run.run_id %}">&rarr; رجوع للتشغيلة</a></p>
+  <h2 style="margin-top:0">{{ name }}</h2>
+  <pre>{{ text }}</pre>
+</div>
+{% endblock %}

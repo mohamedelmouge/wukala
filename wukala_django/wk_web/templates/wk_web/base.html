@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}وكالة{% endblock %}</title>
+<style>
+  body { font-family: Tahoma, Arial, sans-serif; margin: 0; background: #f6f7f9; color: #1c2733; }
+  header { background: #1c2733; color: #fff; padding: 12px 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  header a { color: #9fd0ff; text-decoration: none; }
+  header h1 { font-size: 18px; margin: 0; }
+  header form { margin: 0; margin-inline-start: auto; }
+  header button { background: none; border: 1px solid #9fd0ff; color: #9fd0ff; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  main { padding: 20px; max-width: 1000px; margin: 0 auto; }
+  table { width: 100%; border-collapse: collapse; background: #fff; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid #e3e7ec; text-align: right; vertical-align: top; }
+  th { background: #eef1f4; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 12px; }
+  .done { background: #dff5e1; color: #1e7b2e; }
+  .running { background: #fff3d6; color: #946200; }
+  .failed, .canceled { background: #ffe1e1; color: #a12626; }
+  .pending { background: #e8ebef; color: #55606d; }
+  .card { background: #fff; border: 1px solid #e3e7ec; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .empty { color: #55606d; padding: 30px 0; text-align: center; }
+  a { color: #1258a6; }
+  textarea, input[type=text], input[type=password], select { width: 100%; box-sizing: border-box; padding: 8px; font-family: inherit; font-size: 15px; }
+  textarea { min-height: 90px; }
+  button.primary { background: #1258a6; color: #fff; border: 0; border-radius: 6px; padding: 9px 18px; font-size: 15px; cursor: pointer; }
+  .msg { padding: 10px 12px; border-radius: 6px; margin-bottom: 12px; }
+  .msg.error { background: #ffe1e1; color: #a12626; }
+  .msg.info { background: #e8f0fb; color: #1258a6; }
+  pre { background: #fff; border: 1px solid #e3e7ec; padding: 14px; overflow: auto; direction: ltr; text-align: left; }
+  .log { background: #fff; border: 1px solid #e3e7ec; padding: 12px; font-size: 13px; max-height: 320px; overflow: auto; }
+  .muted { color: #55606d; font-size: 13px; }
+  label { display: block; margin: 10px 0 4px; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>وكالة - شركة السوفتوير بالوكلاء</h1>
+  <a href="{% url 'wk_web:run_list' %}">التشغيلات</a>
+  {% if user.is_staff %}<a href="/admin/">الأدمن</a>{% endif %}
+  {% if user.is_authenticated %}
+  <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+    <button type="submit">خروج ({{ user.get_username }})</button>
+  </form>
+  {% endif %}
+</header>
+<main>
+{% for message in messages %}
+  <div class="msg {{ message.tags }}">{{ message }}</div>
+{% endfor %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

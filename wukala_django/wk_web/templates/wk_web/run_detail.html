@@ -1,0 +1,56 @@
+{% extends "wk_web/base.html" %}
+{% block title %}{{ run.run_id }} - وكالة{% endblock %}
+{% block content %}
+<div class="card">
+  <h2 style="margin-top:0">{{ run.idea }}</h2>
+  <p>
+    <span class="pill {{ run.status }}">{{ run.status_ar }}</span>
+    <span class="muted">{{ run.run_id }} · {{ run.stack }}{% if run.stack_frontend %} + {{ run.stack_frontend }}{% endif %} · {{ run.created_at|date:"Y-m-d H:i" }}</span>
+  </p>
+  {% if run.status == "running" %}
+  <form method="post" action="{% url 'wk_web:cancel_run' run.run_id %}">{% csrf_token %}
+    <button type="submit">إلغاء</button>
+  </form>
+  {% elif run.status == "failed" %}
+  <form method="post" action="{% url 'wk_web:resume_run' run.run_id %}">{% csrf_token %}
+    <button type="submit">استكمال التشغيلة</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0">المراحل</h3>
+  <table>
+    <tr><th>المرحلة</th><th>الحالة</th><th>الموديل</th><th>محاولات</th><th>الزمن</th><th>الملف</th></tr>
+    {% for stage in stages %}
+    <tr>
+      <td>{{ stage.key }}</td>
+      <td><span class="pill {{ stage.status }}">{{ stage.status_ar }}</span></td>
+      <td class="muted">{{ stage.model }}</td>
+      <td>{{ stage.attempts }}</td>
+      <td class="muted">{% if stage.seconds != None %}{{ stage.seconds }} ث{% endif %}</td>
+      <td>{% if stage.artifact %}<a href="{% url 'wk_web:artifact' run.run_id stage.artifact %}">{{ stage.artifact }}</a>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+{% if artifacts %}
+<div class="card">
+  <h3 style="margin-top:0">ملفات التشغيلة</h3>
+  <ul>{% for a in artifacts %}<li><a href="{% url 'wk_web:artifact' run.run_id a.name %}">{{ a.name }}</a> <span class="muted">{{ a.size }} بايت</span></li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+{% if deliverable %}
+<div class="card">
+  <h3 style="margin-top:0">ملفات التسليم</h3>
+  <ul>{% for name in deliverable %}<li><code>{{ name }}</code></li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3 style="margin-top:0">سجل النشاط</h3>
+  <div class="log">{% for e in events %}<div>{{ e.at|date:"H:i:s" }} {{ e.message }}</div>{% endfor %}</div>
+</div>
+{% endblock %}
