@@ -20,7 +20,21 @@ from __future__ import annotations
 
 
 def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
-    from . import clarify, readme_check, report_gaps, research_sources, test_depth
+    from . import (
+        clarify,
+        readme_check,
+        report_gaps,
+        research_sources,
+        security_audit,
+        test_depth,
+    )
 
-    for module in (report_gaps, readme_check, research_sources, clarify, test_depth):
+    for module in (
+        report_gaps,
+        readme_check,
+        research_sources,
+        clarify,
+        test_depth,
+        security_audit,
+    ):
         module.register(gates, hooks, post_gates)

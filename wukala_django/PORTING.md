@@ -33,6 +33,12 @@ Only the imports changed.
 - `wk_core/market.py` <- `wukala/market.py` (live web/market search)
 - `wk_runs/gates/staticgate.py` <- `wukala/staticgate.py` (AST analysis; the
   test-depth gate uses its shallow-test scan, the static gate comes later)
+- `wk_runs/audit.py` <- `wukala/audit.py` (the M161 entry-point audit)
+- `wk_runs/bench.py` <- `wukala/bench.py` (one-prompt baseline comparison)
+- `wk_runs/smoke.py` <- `wukala/smoke.py` (real end-to-end check on the
+  user's server; only the state access changed, from RunState to the Run row)
+- `wk_runs/a11y.py` <- `wukala/a11y.py`
+- `wk_core/remote.py` <- `wukala/remote.py` (remote-role warnings for doctor)
 
 ## WRITTEN FRESH
 
@@ -47,7 +53,10 @@ Only the imports changed.
 - `wk_runs/services.py` - starting a run from the web layer (background
   thread, run row created first so the page has an id).
 - `wk_runs/management/commands/` - `wukala_run`, `wukala_runs`,
-  `wukala_serve`, `parity`.
+  `wukala_serve`, `parity`, `wukala_audit`, `wukala_bench`, `wukala_smoke`,
+  `wukala_doctor` (same flags as the old CLI subcommands, plus `--config`).
+- `wk_runs/gates/security_audit.py` - the audit that runs itself after QA
+  and writes 11-security-audit.md/.json; never blocks or fails a run.
 - `wk_runs/admin.py` - readable admin for runs, stages, artifacts, events.
 - `wk_web/` - login (throttled), access middleware (staff-only, per-run
   ownership, 404 for someone else's run), Arabic RTL templates, admin.
@@ -59,14 +68,19 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 92 passed.
+`python3 -m pytest tests -q` -> 119 passed.
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
 a temp sqlite once, and gives a `db` fixture that wipes the wukala tables.
 
 Ported with the same assertions: `test_config.py`, `test_llm.py`,
 `test_parse.py`, `test_scholar.py`, `test_market.py`, `test_readme_check.py`,
-`test_testdepth.py`, and the detection/tag/fallback/failure parts of
-`test_stacks.py`.
+`test_testdepth.py`, `test_audit.py`, `test_bench.py`, `test_smoke.py`, and
+the detection/tag/fallback/failure parts of `test_stacks.py`.
+
+Two adaptations, both in the test harness rather than in the assertions:
+`test_audit.py` drives the management command instead of `wukala.cli.main`
+(a small argv adapter returning the same exit codes), and the run folder
+comes from settings rather than the current directory.
 
 New: `test_engine.py` (a real run end to end, cancel, review loop,
 validation retry, resume, ownership), `test_auth.py` (login required,
@@ -113,6 +127,7 @@ yet):
 - [x] README link check (`08a`) - feeds the report's known gaps
 - [ ] product fit, docstring audit, a11y audit (`05p`, `08b`, `08c`)
 - [x] report known-gaps section (deterministic)
+- [x] security audit after QA (`11-security-audit.md/.json`)
 - [ ] report grounding (`09a`)
 - [ ] suggestions / follow-up runs
 - [ ] test execution: docker + host (with the pinned flags and the double opt-in)
@@ -121,8 +136,11 @@ yet):
 
 Subsystems:
 
-- [ ] `audit` (M161) as a management command + its tests
-- [ ] `bench`, `smoke`, `doctor` as management commands
+- [x] `audit` (M161) as a management command + its tests
+- [x] `bench` and `smoke` as management commands + their tests
+- [ ] `doctor`: server/remote lines are ported; the direct-GGUF branch and
+      the GPU advice need `direct.py`/`speed.py` (not ported yet), and
+      `test_doctor.py` needs the old web server, so it is not ported yet
 - [ ] rules maps (`wukala/rules/`) as a wk_teams module
 - [ ] ops: ideas inbox, clients, queue, schedules, pins, archives, search,
       stats, digest, export, cleanup, memory page, competitors

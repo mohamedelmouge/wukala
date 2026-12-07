@@ -1,0 +1,48 @@
+"""wukala_doctor - is the model server reachable, and which models exist?
+
+    python3 manage.py wukala_doctor
+
+Same lines `python3 -m wukala doctor` prints for the server and the remote
+roles. The direct-GGUF branch and the GPU advice need the direct/speed
+modules, which are not ported yet; PORTING.md tracks them.
+"""
+from __future__ import annotations
+
+from django.conf import settings
+from django.core.management.base import BaseCommand
+
+from wk_core.config import load_config
+from wk_core.llm import LLMError, OpenAICompatibleClient
+from wk_core.remote import doctor_lines
+from wk_teams.roles import ROLES
+
+
+class Command(BaseCommand):
+    help = "اتأكد إن سيرفر الموديل شغال واعرض الموديلات"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--config", dest="config_path", help="ملف الإعدادات")
+
+    def handle(self, *args, **opts):
+        config = load_config(opts["config_path"] or settings.WUKALA_CONFIG or None)
+        for line in doctor_lines(config, ROLES):
+            self.stdout.write(line)
+        client = OpenAICompatibleClient(config.base_url, api_key=config.api_key)
+        try:
+            models = client.list_models()
+        except LLMError as exc:
+            self.stderr.write(f"NOT OK: {exc}")
+            raise SystemExit(1)
+        self.stdout.write(f"OK: {config.base_url} reachable, {len(models)} model(s):")
+        for m in models:
+            self.stdout.write(f"  - {m}")
+        missing = [
+            r.key
+            for r in ROLES
+            if config.model_for(r.key) not in models
+            and not config.model_for(r.key).startswith("remote:")
+        ]
+        if missing and models:
+            self.stdout.write(
+                "warning: configured model not pulled yet for roles: " + ", ".join(missing)
+            )
