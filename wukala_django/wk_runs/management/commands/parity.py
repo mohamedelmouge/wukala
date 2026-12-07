@@ -118,6 +118,11 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **opts):
+        from wk_runs.db import ensure_schema
+
+        if ensure_schema():
+            self.stdout.write("قاعدة البيانات كانت فاضية - عملت الترحيلات الأول")
+
         global _LIVE
         _LIVE = bool(opts.get("live"))
         idea = opts["idea"]

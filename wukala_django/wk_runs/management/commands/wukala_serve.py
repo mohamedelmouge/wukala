@@ -27,6 +27,11 @@ class Command(BaseCommand):
         parser.add_argument("--no-migrate", action="store_true")
 
     def handle(self, *args, **opts):
+        from wk_runs.db import ensure_schema
+
+        if ensure_schema():
+            self.stdout.write("قاعدة البيانات كانت فاضية - عملت الترحيلات الأول")
+
         host = opts["host"]
         if host not in LOOPBACK and os.environ.get("WUKALA_DJ_REQUIRE_LOGIN") == "0":
             self.stderr.write(

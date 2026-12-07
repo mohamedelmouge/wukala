@@ -29,6 +29,11 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **opts):
+        from wk_runs.db import ensure_schema
+
+        if ensure_schema():
+            self.stdout.write("قاعدة البيانات كانت فاضية - عملت الترحيلات الأول")
+
         pipe: Pipeline = make_pipeline(opts["provider"], progress=self.stdout.write)
         if opts["resume"]:
             run = pipe.resume(opts["resume"])

@@ -22,6 +22,11 @@ class Command(BaseCommand):
         parser.add_argument("--limit", type=int, default=50)
 
     def handle(self, *args, **opts):
+        from wk_runs.db import ensure_schema
+
+        if ensure_schema():
+            self.stdout.write("قاعدة البيانات كانت فاضية - عملت الترحيلات الأول")
+
         if opts["show"]:
             run = Run.objects.filter(run_id=opts["show"]).first()
             if run is None:
