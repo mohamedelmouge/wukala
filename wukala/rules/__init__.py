@@ -470,6 +470,49 @@ RULES: Tuple[Rule, ...] = (
         "exporting a large dataset streams or pages while memory stays flat",
         ("build", "review"),
     ),
+    Rule(
+        "motion.pattern.reference", "Motion",
+        "An interaction that needs motion (tap, drag, typing, loading, a "
+        "transition) follows a known-good live example, and the build says "
+        "which pattern it follows.",
+        "an invented interaction hides what it does and what it is waiting for, "
+        "so people use it wrong and read a slow screen as a stuck app",
+        "the build log names the pattern behind each animated interaction, and "
+        "the interaction behaves like that pattern",
+        ("design", "build", "review"),
+    ),
+    Rule(
+        "license.example.own", "Licensing",
+        "Code, a component, an example or an asset taken from a third party "
+        "keeps its own license: a project-wide license (MIT and the like) "
+        "covers that project's own code only, never what it copied in.",
+        "shipping a copied component under a license it was never released "
+        "under is a claim the project cannot make",
+        "the credits name each third-party source with its license, and every "
+        "one of them is compatible with the project's license",
+        ("build", "review"),
+    ),
+    Rule(
+        "license.check_before_copy", "Licensing",
+        "Before copying a snippet, a component, an icon, a font, an image or "
+        "an example, read the source's license and its credits; if the license "
+        "does not allow the use, do not copy it.",
+        "a gallery or a library whose own code is permissive often ships "
+        "examples and assets that are not, and the license gets read after the "
+        "code is already in the build",
+        "each copied item has its license recorded next to it, and anything "
+        "not permitted was written for this project instead",
+        ("build", "review"),
+    ),
+    Rule(
+        "license.attribution.kept", "Licensing",
+        "When a license asks for attribution (MIT, Apache NOTICE, CC-BY), the "
+        "deliverable keeps the notice and the credit.",
+        "dropping the notice breaks the license the project relies on, and the "
+        "notice is the one part of a license that is meant to be visible",
+        "the README or a CREDITS file names each source, its license and its link",
+        ("build", "review"),
+    ),
 )
 
 AUTH_RE = re.compile(
@@ -544,6 +587,19 @@ PARTS: Tuple[Part, ...] = (
     Part(
         "reports.exports", "Reports", "reports and exports", "التقارير",
         r"(?i)report|analytics|export|تقرير|تقارير|إحصائ|احصائ",
+    ),
+    Part(
+        "ui.motion", "Motion", "UI motion and interactions", "حركات الواجهة والتفاعل",
+        r"(?i)animat|motion|transition|micro.?interaction|\btap\b|swipe|\bdrag\b|"
+        r"skeleton|loading state|حرك|أنيميشن|انيميشن|انتقال|تفاعل|سحب",
+        also=("Licensing",),
+    ),
+    Part(
+        "assets.third_party", "Licensing", "third-party code and assets",
+        "كود وأصول خارجية",
+        r"(?i)copy|copied|snippet|template|boilerplate|ui kit|\blibrary\b|\bicon|\bfont|"
+        r"stock (?:photo|image)|open.?source|licen[cs]e|credits|"
+        r"نسخ|كوبي|قالب|مكتبة|أيقون|خطوط|مفتوح المصدر|رخصة|ترخيص",
     ),
 )
 
