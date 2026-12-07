@@ -245,6 +245,7 @@ class Pipeline:
 
     def _execute(self, run: Run) -> Run:
         review_round = 0
+        fix_round = 0
         idx = self._next_stage_index(run)
         while idx < len(STAGES):
             if (run.dir / "CANCEL").exists():
@@ -330,6 +331,33 @@ class Pipeline:
                 continue
             if stage == "review" and review_round:
                 review_round = 0
+            if stage == "qa" and static_gate.static_gate_on(self.config):
+                errors, _findings = static_gate.run_after_qa(self, run)
+                if errors:
+                    fix_round += 1
+                    if fix_round > static_gate.MAX_FIX_ROUNDS:
+                        run.status = "failed"
+                        run.save(update_fields=["status"])
+                        self._activity(
+                            run,
+                            "فشلت التشغيلة: أخطاء البوابة الساكنة لسه موجودة بعد أقصى "
+                            "عدد محاولات إصلاح",
+                        )
+                        self.progress(
+                            "static gate errors remain after max fix rounds; run failed"
+                        )
+                        return run
+                    self._activity(
+                        run,
+                        f"البوابة الساكنة لقت أخطاء في واجهات الكود (جولة إصلاح "
+                        f"{fix_round}) - رجوع للمطور",
+                    )
+                    self.progress(
+                        f"static analysis found interface errors (fix round "
+                        f"{fix_round}); back to the dev"
+                    )
+                    idx = STAGES.index(("build", "dev"))
+                    continue
             if stage == "qa":
                 outcome, log = self._maybe_run_tests(run)
                 log_file = run.dir / TEST_LOG_FILE
@@ -408,6 +436,17 @@ class Pipeline:
                             "so these pass):\n" + test_log,
                         }
                     )
+            gate_report_path = run.dir / "07b-static-gate.md"
+            if gate_report_path.exists():
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": "STATIC ANALYSIS FINDINGS TO FIX (execution-free - "
+                        "no code was run; these come from reading the code like a "
+                        "compiler front-end. Fix the referenced interfaces):\n"
+                        + gate_report_path.read_text(encoding="utf-8"),
+                    }
+                )
             messages[0]["content"] += (
                 " Implement the sprint backlog now. If a code review or test "
                 "failure follows, address its findings."
@@ -702,6 +741,7 @@ class Pipeline:
             pass
 
 
+from .gates import static_gate  # noqa: E402
 from .gates import register_all as _register_gates  # noqa: E402
 
 _register_gates(GATES, PRE_HOOKS, POST_GATES)

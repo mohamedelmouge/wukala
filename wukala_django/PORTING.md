@@ -118,7 +118,10 @@ yet):
 - [x] open questions and assumptions (`01b`) - clarify
 - [ ] memory: cards, retrieval, `buildmem` (`09-memory-card.md`)
 - [ ] code map, task decomposition, self-refine, file expansion (`05b`, `05d`, `05e`, `05b`)
-- [ ] static gate + draft gate (`07b`)
+- [x] static gate + draft gate (`07b`, `05m`) - batch 3: execution-free
+      analysis on the draft (bounded redraft, never fails a run) and after
+      QA (errors send the run back to the dev, findings fed to the build
+      prompt, `MAX_FIX_ROUNDS` = 3); `pipeline.static_gate: false` opts out
 - [ ] security checklist / steering / security audit (`05k`, `05o`, `11-*`)
 - [ ] dependency check, traceability, targeted verification, stub check (`05i`, ...)
 - [x] QA test depth (`07c`)
@@ -128,7 +131,9 @@ yet):
 - [ ] product fit, docstring audit, a11y audit (`05p`, `08b`, `08c`)
 - [x] report known-gaps section (deterministic)
 - [x] security audit after QA (`11-security-audit.md/.json`)
-- [ ] report grounding (`09a`)
+- [x] report grounding (`09a`) - batch 3: phantom-file check on the client
+      report, one bounded reporter repair, never blocks; the pure check is
+      `wk_runs/gates/report_grounding.py:phantom_report_paths`
 - [ ] suggestions / follow-up runs
 - [ ] test execution: docker + host (with the pinned flags and the double opt-in)
 - [ ] parallel dev team (`dev_count`), candidate competition, role rosters

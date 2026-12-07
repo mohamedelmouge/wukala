@@ -25,7 +25,9 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         readme_check,
         report_gaps,
         research_sources,
+        report_grounding,
         security_audit,
+        static_gate,
         test_depth,
     )
 
@@ -35,6 +37,8 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         research_sources,
         clarify,
         test_depth,
+        report_grounding,
         security_audit,
+        static_gate,
     ):
         module.register(gates, hooks, post_gates)
