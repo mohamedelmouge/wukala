@@ -546,14 +546,20 @@ class Pipeline:
                 return output, model
             rec.model = model
 
-    def _chat_with_fallback(self, run, role_key, model, messages, temperature, on_chunk=None):
+    def _chat_with_fallback(
+        self, run, role_key, model, messages, temperature, on_chunk=None, response_format=None
+    ):
         """chat() over the role's model chain: primary, then each fallback."""
         chain = [model] + [m for m in self.config.fallbacks_for(role_key) if m != model]
         last_exc: Exception = LLMError("no models configured")
         for candidate in chain:
             try:
                 out = self.llm.chat(
-                    candidate, messages, temperature=temperature, on_chunk=on_chunk
+                    candidate,
+                    messages,
+                    temperature=temperature,
+                    on_chunk=on_chunk,
+                    response_format=response_format,
                 )
                 if candidate != model:
                     self._activity(

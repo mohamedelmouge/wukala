@@ -123,7 +123,18 @@ yet):
 - [x] research sources note + live literature/web search (`scholar`, `market`)
 - [x] open questions and assumptions (`01b`) - clarify
 - [ ] memory: cards, retrieval, `buildmem` (`09-memory-card.md`)
-- [ ] code map, task decomposition, self-refine, file expansion (`05b`, `05d`, `05e`, `05b`)
+- [x] code map (`05b`) - batch 5: `wk_runs/codemap.py` moved unchanged plus a
+      pre-stage hook that adds the map to build/review/qa and writes 05b;
+      `pipeline.code_map: false` opts out
+- [ ] task decomposition (`05d`)
+- [x] build self-refine (`05e`) - batch 5: the guided critique schema, the
+      no-problems path skipping the rewrite, the prose fallback; registered
+      after the draft gate, as before. One original test is skipped rather than
+      dropped: `test_self_refine_skipped_during_competition` needs
+      `pipeline.candidates`, which is not ported yet
+- [ ] build file expansion (skeleton-of-thought): not ported yet; it rewrites
+      long files in their own calls and leaves no artifact of its own, so the
+      parity harness cannot see it
 - [x] static gate + draft gate (`07b`, `05m`) - batch 3: execution-free
       analysis on the draft (bounded redraft, never fails a run) and after
       QA (errors send the run back to the dev, findings fed to the build
