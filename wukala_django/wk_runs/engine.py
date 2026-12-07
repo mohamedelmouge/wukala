@@ -597,6 +597,12 @@ class Pipeline:
             if not text:
                 continue
             parts.append(f"{CONTEXT_LABELS[stage]}:\n{text}")
+            if stage == "research":
+                from .gates.business_canvas import canvas_text
+
+                canvas = canvas_text(run)
+                if canvas:
+                    parts.append("BUSINESS MODEL CANVAS:\n" + canvas)
         if upto == "build":
             listing = self._deliverable_listing(run)
             if listing:

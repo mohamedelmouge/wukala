@@ -113,7 +113,13 @@ Gates (each one is a file the original engine writes that this one does not
 yet):
 
 - [ ] design debate (`04a-design-debate.md`)
-- [ ] business canvas / investor view (`01a`, `01c`)
+- [x] business canvas / investor view (`01a`, `01c`) - batch 4:
+      `wk_runs/gates/business_canvas.py` (canvas prompt, MoSCoW tag prompt,
+      investor + riskiest-assumption prompt, the local unsourced-number
+      tagger, the investor view lifted to 01c, the MoSCoW count); the
+      canvas is injected into later stages' context after the research
+      note, as before; `business_canvas`/`moscow`/`investor_view`/
+      `number_grounding` config switches all honoured
 - [x] research sources note + live literature/web search (`scholar`, `market`)
 - [x] open questions and assumptions (`01b`) - clarify
 - [ ] memory: cards, retrieval, `buildmem` (`09-memory-card.md`)
@@ -128,7 +134,11 @@ yet):
 - [ ] QA: test presence, metamorphic, traceability (`07a`)
 - [ ] review: chain-of-verification, verdict votes (`06a`, `06b`)
 - [x] README link check (`08a`) - feeds the report's known gaps
-- [ ] product fit, docstring audit, a11y audit (`05p`, `08b`, `08c`)
+- [x] product fit, docstring audit, a11y audit (`05p`, `08b`, `08c`) -
+      batch 4: `wk_runs/gates/{product_fit,docstring_audit,a11y_audit}.py`
+      as delivery post-gates; the ast docstring check and the HTML lint
+      stay model-free, product fit is one reviewer call against the canvas
+      and is skipped when there is no canvas
 - [x] report known-gaps section (deterministic)
 - [x] security audit after QA (`11-security-audit.md/.json`)
 - [x] report grounding (`09a`) - batch 3: phantom-file check on the client

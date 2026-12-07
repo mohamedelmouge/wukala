@@ -21,7 +21,11 @@ from __future__ import annotations
 
 def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
     from . import (
+        a11y_audit,
+        business_canvas,
         clarify,
+        docstring_audit,
+        product_fit,
         readme_check,
         report_gaps,
         research_sources,
@@ -40,5 +44,9 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         report_grounding,
         security_audit,
         static_gate,
+        business_canvas,
+        product_fit,
+        docstring_audit,
+        a11y_audit,
     ):
         module.register(gates, hooks, post_gates)
