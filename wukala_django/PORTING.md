@@ -146,7 +146,9 @@ Subsystems:
 - [ ] `doctor`: server/remote lines are ported; the direct-GGUF branch and
       the GPU advice need `direct.py`/`speed.py` (not ported yet), and
       `test_doctor.py` needs the old web server, so it is not ported yet
-- [ ] rules maps (`wukala/rules/`) as a wk_teams module
+- [ ] rules maps (`wukala/rules/`) as a wk_teams module - the port must carry
+      the two areas added in M163 (Motion, Licensing), including the
+      ui.motion part's `also=("Licensing",)` link and its tests
 - [ ] ops: ideas inbox, clients, queue, schedules, pins, archives, search,
       stats, digest, export, cleanup, memory page, competitors
 - [ ] the JSON API (`/api/...`) with the same shapes as before
