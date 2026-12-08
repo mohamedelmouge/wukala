@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 288 passed, 1 skipped (about 80s: every
+`python3 -m pytest tests -q` -> 295 passed, 1 skipped (about 80s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -79,7 +79,7 @@ Ported with the same assertions: `test_config.py`, `test_llm.py`,
 `test_testdepth.py`, `test_audit.py`, `test_bench.py`, `test_smoke.py`,
 `test_cove.py`, `test_vote.py`, `test_debate.py`, `test_runmem.py`,
 `test_memcards.py`, `test_buildmem.py`, `test_qa_traceability.py`,
-`test_testpresence.py`, `test_traceability.py`, `test_build_traceability.py`, `test_stubcheck.py`, and
+`test_testpresence.py`, `test_traceability.py`, `test_build_traceability.py`, `test_stubcheck.py`, `test_targeted_verification.py`, and
 the detection/tag/fallback/failure parts of `test_stacks.py`.
 
 Two adaptations, both in the test harness rather than in the assertions:
@@ -176,7 +176,10 @@ yet):
       `wk_runs/gates/dependency_check.py` (named-set policy against the
       design, one targeted repair, `05i-dependency-check.md`); the checklist
       line above was stale
-- [ ] targeted verification
+- [x] targeted verification (`05g`) - batch 15:
+      `wk_runs/gates/targeted_verification.py` with `wk_runs/verifq.py` moved
+      over; localized yes/no questions on bug-prone AST nodes, one repair of
+      the flagged files only
 - [x] QA test depth (`07c`)
 - [x] QA: test presence and traceability (`07a`, `07d`) - batch 12:
       `wk_runs/gates/qa_traceability.py` (every backlog id must be cited in
@@ -374,4 +377,21 @@ Subsystems:
       stub variants, real code never flagged (dunder, abstractmethod, test
       files, broken syntax, JS), one repair that reaches the deliverable, no
       fire on implemented code, and the off switch
+
+### Batch 15 - targeted verification questions (05g)
+
+- [x] `wk_runs/verifq.py` <- `wukala/verifq.py`, moved with one import path
+      change: a stdlib AST walk finds bug-prone nodes (mutable default
+      arguments, bare excepts, `== None`, unclosed files), capped at five
+      questions per build
+- [x] `wk_runs/gates/targeted_verification.py`: the dev answers one localized
+      yes/no question per node, a NO repairs only the files it flagged, and
+      the questions, answers and repaired files land in
+      `05g-targeted-verification.md` (Chain of Targeted Verification
+      Questions, Nguyen et al., arXiv:2405.13932). Zero calls on clean code;
+      registered right after self-refine, as in the original; honours
+      `pipeline.targeted_verification`
+- [x] `tests/test_targeted_verification.py` (7), same assertions as the
+      original, including the M160 guard that a null byte or over-deep
+      nesting skips that file instead of crashing the scan
 
