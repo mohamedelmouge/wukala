@@ -180,3 +180,16 @@ def strip_verdict(text: str) -> str:
 
 def verdict_passed(verdict: str, positive: str) -> bool:
     return verdict.upper().startswith(positive.upper())
+
+
+_CONTRACT_RE = re.compile(r"```contract\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
+
+
+def extract_contract(text: str) -> str:
+    """Pull the API-contract block out of an architect's design (M49).
+
+    Moved from the original pipeline unchanged; the design debate's
+    consensus test and the 04b artifact both read it.
+    """
+    match = _CONTRACT_RE.search(text or "")
+    return match.group(1).strip() if match else ""

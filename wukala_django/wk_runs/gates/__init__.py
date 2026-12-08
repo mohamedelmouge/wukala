@@ -41,6 +41,8 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         test_depth,
         cove,
         verdict_votes,
+        design_debate,
+        api_contract,
     )
 
     for module in (
@@ -64,5 +66,7 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         code_map,
         cove,
         verdict_votes,
+        design_debate,
+        api_contract,
     ):
         module.register(gates, hooks, post_gates)

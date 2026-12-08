@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 241 passed, 1 skipped (about 80s: every
+`python3 -m pytest tests -q` -> 248 passed, 1 skipped (about 80s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -77,8 +77,8 @@ a temp sqlite once, and gives a `db` fixture that wipes the wukala tables.
 Ported with the same assertions: `test_config.py`, `test_llm.py`,
 `test_parse.py`, `test_scholar.py`, `test_market.py`, `test_readme_check.py`,
 `test_testdepth.py`, `test_audit.py`, `test_bench.py`, `test_smoke.py`,
-`test_cove.py`, `test_vote.py`, and the detection/tag/fallback/failure parts
-of `test_stacks.py`.
+`test_cove.py`, `test_vote.py`, `test_debate.py`, and the
+detection/tag/fallback/failure parts of `test_stacks.py`.
 
 Two adaptations, both in the test harness rather than in the assertions:
 `test_audit.py` drives the management command instead of `wukala.cli.main`
@@ -102,7 +102,7 @@ Current state: all nine stages end in the same state, and all ten core
 artifacts (01-research, 02-product, 03-sprint, 04-design, 05-build-log,
 06-review, 07-qa, 08-test-results, 09-client-report-ar, deliverable/README)
 are byte-identical. The command now lists only two extra files the original
-writes: design debate (`04a`) and the memory card (`09`). Everything else it
+writes: the memory card (`09`). Everything else it
 writes - business canvas, code map, decomposition, self-refine, dependency
 check, security steering/checklist, product fit, CoVe review (`06a`), verdict
 votes (`06b`), docstring audit, report grounding, security audit - is written
@@ -116,7 +116,12 @@ the pipeline; `--live` compares with the network on.
 Gates (each one is a file the original engine writes that this one does not
 yet):
 
-- [ ] design debate (`04a-design-debate.md`)
+- [x] design debate (`04a-design-debate.md`) and the API contract
+      (`04b-api-contract.md`) - batch 10: two independent architects, one
+      exchange round, a lead merge, the strict consensus early-stop, and the
+      contract block saved for the frontend team. The stage's own architect
+      call IS architect A's proposal (a pre-hook adds the variant suffix), so
+      the debate costs 5 calls as before, not 6
 - [x] business canvas / investor view (`01a`, `01c`) - batch 4:
       `wk_runs/gates/business_canvas.py` (canvas prompt, MoSCoW tag prompt,
       investor + riskiest-assumption prompt, the local unsourced-number
@@ -251,4 +256,29 @@ Subsystems:
       unanimous (3 samples), because a single sample no longer decides
 - [ ] still open from the review stage: nothing - the two artifacts are now
       byte-identical between the engines
+
+### Batch 10 - design debate (04a) and the API contract (04b)
+
+- [x] `wk_runs/gates/design_debate.py`: proposal A, proposal B, one exchange
+      round each, then the lead's merged design as the stage output; the
+      transcript goes to `04a-design-debate.md` (Du et al., arXiv:2305.14325)
+- [x] consensus early-stop: `designs_agree` demands an identical contract,
+      identical declared interfaces and token Jaccard >= 0.9, so a real
+      divergence keeps the full debate (ReConcile, arXiv:2309.13007). Agreeing
+      at the proposal stage skips both the exchange and the merge; agreeing
+      after the exchange skips only the merge
+- [x] the stage call is architect A: a pre-hook appends the variant suffix to
+      the architect prompt and keeps the plain one in ctx, so no call is
+      wasted (the original replaced the design call with the debate; this
+      costs the same 5 architect calls)
+- [x] `wk_runs/gates/api_contract.py`: the ```contract block becomes
+      `04b-api-contract.md` when the project has a frontend team, else the
+      activity log says the team works from the code map (M49)
+- [x] `wk_core/parse.py`: `extract_contract` moved from the original pipeline
+- [x] `tests/test_debate.py` (7 tests), same assertions: the debate shapes the
+      design and keeps the transcript, `design_debate: false` restores one
+      call, the jaccard basics, the strictness of the agreement test, both
+      consensus paths, and the full debate on disagreement
+- [x] `manage.py parity`: 04a and 04b are now byte-identical too; the only
+      original-only file left is `09-memory-card.md`
 
