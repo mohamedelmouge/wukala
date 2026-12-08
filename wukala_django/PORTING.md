@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 248 passed, 1 skipped (about 80s: every
+`python3 -m pytest tests -q` -> 263 passed, 1 skipped (about 80s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -77,8 +77,9 @@ a temp sqlite once, and gives a `db` fixture that wipes the wukala tables.
 Ported with the same assertions: `test_config.py`, `test_llm.py`,
 `test_parse.py`, `test_scholar.py`, `test_market.py`, `test_readme_check.py`,
 `test_testdepth.py`, `test_audit.py`, `test_bench.py`, `test_smoke.py`,
-`test_cove.py`, `test_vote.py`, `test_debate.py`, and the
-detection/tag/fallback/failure parts of `test_stacks.py`.
+`test_cove.py`, `test_vote.py`, `test_debate.py`, `test_runmem.py`,
+`test_memcards.py`, `test_buildmem.py`, and the detection/tag/fallback/
+failure parts of `test_stacks.py`.
 
 Two adaptations, both in the test harness rather than in the assertions:
 `test_audit.py` drives the management command instead of `wukala.cli.main`
@@ -101,12 +102,12 @@ artifact exists in both with identical content.
 Current state: all nine stages end in the same state, and all ten core
 artifacts (01-research, 02-product, 03-sprint, 04-design, 05-build-log,
 06-review, 07-qa, 08-test-results, 09-client-report-ar, deliverable/README)
-are byte-identical. The command now lists only two extra files the original
-writes: the memory card (`09`). Everything else it
-writes - business canvas, code map, decomposition, self-refine, dependency
-check, security steering/checklist, product fit, CoVe review (`06a`), verdict
-votes (`06b`), docstring audit, report grounding, security audit - is written
-by both engines with the same content.
+are byte-identical, and the extra-artifact list is now EMPTY: every file the
+original engine writes - business canvas, code map, decomposition,
+self-refine, dependency check, security steering/checklist, product fit, CoVe
+review (`06a`), verdict votes (`06b`), design debate (`04a`), API contract
+(`04b`), docstring audit, report grounding, security audit, memory card
+(`09`) - is written by both engines with the same content.
 
 Both engines run with live search off by default so the comparison is about
 the pipeline; `--live` compares with the network on.
@@ -131,7 +132,12 @@ yet):
       `number_grounding` config switches all honoured
 - [x] research sources note + live literature/web search (`scholar`, `market`)
 - [x] open questions and assumptions (`01b`) - clarify
-- [ ] memory: cards, retrieval, `buildmem` (`09-memory-card.md`)
+- [x] memory: cards, retrieval, build-stage retrieval (`09-memory-card.md`) -
+      batch 11: `wk_runs/runmem.py` moved unchanged (tf-idf cosine over past
+      runs' artifacts, cards before raw passages, bounded block), a pre-hook
+      on research/product/sprint/design/build, the build stage querying by
+      idea + stack + design, and the distilled card written at the end of a
+      run; `pipeline.run_memory` and `pipeline.memory_cards` both honoured
 - [x] code map (`05b`) - batch 5: `wk_runs/codemap.py` moved unchanged plus a
       pre-stage hook that adds the map to build/review/qa and writes 05b;
       `pipeline.code_map: false` opts out
@@ -281,4 +287,22 @@ Subsystems:
       consensus paths, and the full debate on disagreement
 - [x] `manage.py parity`: 04a and 04b are now byte-identical too; the only
       original-only file left is `09-memory-card.md`
+
+### Batch 11 - cross-run memory: retrieval and the memory card (09)
+
+- [x] `wk_runs/runmem.py` <- `wukala/runmem.py`, moved unchanged: paragraph
+      chunking, tf-idf cosine over a shared Arabic/Latin vocabulary, at most
+      two passages per artifact, cards before raw passages, and the hard
+      prompt-block cap (Lewis et al., arXiv:2005.11401)
+- [x] `wk_runs/gates/memory.py`: a pre-hook adds the retrieved block to
+      research, product, sprint, design and build (the build query is idea +
+      stack + design text, Voyager's skill library, arXiv:2305.16291), and
+      `write_card` distils the finished run into `09-memory-card.md` with one
+      reporter call (GraphRAG-style, arXiv:2404.16130). A failed card call
+      logs and returns; it never breaks a finished run
+- [x] config defaults: `run_memory: true`, `memory_cards: true`
+- [x] `tests/test_runmem.py` (9), `tests/test_memcards.py` (3),
+      `tests/test_buildmem.py` (3), same assertions as the original
+- [x] `manage.py parity`: no original-only artifacts remain. Every file the
+      original engine writes, this engine writes with the same content
 
