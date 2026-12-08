@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 343 passed, 1 skipped (about 35-80s: every
+`python3 -m pytest tests -q` -> 352 passed, 1 skipped (about 35-80s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -423,4 +423,32 @@ Subsystems:
       to `python -m wukala`, and the pipeline test still checks that rules,
       not copyable source, reach the prompt and that `base_rules: false` turns
       the injection off (verified failing with the switch off)
+
+### Batch 17 - the two build-loop memories (M73 + M51)
+
+- [x] fix-loop stabilizer (M73, "If It's Not Buggy, Don't Fix It",
+      arXiv:2609.10123) in `wk_runs/engine.py`: every build output is
+      fingerprinted by the files it emitted (prose around the fences is
+      ignored, so a reworded but code-identical build counts as identical);
+      two identical consecutive builds mean the loop is stuck and a build
+      equal to the one two rounds ago means it oscillates, so the run fails
+      fast with the reason named in `05l-fix-loop.md` and in the Arabic
+      activity log instead of burning to the round cap. Checked only on a
+      rejection path (review, static gate, failing tests) - the verdict is
+      never weakened
+- [x] reflexion memory (M51, Shinn et al., arXiv:2303.11366): after a
+      rejected review, static-gate errors or failing tests the dev role
+      writes 2-4 lessons into `05c-reflections.md`, and every later build
+      attempt reads ALL of them ("LESSONS FROM YOUR TEAM'S PREVIOUS FAILED
+      ATTEMPTS"). Advisory: a failed reflection call never breaks the run,
+      and the happy path pays no extra call
+- [x] the failing-tests branch now honours the fix-round cap like the
+      original (`static_gate.MAX_FIX_ROUNDS`, Arabic "الاختبارات لسه فاشلة
+      بعد أقصى عدد محاولات إصلاح"), which the Django loop was missing - it
+      used to loop back to the dev with no bound
+- [x] `tests/test_fixloop_stabilizer.py` (6) and `tests/test_reflexion.py`
+      (3), original assertions kept, including the two that pin the round
+      cap and the stabilizer apart; `test_engine.py`'s round-cap test now
+      evolves the build cosmetically so it still tests the cap, not the
+      stabilizer
 

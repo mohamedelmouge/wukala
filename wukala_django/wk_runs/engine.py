@@ -22,6 +22,7 @@ are being ported batch by batch; PORTING.md tracks which ones are in.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import time
@@ -72,6 +73,8 @@ ARTIFACT_NAMES: Dict[str, str] = {
 }
 BUILD_ARTIFACT = "05-build-log.md"
 TEST_LOG_FILE = "08-test-results.txt"
+REFLECTIONS_FILE = "05c-reflections.md"
+FIX_LOOP_FILE = "05l-fix-loop.md"
 
 STAGE_TITLES_AR: Dict[str, str] = {
     "research": "البحث",
@@ -246,6 +249,7 @@ class Pipeline:
     def _execute(self, run: Run) -> Run:
         review_round = 0
         fix_round = 0
+        build_hashes: List[str] = []
         idx = self._next_stage_index(run)
         while idx < len(STAGES):
             if (run.dir / "CANCEL").exists():
@@ -279,6 +283,7 @@ class Pipeline:
                 self._snapshot_previous_build(run)
                 self._write_code_files(run, output, fallback=True)
                 artifact = self._save_artifact(run, stage, BUILD_ARTIFACT, output)
+                build_hashes.append(self._build_fingerprint(output))
             elif stage == "qa":
                 self._write_code_files(run, output)
                 artifact = self._save_artifact(run, stage, ARTIFACT_NAMES["qa"], output)
@@ -312,6 +317,9 @@ class Pipeline:
             self._activity(run, f"خلص: {STAGE_TITLES_AR[stage]} {dur}".strip())
 
             if stage == "review" and not verdict_passed(verdict, "APPROVED"):
+                stuck = self._fix_loop_stuck(build_hashes)
+                if stuck:
+                    return self._fail_stuck_loop(run, build_hashes, stuck)
                 review_round += 1
                 if review_round > self.config.max_review_rounds:
                     run.status = "failed"
@@ -327,6 +335,7 @@ class Pipeline:
                 self.progress(
                     f"review requested changes (round {review_round}); back to the dev"
                 )
+                self._reflect(run, "المراجعة", output)
                 idx = STAGES.index(("build", "dev"))
                 continue
             if stage == "review" and review_round:
@@ -334,6 +343,9 @@ class Pipeline:
             if stage == "qa" and static_gate.static_gate_on(self.config):
                 errors, _findings = static_gate.run_after_qa(self, run)
                 if errors:
+                    stuck = self._fix_loop_stuck(build_hashes)
+                    if stuck:
+                        return self._fail_stuck_loop(run, build_hashes, stuck)
                     fix_round += 1
                     if fix_round > static_gate.MAX_FIX_ROUNDS:
                         run.status = "failed"
@@ -356,6 +368,13 @@ class Pipeline:
                         f"static analysis found interface errors (fix round "
                         f"{fix_round}); back to the dev"
                     )
+                    gate_path = run.dir / "07b-static-gate.md"
+                    gate_text = (
+                        gate_path.read_text(encoding="utf-8")
+                        if gate_path.exists()
+                        else ""
+                    )
+                    self._reflect(run, "البوابة الساكنة", gate_text)
                     idx = STAGES.index(("build", "dev"))
                     continue
             if stage == "qa":
@@ -368,9 +387,30 @@ class Pipeline:
                     fh.write(log)
                     fh.write("\n")
                 if outcome == "failed":
+                    stuck = self._fix_loop_stuck(build_hashes)
+                    if stuck:
+                        return self._fail_stuck_loop(run, build_hashes, stuck)
+                    fix_round += 1
+                    if fix_round > static_gate.MAX_FIX_ROUNDS:
+                        run.status = "failed"
+                        run.save(update_fields=["status"])
+                        self._activity(
+                            run,
+                            "فشلت التشغيلة: الاختبارات لسه فاشلة بعد أقصى عدد "
+                            "محاولات إصلاح",
+                        )
+                        self.progress(
+                            "automated tests still failing after max fix rounds; "
+                            "run failed"
+                        )
+                        return run
                     self._activity(
                         run, "الاختبارات فشلت - رجوع للمطور"
                     )
+                    self.progress(
+                        f"automated tests failed (fix round {fix_round}); back to the dev"
+                    )
+                    self._reflect(run, "الاختبارات الآلية", log[-2000:])
                     idx = STAGES.index(("build", "dev"))
                     continue
                 if outcome == "passed":
@@ -423,6 +463,20 @@ class Pipeline:
                 }
             )
         if stage == "build":
+            refl_path = run.dir / REFLECTIONS_FILE
+            if refl_path.exists():
+                lessons = refl_path.read_text(encoding="utf-8").strip()
+                if lessons:
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "LESSONS FROM YOUR TEAM'S PREVIOUS FAILED ATTEMPTS "
+                                "- these mistakes were already made; do NOT repeat "
+                                "them (Reflexion memory):\n" + lessons
+                            ),
+                        }
+                    )
             review = self._artifact_text(run, "review")
             if review:
                 messages.append(
@@ -688,6 +742,123 @@ class Pipeline:
             shutil.copytree(deliverable_dir, snap)
         except OSError:
             pass
+
+    @staticmethod
+    def _build_fingerprint(output: str) -> str:
+        """Content hash of the files a build emitted (M73). Prose around the
+        code fences is ignored, so a reworded but code-identical build counts
+        as identical."""
+        files = sorted(
+            (path, hashlib.sha256(text.encode("utf-8")).hexdigest())
+            for path, text in extract_files(output)
+        )
+        if not files:
+            return hashlib.sha256(output.encode("utf-8")).hexdigest()
+        return hashlib.sha256(repr(files).encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _fix_loop_stuck(build_hashes: List[str]) -> Optional[str]:
+        """Pseudo-bug-fixing detection ("If It's Not Buggy, Don't Fix It",
+        Wang-Lin et al., arXiv:2609.10123 - M73): two identical consecutive
+        builds mean the loop is stuck; a build equal to the one two rounds ago
+        means it is oscillating. Either way the remaining rounds cannot
+        converge, so the run stops early instead of burning to the round cap.
+        Returns "identical" / "oscillating" or None."""
+        if len(build_hashes) >= 2 and build_hashes[-1] == build_hashes[-2]:
+            return "identical"
+        if len(build_hashes) >= 3 and build_hashes[-1] == build_hashes[-3]:
+            return "oscillating"
+        return None
+
+    def _fail_stuck_loop(
+        self, run: Run, build_hashes: List[str], stuck: str
+    ) -> Run:
+        """Fail a run whose rejected build repeats an earlier one (M73).
+        Checked only on a rejection, never on an approval path: the verdict is
+        never weakened - the loop was already failing, it just fails now with
+        the reason named instead of at the round cap."""
+        run.status = "failed"
+        run.save(update_fields=["status"])
+        reason_ar = (
+            "المطور بيعيد نفس الكود حرفياً"
+            if stuck == "identical"
+            else "المطور بيرجع لكود كتبه قبل كده"
+        )
+        self._activity(
+            run,
+            "فشلت التشغيلة: حلقة الإصلاح بتلف في مكانها - "
+            + reason_ar
+            + ". وقفنا بدري بدل ما نحرق باقي الجولات "
+            "(pseudo-bug-fixing, arXiv:2609.10123)",
+        )
+        self.progress(
+            f"fix loop {stuck}: stopping early "
+            "(pseudo-bug-fixing cycle, arXiv:2609.10123); run failed"
+        )
+        short = [h[:8] for h in build_hashes]
+        self._save_artifact(
+            run,
+            "build",
+            FIX_LOOP_FILE,
+            "# Fix-loop stabilizer (arXiv:2609.10123)\n\n"
+            f"Stopped: {stuck}\n"
+            f"Builds observed: {len(build_hashes)}\n"
+            f"Fingerprints: {', '.join(short)}\n\n"
+            "حلقة الإصلاح وقفت بدري: "
+            + reason_ar
+            + ". الجولات الباقية كانت هتكرر نفس النتيجة، "
+            "والتشغيلة فشلت بصراحة بدل ما تحرق وقت.",
+        )
+        return run
+
+    def _reflect(self, run: Run, kind: str, signal: str) -> None:
+        """Verbal self-reflection after a failed attempt (Reflexion, Shinn
+        et al., arXiv:2303.11366 - M51): distill 2-4 concrete lessons and
+        append them to the run's reflection memory. Every later build attempt
+        reads ALL accumulated lessons, so a mistake made once is not repeated
+        in the next round. A failed reflection call never breaks the run."""
+        try:
+            model = self.config.model_for("dev")
+            temperature = self.config.temperature_for("dev")
+            path = run.dir / REFLECTIONS_FILE
+            prior = path.read_text(encoding="utf-8") if path.exists() else ""
+            messages: List[Message] = [
+                {
+                    "role": "system",
+                    "content": (
+                        ROLE_BY_KEY["dev"].system_prompt
+                        + " You are now the team's self-reflection. Read why the "
+                        "last attempt failed and write 2-4 SHORT bullet lessons "
+                        "for the next attempt: what concretely went wrong and "
+                        "what to do differently. Name exact files and "
+                        "interfaces. No apologies, no restating the task."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"SELF-REFLECTION REQUEST. The last attempt failed at: {kind}.\n"
+                        f"FAILURE SIGNAL (truncated):\n{signal[:2000]}\n\n"
+                        + (f"LESSONS ALREADY RECORDED:\n{prior}\n\n" if prior else "")
+                        + "Write ONLY the new lessons, each starting with '- '."
+                    ),
+                },
+            ]
+            text, _ = self._chat_with_fallback(run, "dev", model, messages, temperature)
+            lessons = "\n".join(
+                line for line in text.splitlines() if line.strip().startswith("-")
+            ).strip() or text.strip()[:600]
+            stamp = time.strftime("%H:%M:%S")
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(f"\n## {stamp} - {kind}\n{lessons}\n")
+            count = lessons.count("\n-") + (1 if lessons.startswith("-") else 0)
+            self._activity(
+                run,
+                f"تأمل ذاتي: {count} دروس اتسجلت من فشل «{kind}» - "
+                "المحاولة الجاية هتقراهم قبل ما تبني",
+            )
+        except Exception:  # noqa: BLE001 - reflection is advisory
+            self.progress("self-reflection call failed; continuing without it")
 
     def _save_artifact(self, run: Run, stage: str, name: str, content: str) -> str:
         path = run.dir / name

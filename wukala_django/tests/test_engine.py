@@ -64,10 +64,21 @@ def test_cancel_file_stops_the_run(tmp_path, settings, db):
 
 
 def test_review_rejection_loops_back_to_the_dev_and_fails_after_max_rounds(tmp_path, settings, db):
+    builds = []
+
     class RejectingReviewer(MockLLM):
         def _default_response(self, system, messages):
             if "Role key: reviewer" in system:
                 return "Not good enough.\n\nVerdict: CHANGES REQUESTED: fix the entry point"
+            if "Role key: dev" in system:
+                # evolve cosmetically but never fix: the round cap, not the
+                # fix-loop stabilizer (M73), is what stops this run
+                builds.append(1)
+                return (
+                    "```path:main.py\n"
+                    f"def main():\n    print('attempt {len(builds)}')\n"
+                    "```\n"
+                )
             return MockLLM._default_response(system, messages)
 
     pipe = make_pipeline(
