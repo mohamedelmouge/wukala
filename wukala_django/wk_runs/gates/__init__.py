@@ -44,6 +44,8 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         design_debate,
         api_contract,
         memory,
+        qa_traceability,
+        qa_test_presence,
     )
 
     for module in (
@@ -51,6 +53,8 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         readme_check,
         research_sources,
         clarify,
+        qa_traceability,
+        qa_test_presence,
         test_depth,
         report_grounding,
         security_audit,

@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 263 passed, 1 skipped (about 80s: every
+`python3 -m pytest tests -q` -> 272 passed, 1 skipped (about 80s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -78,8 +78,9 @@ Ported with the same assertions: `test_config.py`, `test_llm.py`,
 `test_parse.py`, `test_scholar.py`, `test_market.py`, `test_readme_check.py`,
 `test_testdepth.py`, `test_audit.py`, `test_bench.py`, `test_smoke.py`,
 `test_cove.py`, `test_vote.py`, `test_debate.py`, `test_runmem.py`,
-`test_memcards.py`, `test_buildmem.py`, and the detection/tag/fallback/
-failure parts of `test_stacks.py`.
+`test_memcards.py`, `test_buildmem.py`, `test_qa_traceability.py`,
+`test_testpresence.py`, and the detection/tag/fallback/failure parts of
+`test_stacks.py`.
 
 Two adaptations, both in the test harness rather than in the assertions:
 `test_audit.py` drives the management command instead of `wukala.cli.main`
@@ -167,7 +168,14 @@ yet):
       original did
 - [ ] dependency check, traceability, targeted verification, stub check (`05i`, ...)
 - [x] QA test depth (`07c`)
-- [ ] QA: test presence, metamorphic, traceability (`07a`)
+- [x] QA: test presence and traceability (`07a`, `07d`) - batch 12:
+      `wk_runs/gates/qa_traceability.py` (every backlog id must be cited in
+      the QA's TEST TRACEABILITY section, one targeted revision when it is
+      not, zero calls when it is; Yang et al., arXiv:2505.02015) and
+      `wk_runs/gates/qa_test_presence.py` (a verdict with no test file at all
+      gets one bounded repair; Petrovic et al., arXiv:2102.11378). Both
+      registered before the test-depth gate, as in the original. Still open:
+      the metamorphic check
 - [x] review: chain-of-verification, verdict votes (`06a`, `06b`) -
       batch 9: `wk_runs/gates/{cove,verdict,verdict_votes}.py`. The reviewer
       drafts, plans verification questions, answers them from the code, and
@@ -305,4 +313,23 @@ Subsystems:
       `tests/test_buildmem.py` (3), same assertions as the original
 - [x] `manage.py parity`: no original-only artifacts remain. Every file the
       original engine writes, this engine writes with the same content
+
+### Batch 12 - QA gates: test presence (07d) and traceability (07a)
+
+- [x] `wk_runs/gates/qa_traceability.py`: `backlog_ids` reads the tagged
+      stories from the sprint backlog, `qa_trace_ids` reads only the ids
+      between the TEST TRACEABILITY marker and the Verdict line; missing
+      coverage costs one QA revision, complete coverage costs zero calls, and
+      the outcome lands in `07a-qa-traceability.md`. A run is never blocked
+- [x] `wk_runs/gates/qa_test_presence.py`: when the QA output carries files
+      but no test file, one bounded repair writes real tests and the file
+      blocks are spliced back so the Verdict line survives; `07d-test-presence.md`
+      records what happened. Zero calls when tests exist
+- [x] `wk_core/parse.py`: `has_test_file` + `TEST_FILE_RE` moved over (py, js,
+      ts, go test naming)
+- [x] both switches honoured: `pipeline.traceability`, `pipeline.test_presence`
+- [x] `tests/test_qa_traceability.py` (4), `tests/test_testpresence.py` (5),
+      same assertions as the original
+- [x] registration order matches the original: traceability, then presence,
+      then test depth
 

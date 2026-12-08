@@ -193,3 +193,17 @@ def extract_contract(text: str) -> str:
     """
     match = _CONTRACT_RE.search(text or "")
     return match.group(1).strip() if match else ""
+
+
+TEST_FILE_RE = re.compile(
+    r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.test\.(js|jsx|ts|tsx)"
+    r"|[^/]*\.spec\.(js|jsx|ts|tsx)|[^/]*_test\.go)$"
+)
+
+
+def has_test_file(files) -> bool:
+    """True when any (path, body) pair is a test file."""
+    for path, _ in files:
+        if TEST_FILE_RE.search(str(path).replace("\\", "/")):
+            return True
+    return False
