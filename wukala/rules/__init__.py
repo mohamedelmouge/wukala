@@ -643,7 +643,8 @@ PARTS: Tuple[Part, ...] = (
         r"(?i)obfuscat|anti.?reverse|reverse.?engineer|code protection|"
         r"protect (?:the|my|our) (?:code|build|app|binary)|tamper.?proof|"
         r"activation key|product key|hardening|"
-        r"حماية (?:ال)?كود|تشفير الكود|منع النسخ|مفتاح تنشيط|إخفاء الكود|"
+        r"حماية (?:ال)?كود|تشفير الكود|منع (?:ال)?نسخ|محمي(?:ة)? من النسخ|"
+        r"مفتاح تنشيط|إخفاء الكود|"
         r"هندسة عكسية",
     ),
     Part(
