@@ -9,7 +9,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from wk_runs.db import ensure_schema, schema_ready
+from tests.test_parity import _have_old_engine
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -19,6 +22,10 @@ def test_schema_is_ready_and_ensure_is_a_noop(db):
     assert ensure_schema() is False
 
 
+@pytest.mark.skipif(
+    not _have_old_engine(),
+    reason="the original wukala package is not next to this project",
+)
 def test_parity_migrates_a_fresh_database(tmp_path):
     db_file = tmp_path / "fresh.sqlite3"
     env = dict(os.environ)
