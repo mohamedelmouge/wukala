@@ -386,6 +386,9 @@ class Pipeline:
         run.status = "done"
         run.save(update_fields=["status"])
         self._activity(run, "التشغيلة خلصت بنجاح 🎉")
+        from .gates import memory as _memory
+
+        _memory.write_card(self, run)
         self.progress(f"done -> {run.dir / 'deliverable'}")
         return run
 

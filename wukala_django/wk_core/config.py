@@ -68,6 +68,10 @@ DEFAULTS: Dict[str, Any] = {
         # The gating verdict is sampled N times and the majority wins
         # (1..5, kept odd; 1 restores the single guided call).
         "verdict_votes": 3,
+        # Cross-run agency memory: retrieved passages from past runs in the
+        # early stages, and a distilled memory card at the end of a run.
+        "run_memory": True,
+        "memory_cards": True,
         "max_retries": 2,
         "request_timeout": None,
         # Executing AI-generated tests means running AI-generated code.
