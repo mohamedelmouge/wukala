@@ -126,7 +126,13 @@ yet):
 - [x] code map (`05b`) - batch 5: `wk_runs/codemap.py` moved unchanged plus a
       pre-stage hook that adds the map to build/review/qa and writes 05b;
       `pipeline.code_map: false` opts out
-- [ ] task decomposition (`05d`)
+- [x] task decomposition (`05d`) - batch 6: one scrum-master call per run,
+      the plan saved and reused on every build attempt (fix rounds included).
+      The original's `test_plan_is_reused_across_fix_rounds` forced the
+      second attempt with three verdict votes per round; that test is ported
+      with a single-verdict rejection instead, because self-consistency
+      voting (06b) is not ported yet - the assertion it makes (one
+      decomposition across two build attempts) is unchanged
 - [x] build self-refine (`05e`) - batch 5: the guided critique schema, the
       no-problems path skipping the rewrite, the prose fallback; registered
       after the draft gate, as before. One original test is skipped rather than
