@@ -171,6 +171,29 @@ yet):
 - [ ] parallel dev team (`dev_count`), candidate competition, role rosters
 - [ ] resume/state details: `10-live.json` parity, stage timing parity
 
+### Batch 8 (M164) - hosted providers (NVIDIA NIM)
+
+- [x] `wk_core/providers.py`: provider table (built-in `nvidia`, extendable
+      from the config's `providers` section), `<provider>:<model>` routing
+      that never mistakes an Ollama `name:tag` for a provider,
+      `ProviderClient` (key from an env var name only, https-or-loopback,
+      sliding-window rate limiter, `Retry-After`, backoff retries, clear
+      missing-key / rejected-key / quota / unknown-model errors) and
+      `ProviderRouter` (local by default, `remote:` still handled, consent
+      gate reused from `wk_core/remote.py`)
+- [x] `wk_runs/services.py:build_llm` now wraps the local client with the
+      router - the `remote:` prefix was never wired into the Django engine
+      before this batch; a config with no `providers` and no `remote.base_url`
+      gets the plain client back unchanged
+- [x] `wukala_provider` command: `list`, `check <name>`, `enable`
+- [x] `wukala_doctor`: provider lines (base_url, key presence, rpm, roles)
+      and provider-prefixed models are no longer reported as "not pulled"
+- [x] `tests/test_providers.py` (21 tests): naming, routing, consent,
+      per-role selection, key handling, limiter, 429/Retry-After, 401, 404,
+      timeout, a real loopback round trip, doctor lines, `build_llm` wiring,
+      and the engine still logging a fallback when the provider fails
+- [ ] the original 645 tests: still ported file by file (see the list below)
+
 Subsystems:
 
 - [x] `audit` (M161) as a management command + its tests

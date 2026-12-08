@@ -43,6 +43,13 @@ DEFAULTS: Dict[str, Any] = {
     # unreachable, model missing, out of memory). Per-role override:
     # "roles": {"dev": {"fallbacks": ["qwen2.5-coder:0.5b"]}}
     "fallbacks": [],
+    # Hosted providers, used only when a role's model is written as
+    # "<provider>:<model>" (M164). Empty = local Ollama only, exactly as
+    # before. The key is never stored here - only the NAME of the environment
+    # variable that holds it:
+    # "providers": {"nvidia": {"base_url": "https://integrate.api.nvidia.com/v1",
+    #                          "api_key_env": "NVIDIA_API_KEY", "rpm": 40}}
+    "providers": {},
     "notifications": {
         # POST a JSON summary to this URL when a run reaches a final state.
         # Empty = off. The URL must be plain http(s); delivery never blocks

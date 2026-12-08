@@ -13,6 +13,7 @@ from django.core.management.base import BaseCommand
 
 from wk_core.config import load_config
 from wk_core.llm import LLMError, OpenAICompatibleClient
+from wk_core.providers import provider_lines, provider_table, split_model
 from wk_core.remote import doctor_lines
 from wk_teams.roles import ROLES
 
@@ -26,6 +27,8 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         config = load_config(opts["config_path"] or settings.WUKALA_CONFIG or None)
         for line in doctor_lines(config, ROLES):
+            self.stdout.write(line)
+        for line in provider_lines(config, ROLES):
             self.stdout.write(line)
         client = OpenAICompatibleClient(config.base_url, api_key=config.api_key)
         try:
@@ -41,6 +44,7 @@ class Command(BaseCommand):
             for r in ROLES
             if config.model_for(r.key) not in models
             and not config.model_for(r.key).startswith("remote:")
+            and not split_model(config.model_for(r.key), provider_table(config))[0]
         ]
         if missing and models:
             self.stdout.write(

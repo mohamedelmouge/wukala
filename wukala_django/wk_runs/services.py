@@ -13,6 +13,7 @@ from django.conf import settings
 
 from wk_core.config import load_config
 from wk_core.llm import MockLLM, OpenAICompatibleClient
+from wk_core.providers import build_router
 
 from .engine import Pipeline
 from .models import Run
@@ -24,7 +25,11 @@ def build_llm(provider: str):
     if provider == "mock":
         return MockLLM()
     config = load_config(settings.WUKALA_CONFIG or None)
-    return OpenAICompatibleClient(config.base_url, api_key=config.api_key)
+    local = OpenAICompatibleClient(config.base_url, api_key=config.api_key)
+    # A config with no "providers" section and no "remote" base_url gets the
+    # plain local client back, so existing Ollama setups behave exactly as
+    # before (M164).
+    return build_router(config, local)
 
 
 def make_pipeline(provider: str = "openai", progress=None) -> Pipeline:
