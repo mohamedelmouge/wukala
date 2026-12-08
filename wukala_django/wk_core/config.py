@@ -65,6 +65,9 @@ DEFAULTS: Dict[str, Any] = {
         # The reviewer verifies its own factual claims against the code
         # before the verdict (4 review calls instead of 1 per round).
         "review_verification": True,
+        # The gating verdict is sampled N times and the majority wins
+        # (1..5, kept odd; 1 restores the single guided call).
+        "verdict_votes": 3,
         "max_retries": 2,
         "request_timeout": None,
         # Executing AI-generated tests means running AI-generated code.

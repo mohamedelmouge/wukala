@@ -55,13 +55,15 @@ def test_decomposition_can_be_disabled(tmp_path, db):
 
 def test_plan_is_reused_across_fix_rounds(tmp_path, db):
     # a review rejection forces a second build attempt; the scrum master must
-    # decompose only once and the saved plan is reused.
-    # (Adapted from the original, which forced the second attempt with three
-    # verdict votes per round - self-consistency voting is not ported yet.)
-    verdicts = iter(["CHANGES REQUESTED", "APPROVED"])
+    # decompose only once and the saved plan is reused. The rejection has to be
+    # unanimous now that the verdict is voted on (self-consistency, M57).
+    verdicts = iter(["CHANGES REQUESTED"] * 3 + ["APPROVED"] * 3)
 
     def responder(system, messages):
-        if re.search(r"Role key:\s*reviewer\b", system):
+        user_text = "\n".join(m["content"] for m in messages if m["role"] == "user")
+        # only the gating revise call is voted on; the CoVE draft, questions and
+        # answers calls must not eat a verdict from the iterator
+        if re.search(r"Role key:\s*reviewer\b", system) and "VERIFICATION RESULTS" in user_text:
             return "Reviewed.\n\nVerdict: " + next(verdicts, "APPROVED")
         return MockLLM._default_response(system, messages)
 

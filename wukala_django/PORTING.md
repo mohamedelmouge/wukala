@@ -68,14 +68,17 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 119 passed.
+`python3 -m pytest tests -q` -> 241 passed, 1 skipped (about 80s: every
+review round now runs the CoVE calls and the verdict vote, as the original
+does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
 a temp sqlite once, and gives a `db` fixture that wipes the wukala tables.
 
 Ported with the same assertions: `test_config.py`, `test_llm.py`,
 `test_parse.py`, `test_scholar.py`, `test_market.py`, `test_readme_check.py`,
-`test_testdepth.py`, `test_audit.py`, `test_bench.py`, `test_smoke.py`, and
-the detection/tag/fallback/failure parts of `test_stacks.py`.
+`test_testdepth.py`, `test_audit.py`, `test_bench.py`, `test_smoke.py`,
+`test_cove.py`, `test_vote.py`, and the detection/tag/fallback/failure parts
+of `test_stacks.py`.
 
 Two adaptations, both in the test harness rather than in the assertions:
 `test_audit.py` drives the management command instead of `wukala.cli.main`
@@ -98,11 +101,12 @@ artifact exists in both with identical content.
 Current state: all nine stages end in the same state, and all ten core
 artifacts (01-research, 02-product, 03-sprint, 04-design, 05-build-log,
 06-review, 07-qa, 08-test-results, 09-client-report-ar, deliverable/README)
-are byte-identical. The command still lists the 16 extra files the original
-writes (design debate, business canvas, code map, decomposition,
-self-refine, dependency check, security steering/checklist, product fit,
-CoVe review, verdict votes, docstring audit, memory card, report grounding,
-security audit) - those are the open gate ports below.
+are byte-identical. The command now lists only two extra files the original
+writes: design debate (`04a`) and the memory card (`09`). Everything else it
+writes - business canvas, code map, decomposition, self-refine, dependency
+check, security steering/checklist, product fit, CoVe review (`06a`), verdict
+votes (`06b`), docstring audit, report grounding, security audit - is written
+by both engines with the same content.
 
 Both engines run with live search off by default so the comparison is about
 the pipeline; `--live` compares with the network on.
@@ -130,9 +134,8 @@ yet):
       the plan saved and reused on every build attempt (fix rounds included).
       The original's `test_plan_is_reused_across_fix_rounds` forced the
       second attempt with three verdict votes per round; that test is ported
-      with a single-verdict rejection instead, because self-consistency
-      voting (06b) is not ported yet - the assertion it makes (one
-      decomposition across two build attempts) is unchanged
+      unchanged now that the vote is in (batch 9), with the rejection made
+      unanimous so the majority actually rejects
 - [x] build self-refine (`05e`) - batch 5: the guided critique schema, the
       no-problems path skipping the rewrite, the prose fallback; registered
       after the draft gate, as before. One original test is skipped rather than
@@ -154,7 +157,14 @@ yet):
 - [ ] dependency check, traceability, targeted verification, stub check (`05i`, ...)
 - [x] QA test depth (`07c`)
 - [ ] QA: test presence, metamorphic, traceability (`07a`)
-- [ ] review: chain-of-verification, verdict votes (`06a`, `06b`)
+- [x] review: chain-of-verification, verdict votes (`06a`, `06b`) -
+      batch 9: `wk_runs/gates/{cove,verdict,verdict_votes}.py`. The reviewer
+      drafts, plans verification questions, answers them from the code, and
+      the corrected review is the stage artifact; the final call is sampled
+      `pipeline.verdict_votes` times (default 3, 1..5, kept odd) at 0.7 and
+      the majority verdict gates the build, with early stopping once the
+      remaining samples cannot change it. `pipeline.review_verification:
+      false` opts out of both (the original tied the vote to the CoVE path)
 - [x] README link check (`08a`) - feeds the report's known gaps
 - [x] product fit, docstring audit, a11y audit (`05p`, `08b`, `08c`) -
       batch 4: `wk_runs/gates/{product_fit,docstring_audit,a11y_audit}.py`
@@ -212,3 +222,33 @@ Subsystems:
       commands, so the commands he runs today keep working
 - [ ] the original 645 tests: ported file by file, with a written reason for
       any that cannot be ported
+
+### Batch 9 - review: chain-of-verification + verdict votes (06a, 06b)
+
+- [x] `wk_runs/gates/cove.py`: the draft review is followed by a
+      "VERIFICATION PLANNING" call, an independent fact-checking call that
+      answers each question from the code (a separate system prompt, so it
+      cannot just re-agree with the review), and the revise messages; the
+      whole Q&A trail is written to `06a-review-verification.md`
+- [x] `wk_runs/gates/verdict_votes.py`: the gating verdict is sampled
+      `pipeline.verdict_votes` times (default 3, clamped 1..5, kept odd) at
+      `VOTE_TEMPERATURE` = 0.7, the majority wins, and sampling stops once
+      the unsampled votes cannot change the majority (ESC). Tally and every
+      sample go to `06b-verdict-votes.md`; the Arabic activity line says how
+      many samples ran and whether ESC fired. `verdict_votes: 1` restores the
+      single guided call and writes no 06b, as before
+- [x] `wk_runs/gates/verdict.py`: the guided `VERDICT_SCHEMA`
+      (APPROVED / CHANGES REQUESTED + feedback), the guided suffix, and the
+      prose fallback when a server rejects `response_format`
+- [x] both switches added to the default config: `review_verification: true`
+      and `verdict_votes: 3`
+- [x] `tests/test_cove.py` (2 tests) and `tests/test_vote.py` (6 tests),
+      same assertions as the original: the verified review overrides a wrong
+      draft, the trail is auditable, the vote beats one noisy sample, a
+      majority rejection sends the build back, ESC stops at two agreeing
+      samples / still takes the third on a split / scales to five votes
+- [x] `tests/test_decomp.py`: the rejection in the plan-reuse test is now
+      unanimous (3 samples), because a single sample no longer decides
+- [ ] still open from the review stage: nothing - the two artifacts are now
+      byte-identical between the engines
+
