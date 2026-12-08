@@ -172,7 +172,11 @@ yet):
 - [x] stub check (`05n`) - batch 14: `wk_runs/gates/stub_check.py`, the
       local AST scan for empty bodies with one bounded dev repair, registered
       last in the build chain
-- [ ] dependency check (`05i`), targeted verification
+- [x] dependency check (`05i`) - ported in an earlier batch as
+      `wk_runs/gates/dependency_check.py` (named-set policy against the
+      design, one targeted repair, `05i-dependency-check.md`); the checklist
+      line above was stale
+- [ ] targeted verification
 - [x] QA test depth (`07c`)
 - [x] QA: test presence and traceability (`07a`, `07d`) - batch 12:
       `wk_runs/gates/qa_traceability.py` (every backlog id must be cited in
