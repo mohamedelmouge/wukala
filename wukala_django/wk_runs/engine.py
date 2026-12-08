@@ -613,6 +613,23 @@ class Pipeline:
             listing = self._deliverable_listing(run)
             if listing:
                 parts.append("CURRENT DELIVERABLE FILES:\n" + listing)
+        if upto == "report":
+            # the client report summarizes the security posture too
+            sec = []
+            for name in (
+                "05o-security-checklist.md",
+                "05k-security-steering.md",
+                "11-security-audit.md",
+            ):
+                sec_path = run.dir / name
+                if sec_path.exists():
+                    # the audit report can be long; the report needs its summary
+                    sec.append(sec_path.read_text(encoding="utf-8")[:2500])
+            if sec:
+                parts.append(
+                    "SECURITY GATE RESULTS (summarize briefly in Arabic in the "
+                    "client report):\n" + "\n\n".join(sec)
+                )
         return "\n\n".join(parts)
 
     def _artifact_text(self, run: Run, stage: str) -> str:

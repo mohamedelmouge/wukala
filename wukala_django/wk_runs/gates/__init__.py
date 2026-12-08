@@ -28,6 +28,8 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         dependency_check,
         docstring_audit,
         product_fit,
+        security_checklist,
+        security_steering,
         self_refine,
         task_decomposition,
         readme_check,
@@ -55,6 +57,8 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         a11y_audit,
         task_decomposition,
         dependency_check,
+        security_steering,
+        security_checklist,
         code_map,
     ):
         module.register(gates, hooks, post_gates)

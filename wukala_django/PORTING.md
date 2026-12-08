@@ -145,7 +145,12 @@ yet):
       analysis on the draft (bounded redraft, never fails a run) and after
       QA (errors send the run back to the dev, findings fed to the build
       prompt, `MAX_FIX_ROUNDS` = 3); `pipeline.static_gate: false` opts out
-- [ ] security checklist / steering / security audit (`05k`, `05o`, `11-*`)
+- [x] security steering + checklist (`05k`, `05o`) - batch 7: the local
+      analyzer (eval/exec, os.system, pickle, yaml.load, shell=True,
+      verify=False, JS eval) with one steering call, and Mohamed's 7-point
+      OWASP posture scan with one bounded repair and its Arabic summary. The
+      report stage's context now carries the security gate results too, as the
+      original did
 - [ ] dependency check, traceability, targeted verification, stub check (`05i`, ...)
 - [x] QA test depth (`07c`)
 - [ ] QA: test presence, metamorphic, traceability (`07a`)
