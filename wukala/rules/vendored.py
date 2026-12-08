@@ -213,6 +213,7 @@ class Tool:
     license: str
     vendored: bool
     why_not_vendored: str = ""
+    opt_in: bool = False   # runs only on one delivery, after an explicit yes
 
 
 TOOLS: Tuple[Tool, ...] = (
@@ -248,6 +249,22 @@ TOOLS: Tuple[Tool, ...] = (
         "MIT", False,
         "Thousands of files: a reference to browse, not text to paste into a "
         "prompt.",
+    ),
+    Tool(
+        "bla", "BLA - Blind LLM Agents", "cli + mcp",
+        "Counter-REA defence for a build you are shipping: injects inert decoy "
+        "code, opaque predicates, honey source maps and canary metadata so an "
+        "automated reverse-engineering agent burns its context on the wrong "
+        "answers. Hardened functions run extra code on every call and the "
+        "artifact can grow many times over, so it changes what the client "
+        "receives.",
+        "npx -y bla-agents@3.8.1 harden . --dry-run  (then harden ., then "
+        "harden . --apply; harden . --restore undoes it)",
+        "MIT", False,
+        "It is a program, and its own agent skill would tell a model to run "
+        "it by itself. Protection is a change to the delivered product, so it "
+        "stays a rule plus a human decision, never a vendored instruction.",
+        opt_in=True,
     ),
     Tool(
         "free-for-dev", "free-for.dev", "list",
@@ -409,8 +426,9 @@ def index_text() -> str:
     for tool in TOOLS:
         vend = "vendored" if tool.vendored else "link only"
         extra = f" | why not: {tool.why_not_vendored}" if tool.why_not_vendored else ""
+        gate = " | OFF by default: per-delivery opt-in" if tool.opt_in else ""
         lines.append(
             f"- [{tool.id}] {tool.name} ({tool.kind}, {tool.license}, {vend}): "
-            f"{tool.what} | reach: {tool.reach}{extra}"
+            f"{tool.what} | reach: {tool.reach}{gate}{extra}"
         )
     return "\n".join(lines)

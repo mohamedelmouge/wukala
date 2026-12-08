@@ -515,6 +515,34 @@ RULES: Tuple[Rule, ...] = (
         "the README or a CREDITS file names each source, its license and its link",
         ("build", "review"),
     ),
+    Rule(
+        "delivery.protection.opt_in", "Delivery protection",
+        "Protecting a delivered build against automated reverse engineering "
+        "(BLA: decoy code, opaque predicates, honey source maps) changes what "
+        "the client receives: decoys make the delivered app harder for the "
+        "client's own team to read, maintain and debug, and hardened code runs "
+        "extra work on every call. So it is offered and never assumed: it runs "
+        "on one named delivery only after the client's owner says yes for that "
+        "delivery, and never on wukala's own repository.",
+        "the delivered app gets harder for the client's own team to read, "
+        "maintain and debug, and they never asked for that",
+        "the delivery notes say who approved it and for which delivery, and no "
+        "other delivery or repository was touched",
+        ("review", "qa"),
+    ),
+    Rule(
+        "delivery.protection.verify_before_ship", "Delivery protection",
+        "Before a protected build is delivered, run `bla verify <protected> "
+        "<original>` and the project's own test suite against the promoted "
+        "build, and record the artifact size, the intensity and the startup "
+        "cost before and after.",
+        "hardened functions run extra code on every call and the artifact can "
+        "grow many times over, so an unverified build ships slower, bigger, or "
+        "broken",
+        "the delivery notes carry the verify result, the test run and the "
+        "size/time delta, and `bla harden . --restore` puts the originals back",
+        ("qa",),
+    ),
 )
 
 AUTH_RE = re.compile(
@@ -610,6 +638,15 @@ PARTS: Tuple[Part, ...] = (
         EXTRACT_TRIGGERS,
     ),
     Part(
+        "delivery.protection", "Delivery protection", "protecting a build",
+        "حماية البيلد المسلّم",
+        r"(?i)obfuscat|anti.?reverse|reverse.?engineer|code protection|"
+        r"protect (?:the|my|our) (?:code|build|app|binary)|tamper.?proof|"
+        r"activation key|product key|hardening|"
+        r"حماية (?:ال)?كود|تشفير الكود|منع النسخ|مفتاح تنشيط|إخفاء الكود|"
+        r"هندسة عكسية",
+    ),
+    Part(
         "assets.third_party", "Licensing", "third-party code and assets",
         "كود وأصول خارجية",
         r"(?i)copy|copied|snippet|template|boilerplate|ui kit|\blibrary\b|\bicon|\bfont|"
@@ -656,7 +693,9 @@ def map_text() -> str:
     for part in PARTS:
         ids = [r.id for r in RULES if r.area == part.area]
         how = "always" if part.always else part.triggers
-        lines.append(f"- {part.id} ({part.title_ar}): {', '.join(ids) or '-'}")
+        lines.append(
+            f"- {part.id} [{part.area}] ({part.title_ar}): {', '.join(ids) or '-'}"
+        )
         lines.append(f"  when: {how}")
     from .vendored import REGISTRY
 
