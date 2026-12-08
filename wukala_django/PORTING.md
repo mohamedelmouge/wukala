@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 283 passed, 1 skipped (about 80s: every
+`python3 -m pytest tests -q` -> 288 passed, 1 skipped (about 80s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -79,8 +79,8 @@ Ported with the same assertions: `test_config.py`, `test_llm.py`,
 `test_testdepth.py`, `test_audit.py`, `test_bench.py`, `test_smoke.py`,
 `test_cove.py`, `test_vote.py`, `test_debate.py`, `test_runmem.py`,
 `test_memcards.py`, `test_buildmem.py`, `test_qa_traceability.py`,
-`test_testpresence.py`, `test_traceability.py`, `test_build_traceability.py`,
-and the detection/tag/fallback/failure parts of `test_stacks.py`.
+`test_testpresence.py`, `test_traceability.py`, `test_build_traceability.py`, `test_stubcheck.py`, and
+the detection/tag/fallback/failure parts of `test_stacks.py`.
 
 Two adaptations, both in the test harness rather than in the assertions:
 `test_audit.py` drives the management command instead of `wukala.cli.main`
@@ -169,7 +169,10 @@ yet):
 - [x] traceability chain (`04c`, `05h`, `07a`) - batches 12/13: design,
       build and QA each prove every tagged backlog item is traced, with one
       targeted revision on drift and zero calls when coverage is complete
-- [ ] dependency check (`05i`), targeted verification, stub check (`05n`)
+- [x] stub check (`05n`) - batch 14: `wk_runs/gates/stub_check.py`, the
+      local AST scan for empty bodies with one bounded dev repair, registered
+      last in the build chain
+- [ ] dependency check (`05i`), targeted verification
 - [x] QA test depth (`07c`)
 - [x] QA: test presence and traceability (`07a`, `07d`) - batch 12:
       `wk_runs/gates/qa_traceability.py` (every backlog id must be cited in
@@ -351,4 +354,20 @@ Subsystems:
 - [x] both honour `pipeline.traceability`, which also switches the QA gate
 - [x] `tests/test_traceability.py` (5), `tests/test_build_traceability.py` (6),
       same assertions as the original
+
+### Batch 14 - stub-function check (05n)
+
+- [x] `wk_runs/gates/stub_check.py`: a body that is `pass`, `...`, a bare
+      `return` or `raise NotImplementedError` defines the name but does
+      nothing, and with execution off nothing downstream catches it. The
+      check reuses `stub_functions` from `staticgate.py` (already ported),
+      sends the stubs back to the dev once, splices the repaired files in and
+      records the outcome in `05n-stub-check.md`; remaining stubs are logged,
+      never blocked (SonarQube S1186 / pylint W0107 - M80)
+- [x] registered last in the build gate chain, as in the original, and honours
+      `pipeline.stub_check`
+- [x] `tests/test_stubcheck.py` (5), same assertions as the original: the
+      stub variants, real code never flagged (dunder, abstractmethod, test
+      files, broken syntax, JS), one repair that reaches the deliverable, no
+      fire on implemented code, and the off switch
 
