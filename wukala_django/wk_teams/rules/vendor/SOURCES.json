@@ -1,0 +1,213 @@
+{
+  "note": "Files copied verbatim from upstream at the pinned commit. Do not edit them by hand: refresh with wukala/rules/vendor/refresh.md steps.",
+  "fetched_at": "2026-12-08",
+  "entries": [
+    {
+      "tool": "impeccable",
+      "repo": "https://github.com/pbakaus/impeccable",
+      "commit": "39ae24459df910d1edbfc313ffe4ca2e5e1c53d4",
+      "path": ".claude/skills/impeccable/SKILL.md",
+      "license": "Apache-2.0",
+      "bytes": 12679,
+      "sha256": "0fd732f6f72709c34989b6b1f2b0e462755aeae51877cb0c2b8d24b2682020ab"
+    },
+    {
+      "tool": "impeccable",
+      "repo": "https://github.com/pbakaus/impeccable",
+      "commit": "39ae24459df910d1edbfc313ffe4ca2e5e1c53d4",
+      "path": ".claude/skills/impeccable/reference/craft-floor.md",
+      "license": "Apache-2.0",
+      "bytes": 4749,
+      "sha256": "9ed569418edc4a348ca6ac85cc2436e95e9ebfa624cabd352b809b7c1f2ff8b7"
+    },
+    {
+      "tool": "impeccable",
+      "repo": "https://github.com/pbakaus/impeccable",
+      "commit": "39ae24459df910d1edbfc313ffe4ca2e5e1c53d4",
+      "path": ".claude/skills/impeccable/reference/critique-rubric.md",
+      "license": "Apache-2.0",
+      "bytes": 19937,
+      "sha256": "ba070404e3f61c62b40c25a5d096b803825408de12a0fbb559b1587c89692866"
+    },
+    {
+      "tool": "impeccable",
+      "repo": "https://github.com/pbakaus/impeccable",
+      "commit": "39ae24459df910d1edbfc313ffe4ca2e5e1c53d4",
+      "path": "LICENSE",
+      "license": "Apache-2.0",
+      "bytes": 10766,
+      "sha256": "02bb8c3b4e70190e3986c0404ad2fd8d639b4f534252d82379cc1b502b6d1812"
+    },
+    {
+      "tool": "hallmark",
+      "repo": "https://github.com/Nutlope/hallmark",
+      "commit": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
+      "path": "skills/hallmark/SKILL.md",
+      "license": "MIT",
+      "bytes": 18239,
+      "sha256": "25a1ff92d925b2389e8409f42fb8ad7e033fceca8b5d1f07ed4ca4c28da53dc3"
+    },
+    {
+      "tool": "hallmark",
+      "repo": "https://github.com/Nutlope/hallmark",
+      "commit": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
+      "path": "skills/hallmark/references/gates.md",
+      "license": "MIT",
+      "bytes": 39061,
+      "sha256": "63ad234a1acab5e081dfe8ecf2331518a43cbf42760dc5c6ababfb24d7b3e50c"
+    },
+    {
+      "tool": "hallmark",
+      "repo": "https://github.com/Nutlope/hallmark",
+      "commit": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
+      "path": "LICENSE",
+      "license": "MIT",
+      "bytes": 1078,
+      "sha256": "06088a8b94598626f27612dea42300154bf7be967c85d9d3eee4490cb056af7d"
+    },
+    {
+      "tool": "ui-ux-pro-max",
+      "repo": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "commit": "b423bd51c526f17ba85c9f1f68a9d67e3be98c70",
+      "path": ".claude/skills/design/SKILL.md",
+      "license": "MIT",
+      "bytes": 14850,
+      "sha256": "ba43873f21e52763f9986458ae8bf28a855f728377a5cf71b263d9205e9d0080"
+    },
+    {
+      "tool": "ui-ux-pro-max",
+      "repo": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "commit": "b423bd51c526f17ba85c9f1f68a9d67e3be98c70",
+      "path": ".claude/skills/ui-styling/SKILL.md",
+      "license": "MIT",
+      "bytes": 10945,
+      "sha256": "625e302c60ee8f2e22d56cbe638c4a739e2657f566dae42689503ad517c30f1e"
+    },
+    {
+      "tool": "ui-ux-pro-max",
+      "repo": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "commit": "b423bd51c526f17ba85c9f1f68a9d67e3be98c70",
+      "path": "LICENSE",
+      "license": "MIT",
+      "bytes": 1075,
+      "sha256": "738f69dfa83db5c347c678fb9d90e560877059f0de93a327c39001bff92dc014"
+    },
+    {
+      "tool": "marketingskills",
+      "repo": "https://github.com/coreyhaines31/marketingskills",
+      "commit": "b985a4d730746020a35e0cc5b40b41ce09b296d4",
+      "path": "skills/copywriting/SKILL.md",
+      "license": "MIT",
+      "bytes": 15238,
+      "sha256": "86dc0466493e8ac59ab17a8f28fd1403e2a322921ed2a8f96b2d0c442ad99d01"
+    },
+    {
+      "tool": "marketingskills",
+      "repo": "https://github.com/coreyhaines31/marketingskills",
+      "commit": "b985a4d730746020a35e0cc5b40b41ce09b296d4",
+      "path": "skills/cro/SKILL.md",
+      "license": "MIT",
+      "bytes": 6815,
+      "sha256": "0f8588aba125de102498ca3bbaa0151c8ebffa0a7ad85c14d992ef16db02fb2d"
+    },
+    {
+      "tool": "marketingskills",
+      "repo": "https://github.com/coreyhaines31/marketingskills",
+      "commit": "b985a4d730746020a35e0cc5b40b41ce09b296d4",
+      "path": "LICENSE",
+      "license": "MIT",
+      "bytes": 1069,
+      "sha256": "b70d71e24e40fce5da8f4b6f9cd862096a048e433db7f3c8cac5e348e6d34591"
+    },
+    {
+      "tool": "stitch-skills",
+      "repo": "https://github.com/google-labs-code/stitch-skills",
+      "commit": "7a82e1be1659aa5c1f3d99fdb5b4b34f4664e71a",
+      "path": "plugins/stitch-design/skills/code-to-design/SKILL.md",
+      "license": "Apache-2.0",
+      "bytes": 4180,
+      "sha256": "8c0062fb0fe0227262fa59fb7a79a5def5dace6099c2174a7fccc032a97a0d73"
+    },
+    {
+      "tool": "stitch-skills",
+      "repo": "https://github.com/google-labs-code/stitch-skills",
+      "commit": "7a82e1be1659aa5c1f3d99fdb5b4b34f4664e71a",
+      "path": "plugins/stitch-build/skills/react-vite-dashboard/SKILL.md",
+      "license": "Apache-2.0",
+      "bytes": 4500,
+      "sha256": "85ae7ef90e5fad815289ebb08df552634ac576d52df55b3ddbed6619685a7c0d"
+    },
+    {
+      "tool": "stitch-skills",
+      "repo": "https://github.com/google-labs-code/stitch-skills",
+      "commit": "7a82e1be1659aa5c1f3d99fdb5b4b34f4664e71a",
+      "path": "LICENSE",
+      "license": "Apache-2.0",
+      "bytes": 11273,
+      "sha256": "b4133a55232c0996713349891dc55469d46a16ec027c033c9e4108b2149abb42"
+    },
+    {
+      "tool": "transitions.dev",
+      "repo": "https://github.com/Jakubantalik/transitions.dev",
+      "commit": "0216a76779c8832d94ccc70de281a8314280a74a",
+      "path": "skills/transitions-dev/SKILL.md",
+      "license": "custom (see LICENSE)",
+      "bytes": 25930,
+      "sha256": "0fefc70a1254b1945f28f841d73ff6438d21eff937a908e9f96be2f403a76706"
+    },
+    {
+      "tool": "transitions.dev",
+      "repo": "https://github.com/Jakubantalik/transitions.dev",
+      "commit": "0216a76779c8832d94ccc70de281a8314280a74a",
+      "path": "skills/transitions-polish/SKILL.md",
+      "license": "custom (see LICENSE)",
+      "bytes": 12851,
+      "sha256": "cd7ca4bb79acb72fa1951bb79f5251570e2ef9d290c0ddf9a83a097067226cfa"
+    },
+    {
+      "tool": "transitions.dev",
+      "repo": "https://github.com/Jakubantalik/transitions.dev",
+      "commit": "0216a76779c8832d94ccc70de281a8314280a74a",
+      "path": "LICENSE",
+      "license": "custom (see LICENSE)",
+      "bytes": 5149,
+      "sha256": "4e46c9a6c0c05a2a19b0c2914c98d912bed920462f4edcf741f43c6cbcf3b37a"
+    },
+    {
+      "tool": "design-extract",
+      "repo": "https://github.com/Manavarya09/design-extract",
+      "commit": "795aac2f28ae9a7957307f22f8181997edc73ea6",
+      "path": "commands/extract.md",
+      "license": "MIT",
+      "bytes": 1824,
+      "sha256": "d144a3ad6df8858c2620d08d184de2a88faafff58d1de96b4bf29f1ac518ba73"
+    },
+    {
+      "tool": "design-extract",
+      "repo": "https://github.com/Manavarya09/design-extract",
+      "commit": "795aac2f28ae9a7957307f22f8181997edc73ea6",
+      "path": "commands/grade.md",
+      "license": "MIT",
+      "bytes": 1187,
+      "sha256": "dee26411477e6542871ebffe3487a0253babfc942e2da3c81f4b9812b20410c7"
+    },
+    {
+      "tool": "design-extract",
+      "repo": "https://github.com/Manavarya09/design-extract",
+      "commit": "795aac2f28ae9a7957307f22f8181997edc73ea6",
+      "path": "commands/verify.md",
+      "license": "MIT",
+      "bytes": 1275,
+      "sha256": "e630b0620c42318935cb7d70dc5090e2933c0b997716793807fc2ea4a0d77507"
+    },
+    {
+      "tool": "design-extract",
+      "repo": "https://github.com/Manavarya09/design-extract",
+      "commit": "795aac2f28ae9a7957307f22f8181997edc73ea6",
+      "path": "LICENSE",
+      "license": "MIT",
+      "bytes": 1072,
+      "sha256": "ba6f1ac9806736ee52f462f070d1503fde5e73330b2aa7c6d0d13cacb9605217"
+    }
+  ]
+}

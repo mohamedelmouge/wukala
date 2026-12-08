@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 295 passed, 1 skipped (about 80s: every
+`python3 -m pytest tests -q` -> 343 passed, 1 skipped (about 35-80s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -243,9 +243,14 @@ Subsystems:
 - [ ] `doctor`: server/remote lines are ported; the direct-GGUF branch and
       the GPU advice need `direct.py`/`speed.py` (not ported yet), and
       `test_doctor.py` needs the old web server, so it is not ported yet
-- [ ] rules maps (`wukala/rules/`) as a wk_teams module - the port must carry
-      the two areas added in M163 (Motion, Licensing), including the
-      ui.motion part's `also=("Licensing",)` link and its tests
+- [x] rules maps (`wukala/rules/`) as a wk_teams module - batch 16:
+      `wk_teams/rules/` carries all 27 files byte-for-byte (the two M163 areas
+      Motion and Licensing included, with the ui.motion part's
+      `also=("Licensing",)` link), `VENDOR_DIR` still resolves from `__file__`,
+      `wk_runs/gates/base_rules.py` injects the block before design/build/
+      review/qa, and `manage.py wukala_rules` reproduces the old
+      `python3 -m wukala rules` output (`--map`, `--for`, `--stack`, `--stage`,
+      or an area name)
 - [ ] ops: ideas inbox, clients, queue, schedules, pins, archives, search,
       stats, digest, export, cleanup, memory page, competitors
 - [ ] the JSON API (`/api/...`) with the same shapes as before
@@ -394,4 +399,28 @@ Subsystems:
 - [x] `tests/test_targeted_verification.py` (7), same assertions as the
       original, including the M160 guard that a null byte or over-deep
       nesting skips that file instead of crashing the scan
+
+### Batch 16 - the rules maps (`wukala/rules/`)
+
+- [x] `wk_teams/rules/` <- `wukala/rules/` (27 files, byte-for-byte):
+      `__init__.py` (839 lines), `vendored.py` and `vendor/` with
+      `SOURCES.json`, the per-repo LICENSE files and the upstream skill text.
+      `VENDOR_DIR` is built from `__file__`, so nothing needed rewriting
+- [x] `wk_runs/gates/base_rules.py`: a pre-hook on design, build, review and
+      qa that calls `block_for(run.stack, run.idea, stage)` and writes the
+      Arabic activity line `قواعد الأجزاء المتطابقة اتضافت لمرحلة …`; it
+      honours `pipeline.base_rules` (on by default, as the original injects
+      the block unconditionally) and sits after `code_map` in
+      `wk_runs/gates/__init__.py`
+- [x] `manage.py wukala_rules` reproduces `python3 -m wukala rules`: `--map`
+      prints the part -> rules map, `--for IDEA --stack S --stage STAGE`
+      prints the block plus the same `[N chars, ~N tokens, stage S]` note on
+      stderr, an area name prints that area's rules, and the two Arabic
+      fallbacks (no covered parts, no rules by that name) are unchanged
+- [x] `tests/test_auth_rules.py` (23), `tests/test_frontend_rules.py` (19),
+      `tests/test_licensing_rules.py` (6) - the original assertions kept; the
+      two CLI tests now drive the management command instead of shelling out
+      to `python -m wukala`, and the pipeline test still checks that rules,
+      not copyable source, reach the prompt and that `base_rules: false` turns
+      the injection off (verified failing with the switch off)
 

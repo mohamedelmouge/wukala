@@ -72,6 +72,9 @@ DEFAULTS: Dict[str, Any] = {
         # early stages, and a distilled memory card at the end of a run.
         "run_memory": True,
         "memory_cards": True,
+        # The rules map for the parts the idea has, injected into the
+        # design/build/review/qa prompts (requirements, never code to copy).
+        "base_rules": True,
         "max_retries": 2,
         "request_timeout": None,
         # Executing AI-generated tests means running AI-generated code.

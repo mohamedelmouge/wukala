@@ -50,6 +50,7 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         build_traceability,
         stub_check,
         targeted_verification,
+        base_rules,
     )
 
     for module in (
@@ -76,6 +77,7 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         security_checklist,
         stub_check,
         code_map,
+        base_rules,
         cove,
         verdict_votes,
         design_debate,
