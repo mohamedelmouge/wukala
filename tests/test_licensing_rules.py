@@ -43,7 +43,10 @@ def test_copying_assets_loads_the_licensing_rules_without_motion():
 
 def test_licensing_rules_are_absent_from_an_idea_that_names_nothing():
     assert rules.block_for("django", "تطبيق لتتبع المصاريف اليومية", "build") == ""
-    assert rules.block_for("django", "a landing page for a bakery", "build") == ""
+    # M164: a landing page loads the vendored design skills, and still no
+    # licensing rule, because the idea copies nothing.
+    bakery = rules.block_for("django", "a landing page for a bakery", "build")
+    assert "license." not in bakery
 
 
 def test_every_licensing_rule_states_what_to_check():

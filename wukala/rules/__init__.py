@@ -17,7 +17,9 @@ from __future__ import annotations
 import functools
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
+
+from .vendored import COPY_TRIGGERS, EXTRACT_TRIGGERS, UI_TRIGGERS
 
 
 @dataclass(frozen=True)
@@ -595,6 +597,19 @@ PARTS: Tuple[Part, ...] = (
         also=("Licensing",),
     ),
     Part(
+        "ui.frontend", "Frontend", "the front end", "الواجهة الأمامية",
+        UI_TRIGGERS,
+    ),
+    Part(
+        "marketing.copy", "Marketing copy", "the landing copy", "نصوص صفحة الهبوط",
+        COPY_TRIGGERS,
+    ),
+    Part(
+        "design.extract", "Design extraction", "extracting a live site's design",
+        "استخراج تصميم موقع موجود",
+        EXTRACT_TRIGGERS,
+    ),
+    Part(
         "assets.third_party", "Licensing", "third-party code and assets",
         "كود وأصول خارجية",
         r"(?i)copy|copied|snippet|template|boilerplate|ui kit|\blibrary\b|\bicon|\bfont|"
@@ -641,8 +656,16 @@ def map_text() -> str:
     for part in PARTS:
         ids = [r.id for r in RULES if r.area == part.area]
         how = "always" if part.always else part.triggers
-        lines.append(f"- {part.id} ({part.title_ar}): {', '.join(ids)}")
+        lines.append(f"- {part.id} ({part.title_ar}): {', '.join(ids) or '-'}")
         lines.append(f"  when: {how}")
+    from .vendored import REGISTRY
+
+    if REGISTRY:
+        lines.append("")
+        lines.append("vendored skills: area -> skills (verbatim, upstream text)")
+        for area in dict.fromkeys(v.area for v in REGISTRY):
+            ids = [v.id for v in REGISTRY if v.area == area]
+            lines.append(f"- {area}: {', '.join(ids)}")
     return "\n".join(lines)
 
 _HEADER = {
@@ -696,26 +719,51 @@ def _line(rule: Rule, stack: str, with_why: bool) -> str:
     return out
 
 
+def _vendored_block(stage: str, parts: List[Part], budget: Optional[int]) -> str:
+    """The vendored front-end skills for this stage, or "" when none apply.
+
+    A broken SOURCES.json or a missing file is reported in the prompt, never
+    dropped: a rule that vanishes silently is worse than a loud one (M164)."""
+    from .vendored import DEFAULT_BUDGET, block_for as vendor_block
+
+    areas = [p.area for p in parts]
+    try:
+        return vendor_block(
+            stage, areas, budget=DEFAULT_BUDGET if budget is None else budget
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        return f"VENDORED SKILLS: المحتوى المستعار مش متحمّل ({exc})"
+
+
 @functools.lru_cache(maxsize=256)
 def block_for(
-    stack: str, idea: str, stage: str, with_why: bool = False, extra: str = ""
+    stack: str,
+    idea: str,
+    stage: str,
+    with_why: bool = False,
+    extra: str = "",
+    vendor_budget: Optional[int] = None,
 ) -> str:
     """The rules message for a pipeline stage, or "" when the idea has no
-    accounts. Only the parts the idea names are loaded (see PARTS), so a
-    login-only project does not pay for the reset and roles rules."""
+    parts at all. Only the parts the idea names are loaded (see PARTS), so a
+    login-only project does not pay for the reset and roles rules. The
+    front-end parts also load the vendored skills for their area (M164)."""
     if stage not in _HEADER:
         return ""
     parts = parts_for((idea or "") + "\n" + (extra or ""))
     if not parts:
         return ""
     rules = rules_for(parts, stage)
-    if not rules:
+    vendored = _vendored_block(stage, parts, vendor_budget)
+    if not rules and not vendored:
         return ""
     lines: List[str] = [_HEADER[stage]]
     lines.append(
         "Loaded for: " + ", ".join(p.title for p in parts) + "."
     )
-    if stack and stack not in ("", "python") and not any(stack in r.notes for r in RULES):
+    if rules and stack and stack not in ("", "python") and not any(
+        stack in r.notes for r in RULES
+    ):
         lines.append(
             f"(No stack-specific notes for {stack} yet: follow the rules with that "
             "framework's own auth primitives, and say in the design which primitive "
@@ -728,6 +776,9 @@ def block_for(
             lines.append("")
             lines.append(current + ":")
         lines.append(_line(rule, stack, with_why))
+    if vendored:
+        lines.append("")
+        lines.append(vendored)
     return "\n".join(lines).strip()
 
 
