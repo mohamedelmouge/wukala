@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 272 passed, 1 skipped (about 80s: every
+`python3 -m pytest tests -q` -> 283 passed, 1 skipped (about 80s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -79,8 +79,8 @@ Ported with the same assertions: `test_config.py`, `test_llm.py`,
 `test_testdepth.py`, `test_audit.py`, `test_bench.py`, `test_smoke.py`,
 `test_cove.py`, `test_vote.py`, `test_debate.py`, `test_runmem.py`,
 `test_memcards.py`, `test_buildmem.py`, `test_qa_traceability.py`,
-`test_testpresence.py`, and the detection/tag/fallback/failure parts of
-`test_stacks.py`.
+`test_testpresence.py`, `test_traceability.py`, `test_build_traceability.py`,
+and the detection/tag/fallback/failure parts of `test_stacks.py`.
 
 Two adaptations, both in the test harness rather than in the assertions:
 `test_audit.py` drives the management command instead of `wukala.cli.main`
@@ -166,7 +166,10 @@ yet):
       OWASP posture scan with one bounded repair and its Arabic summary. The
       report stage's context now carries the security gate results too, as the
       original did
-- [ ] dependency check, traceability, targeted verification, stub check (`05i`, ...)
+- [x] traceability chain (`04c`, `05h`, `07a`) - batches 12/13: design,
+      build and QA each prove every tagged backlog item is traced, with one
+      targeted revision on drift and zero calls when coverage is complete
+- [ ] dependency check (`05i`), targeted verification, stub check (`05n`)
 - [x] QA test depth (`07c`)
 - [x] QA: test presence and traceability (`07a`, `07d`) - batch 12:
       `wk_runs/gates/qa_traceability.py` (every backlog id must be cited in
@@ -332,4 +335,20 @@ Subsystems:
       same assertions as the original
 - [x] registration order matches the original: traceability, then presence,
       then test depth
+
+### Batch 13 - the traceability chain: design (04c) and build (05h)
+
+- [x] `wk_runs/gates/design_traceability.py`: every tagged backlog item must
+      be traced in the design to a file or interface; one targeted architect
+      revision on drift, zero calls when coverage is complete, outcome in
+      `04c-traceability.md` (ReqToCode, arXiv:2603.13999). Runs after the
+      design debate, so the merged design is what gets traced
+- [x] `wk_runs/gates/build_traceability.py`: the dev must end the build with a
+      BUILD TRACEABILITY section; only ids inside that section count, so a
+      stray `#3` in a code comment cannot fake coverage; one targeted dev
+      revision otherwise, outcome in `05h-build-traceability.md` (R2Code,
+      arXiv:2604.22432). Registered after self-refine, as in the original
+- [x] both honour `pipeline.traceability`, which also switches the QA gate
+- [x] `tests/test_traceability.py` (5), `tests/test_build_traceability.py` (6),
+      same assertions as the original
 
