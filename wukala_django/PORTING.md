@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 377 passed, 0 skipped (about 45-115s: every
+`python3 -m pytest tests -q` -> 390 passed, 0 skipped (about 45-115s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -528,4 +528,22 @@ Subsystems:
 - [x] `tests/test_competition.py` (5) with the original assertions, and
       `test_self_refine_skipped_during_competition` unskipped: the Django suite
       now has no skipped tests
+
+### Batch 21 - guided verdict and client retry coverage
+
+- [x] `tests/test_guided_verdict.py` (4): the review verdict is sampled under
+      the JSON schema the model server enforces at decoding time (Outlines,
+      Willard & Louf, arXiv:2307.09702), so a small model cannot lose the
+      verdict to formatting; a JSON rejection still reconstructs an exact
+      `Verdict:` line, prose replies fall back to the classic parser, and the
+      parse variants (fenced JSON, unknown verdict, plain text) are pinned.
+      Early stopping is asserted too: two agreeing votes end the round, so the
+      third of the default 3 is never sampled (arXiv:2401.10480)
+- [x] `tests/test_retry.py` (9): the OpenAI-compatible client's retry ladder -
+      transient URL errors, 429/5xx, timeouts, dropped connections, no retry on
+      a client error, the give-up message that names the config fix, the
+      timeout hint, the default of no timeout, and the 404 that names the model
+      and the fix
+- [x] both files are pure coverage: the code they exercise was ported in
+      earlier batches, so nothing in production changed here
 
