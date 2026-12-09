@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 400 passed, 0 skipped (about 45-115s: every
+`python3 -m pytest tests -q` -> 409 passed, 0 skipped (about 45-115s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -575,4 +575,28 @@ Subsystems:
       merge over three planned files, the unusable-plan fallback, a member
       crash that fails the run and still resumes, and `dev_count: 1` keeping
       the single-dev path
+
+### Batch 23 - the period digest, plus the live-map and cancel tests
+
+- [x] `wk_runs/digest.py` <- `wukala/digest.py`, rewritten against the run
+      rows instead of `state.json`: the same Arabic report (period, summary,
+      success rate, total tokens, average duration of a successful run, the
+      per-client table, the run list and the failed-runs section), the same
+      client filter (exact, case-insensitive), the same `days >= 1` guard, and
+      the optional `note.txt` still read from the run folder. No LLM calls
+- [x] `tests/test_digest.py` (10): the empty window, counts and totals, the
+      window cut-off, the per-client table, no table when every run has no
+      client, notes plus the failed section, the days guard, the client filter
+      and its case-insensitivity, and the tolerant rendering of an odd row.
+      The original's web-API tests (`/api/digest`) are not ported: they drove
+      the old dev server and belong with the JSON API
+- [x] `tests/test_livemap.py` (3): a later team member sees the earlier
+      members' interfaces in the live code map, the map seeds from the prior
+      build round, and `map_from_sources` sorts and labels its output
+- [x] `tests/test_cancel.py` (1): the CANCEL marker stops a run at the next
+      stage boundary, the finished stage stays done, and the Arabic log line
+      is written. The original's cancel-endpoint test is left for the JSON API
+- [x] counting note: the batch-22 report said the suite was 400 because
+      `test_parallel.py` was counted in both slices; the real number then was
+      395, and it is 409 now
 
