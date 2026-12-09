@@ -90,7 +90,6 @@ def test_self_refine_can_be_disabled(tmp_path, db):
     assert _critique_calls(llm) == []
 
 
-@pytest.mark.skip(reason="candidate competition (pipeline.candidates) is not ported yet")
 def test_self_refine_skipped_during_competition(tmp_path, db):
     llm = MockLLM()
     run = make_pipeline(tmp_path, llm, {"pipeline": {"candidates": 2}}).start(

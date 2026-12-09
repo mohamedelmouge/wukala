@@ -84,6 +84,11 @@ DEFAULTS: Dict[str, Any] = {
         # Structural validation of each stage output with bounded
         # corrective retries (Arabic failure reasons in the log).
         "validate_outputs": True,
+        # Candidate competition (M39): N dev builds judged by the
+        # reviewer, 1 = the normal single build. Capped at 8.
+        "candidates": 1,
+        # Cross-critique round between the candidates (M39).
+        "debate": False,
         "max_retries": 2,
         "request_timeout": None,
         # Executing AI-generated tests means running AI-generated code.

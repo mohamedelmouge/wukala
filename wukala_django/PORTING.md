@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 371 passed, 1 skipped (about 45-115s: every
+`python3 -m pytest tests -q` -> 377 passed, 0 skipped (about 45-115s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -150,9 +150,8 @@ yet):
       unanimous so the majority actually rejects
 - [x] build self-refine (`05e`) - batch 5: the guided critique schema, the
       no-problems path skipping the rewrite, the prose fallback; registered
-      after the draft gate, as before. One original test is skipped rather than
-      dropped: `test_self_refine_skipped_during_competition` needs
-      `pipeline.candidates`, which is not ported yet
+      after the draft gate, as before. `test_self_refine_skipped_during_competition`
+      was skipped until candidate competition landed; it runs now (batch 20)
 - [x] build file expansion (skeleton-of-thought) - batch 18:
       `wk_runs/gates/file_expansion.py`: every drafted file of 30+ lines (cap
       6) is rewritten in its own dev call and the build is reassembled; short
@@ -505,4 +504,28 @@ Subsystems:
       deliverable. The original's third test (export/download zips skipping
       symlinks) drove the old dev server; the Django side needs its own
       download/export test once that surface is ported, so it is not claimed here
+
+### Batch 20 - candidate competition (M39)
+
+- [x] `wk_runs/engine.py`: `pipeline.candidates` (default 1, capped at 8) runs
+      N independent dev builds of the same task, each saved as
+      `candidates/candidate-N.md`; with `pipeline.debate: true` every candidate
+      critiques the others (`candidates/debate-N.md`); the reviewer role then
+      judges them on an explicit rubric (correctness, completeness against the
+      sprint backlog, code structure, test quality) and writes
+      `candidates/judge-verdict.md`. The winning candidate's output is what the
+      run builds on, prefixed with a header naming the winner. Multiagent
+      debate, Du et al., arXiv:2305.14325; LLM-as-a-Judge survey,
+      arXiv:2412.05579
+- [x] an unclear or out-of-range WINNER line falls back to candidate 1 with the
+      original Arabic activity line, and the SCORES line is echoed into the log
+- [x] a competition is validated and recorded but never re-run: the validate
+      step gets `competition=True`, so the log says "ملاحظات تحقق مسجلة بدون
+      إعادة" instead of burning N more builds on a wording issue
+- [x] the build gates are skipped during a competition, as in the original
+      (a competition is its own quality mechanism) - the pre-hooks still run,
+      so rules, the code map and memory still shape every candidate
+- [x] `tests/test_competition.py` (5) with the original assertions, and
+      `test_self_refine_skipped_during_competition` unskipped: the Django suite
+      now has no skipped tests
 
