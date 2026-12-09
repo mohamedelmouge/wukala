@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import api, views
 
 app_name = "wk_web"
 
@@ -12,4 +12,13 @@ urlpatterns = [
     path("app/runs/<str:run_id>/files/<path:name>", views.artifact, name="artifact"),
     path("app/runs/<str:run_id>/cancel/", views.cancel_run, name="cancel_run"),
     path("app/runs/<str:run_id>/resume/", views.resume_run, name="resume_run"),
+    # JSON API (the surface the tool's own client talks to)
+    path("api/runs", api.runs_list, name="api_runs"),
+    path("api/runs/<str:run_id>", api.run_detail, name="api_run"),
+    path("api/runs/<str:run_id>/log", api.run_log, name="api_run_log"),
+    path("api/runs/<str:run_id>/file", api.run_file, name="api_run_file"),
+    path("api/runs/<str:run_id>/export", api.run_export, name="api_run_export"),
+    path("api/runs/<str:run_id>/download", api.run_download, name="api_run_download"),
+    path("api/runs/<str:run_id>/cancel", api.run_cancel, name="api_run_cancel"),
+    path("api/digest", api.digest, name="api_digest"),
 ]

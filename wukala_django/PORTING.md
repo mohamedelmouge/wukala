@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 409 passed, 0 skipped (about 45-115s: every
+`python3 -m pytest tests -q` -> 419 passed, 0 skipped (about 45-115s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -266,7 +266,11 @@ Subsystems:
       or an area name)
 - [ ] ops: ideas inbox, clients, queue, schedules, pins, archives, search,
       stats, digest, export, cleanup, memory page, competitors
-- [ ] the JSON API (`/api/...`) with the same shapes as before
+- [ ] the JSON API (`/api/...`) with the same shapes as before - first slice
+      in (batch 24): runs list, run detail, log, file, export, download,
+      cancel, digest. Still missing: POST /api/runs (start), stats, search,
+      health, doctor, onboarding, queue, schedules, ideas, clients, config,
+      live, diff, archive/pin
 - [ ] client reports/digest exports
 - [ ] `python3 -m wukala ...` as a thin entry point onto the management
       commands, so the commands he runs today keep working
@@ -599,4 +603,28 @@ Subsystems:
 - [x] counting note: the batch-22 report said the suite was 400 because
       `test_parallel.py` was counted in both slices; the real number then was
       395, and it is 409 now
+
+### Batch 24 - the JSON API, first slice
+
+- [x] `wk_web/api.py` + `wk_web/urls.py`: the endpoints the tool's own client
+      talks to, with the original payload shapes -
+      `GET /api/runs` (q and status filters, the run summary shape),
+      `GET /api/runs/<id>` (summary + the nine stages with titles, tokens and
+      durations + the deliverable list + the report flag),
+      `GET /api/runs/<id>/log`, `GET /api/runs/<id>/file?p=` (path-guarded,
+      binary files answered with the Arabic note), `GET /api/runs/<id>/export`
+      (whole run folder), `GET /api/runs/<id>/download` (deliverable only),
+      `POST /api/runs/<id>/cancel` (404 unknown, 409 when the run is not
+      running, otherwise the CANCEL marker) and `GET /api/digest?days=&client=`
+- [x] both zips skip symlinks, `__pycache__` and `.pytest_cache`, which is the
+      original's rule and the test that could not be ported in batch 19
+- [x] the security posture is the middleware's, not the views': staff-only,
+      superuser-only for `/api/digest`, 404 (never 403) for someone else's run,
+      and the cross-site guard on every state-changing call. No endpoint can
+      read or write pipeline config
+- [x] `tests/test_api.py` (10): the 401 for anonymous callers, the list shape
+      and its filters, owner scoping, the detail payload, the file reader with
+      its traversal guard and the binary answer, the log, the export zip
+      skipping a symlink out of the deliverable, the deliverable-only download,
+      the cancel guards, and the digest with its 400 on a bad window
 
