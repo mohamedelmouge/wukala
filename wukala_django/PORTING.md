@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 360 passed, 1 skipped (about 35-80s: every
+`python3 -m pytest tests -q` -> 371 passed, 1 skipped (about 45-115s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -485,4 +485,24 @@ Subsystems:
       (3), original assertions kept; the design-interface helper is called as
       `interface_grounding.design_interfaces`, the module form of the
       original's `Pipeline._design_interfaces`
+
+### Batch 19 - output validation (M40) and the deliverable path guards (M128)
+
+- [x] `wk_runs/validate.py` was already the original module (import path only);
+      what was missing was the switch and the tests. `pipeline.validate_outputs:
+      false` is now honoured (it was read nowhere, so the flag did nothing) and
+      it is in the config defaults, on
+- [x] `tests/test_validation.py` (11), original assertions kept: the corrective
+      retry fixing a verdict-less review, the bounded retries that keep the best
+      attempt and record the remaining failures, the retry that turns prose into
+      a `path:` block, the flag that disables it, the structural unit checks, the
+      user-story quality gate (M115, "Can LLMs Generate User Stories and Assess
+      Their Quality?", arXiv:2507.15157) and the M141 rule that validation
+      accepts `CHANGES_REQUESTED` the same way the parser does
+- [x] `tests/test_deliverable_paths.py` (2): the `extract_files` sanitizer that
+      renames `.git/`, `.ssh/` and `.hg/` paths, and the writer that survives a
+      file-then-directory conflict and cannot write through a symlink out of the
+      deliverable. The original's third test (export/download zips skipping
+      symlinks) drove the old dev server; the Django side needs its own
+      download/export test once that surface is ported, so it is not claimed here
 

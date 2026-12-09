@@ -555,6 +555,8 @@ class Pipeline:
         Keeps the best attempt: a repair that errors out or comes back
         worse must not replace output that was usable.
         """
+        if not self._validate_outputs():
+            return output, model
         retries_left = self._validate_retries()
         best = None
         while True:
@@ -632,6 +634,10 @@ class Pipeline:
         raise last_exc
 
     # -- helpers -----------------------------------------------------------
+
+    def _validate_outputs(self) -> bool:
+        """pipeline.validate_outputs: false accepts every stage output as-is."""
+        return bool(self.config.raw.get("pipeline", {}).get("validate_outputs", True))
 
     def _validate_retries(self) -> int:
         raw = self.config.raw.get("pipeline", {}).get("validate_retries", 2)

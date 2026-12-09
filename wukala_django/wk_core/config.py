@@ -81,6 +81,9 @@ DEFAULTS: Dict[str, Any] = {
         # Each file of 30+ lines in a draft build is rewritten in its own
         # focused dev call, then reassembled (skeleton-of-thought).
         "file_expansion": True,
+        # Structural validation of each stage output with bounded
+        # corrective retries (Arabic failure reasons in the log).
+        "validate_outputs": True,
         "max_retries": 2,
         "request_timeout": None,
         # Executing AI-generated tests means running AI-generated code.
