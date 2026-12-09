@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
+import threading
 import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
@@ -75,6 +77,48 @@ BUILD_ARTIFACT = "05-build-log.md"
 TEST_LOG_FILE = "08-test-results.txt"
 REFLECTIONS_FILE = "05c-reflections.md"
 FIX_LOOP_FILE = "05l-fix-loop.md"
+
+# Build gates that only make sense for a single dev, exactly as the
+# original skipped them for dev teams (each one repairs or traces one
+# whole build output; a team writes one file each).
+SINGLE_DEV_BUILD_GATES = {
+    "wk_runs.gates.static_gate",
+    "wk_runs.gates.file_expansion",
+    "wk_runs.gates.targeted_verification",
+    "wk_runs.gates.build_traceability",
+    "wk_runs.gates.dependency_check",
+    "wk_runs.gates.interface_grounding",
+    "wk_runs.gates.security_steering",
+    "wk_runs.gates.security_checklist",
+    "wk_runs.gates.stub_check",
+}
+
+
+def _parse_file_plan(text: str) -> List[dict]:
+    """Tolerant parse of the lead dev's JSON file plan."""
+    import re as _re
+
+    match = _re.search(r"\[.*\]", text or "", _re.DOTALL)
+    if not match:
+        return []
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return []
+    plan = []
+    for item in data:
+        if (
+            isinstance(item, dict)
+            and isinstance(item.get("path"), str)
+            and item["path"].strip()
+        ):
+            plan.append(
+                {
+                    "path": item["path"].strip(),
+                    "description": str(item.get("description", "")),
+                }
+            )
+    return plan
 
 STAGE_TITLES_AR: Dict[str, str] = {
     "research": "البحث",
@@ -528,16 +572,23 @@ class Pipeline:
         for hook in PRE_HOOKS.get(stage, []):
             hook(self, run, stage, messages, ctx)
         competition = stage == "build" and self._candidate_count() > 1
+        dev_team = stage == "build" and not competition and self._dev_count() > 1
         if competition:
             # M39: N independent builds, optional cross-critique, judged
             # winner. The build gates are skipped on purpose, as in the
             # original: a competition is its own quality mechanism.
             output, model = self._run_competition(run, messages, model, temperature)
+        elif dev_team:
+            # M48: the build split across several dev agents
+            output, model = self._run_dev_team(run, messages, model, temperature)
         else:
             output, model = self._chat_with_fallback(
                 run, role_key, model, messages, temperature, on_chunk=on_chunk
             )
+        if not competition:
             for gate in GATES.get(stage, []):
+                if dev_team and getattr(gate, "__module__", "") in SINGLE_DEV_BUILD_GATES:
+                    continue
                 output, model = gate(
                     self, run, stage, output, messages, model, temperature, ctx
                 )
@@ -612,9 +663,14 @@ class Pipeline:
                 },
             ]
             try:
-                output, model = self._chat_with_fallback(
-                    run, role_key, model, retry_messages, temperature
-                )
+                if stage == "build" and self._dev_count() > 1:
+                    output, model = self._run_dev_team(
+                        run, retry_messages, model, temperature
+                    )
+                else:
+                    output, model = self._chat_with_fallback(
+                        run, role_key, model, retry_messages, temperature
+                    )
             except LLMError as exc:
                 _n, output, model, failures = best
                 rec.validation_failures = failures
@@ -892,6 +948,267 @@ class Pipeline:
     # the same build independently, optionally critique each other, then the
     # reviewer role judges them on an explicit rubric and picks the winner.
     # Cost is honest: roughly N+1 build calls worth of tokens and time.
+
+    def _dev_count(self) -> int:
+        """pipeline.dev_count: how many dev agents build in parallel (1 = one)."""
+        try:
+            n = int(self.config.raw.get("pipeline", {}).get("dev_count", 1))
+        except (TypeError, ValueError):
+            return 1
+        return max(1, n)
+
+    def _second_team_label(self, run: Run) -> str:
+        """Prompt label for the composed second team: 'frontend team' for a
+        web UI, 'mobile app team' for android/flutter."""
+        if not run.stack_frontend:
+            return ""
+        tier = profile_for(run.stack_frontend).tier
+        return "mobile app team" if tier == "mobile" else "frontend team"
+
+    def _run_dev_team(
+        self, run: Run, base_messages: List[Message], model: str, temperature: float
+    ):
+        """Split the build across several dev agents working concurrently.
+
+        Step 1: a lead dev turns the design into a JSON file plan.
+        Step 2: files are routed to the stack roster's members (backend
+        first), each dev implements its share with the full shared context,
+        and the pieces are reassembled. Falls back to a single dev when the
+        plan is unusable.
+        """
+        from .codemap import language_of, map_from_sources
+        from .gates import code_map as _code_map
+
+        context = base_messages[1]["content"]
+        extra = [m for m in base_messages[2:]]
+        stack_suffix = self._stack_suffix(run)
+        plan_messages: List[Message] = [
+            {
+                "role": "system",
+                "content": ROLE_BY_KEY["dev"].system_prompt
+                + stack_suffix
+                + " You are the lead developer coordinating a team. Do NOT write code now.",
+            },
+            {"role": "user", "content": context},
+            *extra,
+            {
+                "role": "user",
+                "content": (
+                    "FILE PLAN REQUEST. Reply with ONLY a JSON array of "
+                    '{"path": "relative/path", "description": "one line"} '
+                    "covering every file the team must write. No prose."
+                    + (
+                        " The build has TWO parts: a "
+                        + run.stack
+                        + " backend (JSON API) and a "
+                        + run.stack_frontend
+                        + " "
+                        + self._second_team_label(run)
+                        + " - plan files for both, backend files first."
+                        if run.stack_frontend
+                        else ""
+                    )
+                ),
+            },
+        ]
+        plan_text, model = self._chat_with_fallback(
+            run, "dev", model, plan_messages, temperature
+        )
+        plan = _parse_file_plan(plan_text)
+        dev_count = self._dev_count()
+        if len(plan) < 2:
+            self.progress("file plan unusable; falling back to a single dev")
+            return self._chat_with_fallback(run, "dev", model, base_messages, temperature)
+
+        back_profile = profile_for(run.stack, api=run.stack_api) if run.stack else None
+        back_roster = list(back_profile.members) if back_profile and back_profile.members else []
+        front_roster = (
+            list(profile_for(run.stack_frontend).members) if run.stack_frontend else []
+        )
+        roster = back_roster + front_roster
+        back_count = len(back_roster)
+        if roster:
+            assigned: List[List[dict]] = [[] for _ in roster]
+            matched: List[int] = []
+            robin = 0
+            for item in plan:
+                haystack = (item["path"] + " " + item.get("description", "")).lower()
+                target = -1
+                if front_roster:
+                    b_hit = f_hit = -1
+                    for mi, member in enumerate(roster):
+                        if any(kw in haystack for kw in member.route_keywords):
+                            if mi < back_count:
+                                if b_hit < 0:
+                                    b_hit = mi
+                            elif f_hit < 0:
+                                f_hit = mi
+                    if b_hit >= 0 and f_hit >= 0:
+                        path_l = item["path"].lower()
+                        if path_l.endswith((".kt", ".kts", ".dart", ".jsx", ".tsx", ".swift")):
+                            target = f_hit
+                        elif path_l.endswith((".py", ".php")) or re.search(
+                            r"(^|/)(routes?|controllers?|models?|serializers?|viewsets?)(/|\.)",
+                            path_l,
+                        ):
+                            target = b_hit
+                        else:
+                            target = f_hit
+                    else:
+                        target = b_hit if b_hit >= 0 else f_hit
+                else:
+                    for mi, member in enumerate(roster):
+                        if any(kw in haystack for kw in member.route_keywords):
+                            target = mi
+                            break
+                if target < 0:
+                    pool = matched or list(range(len(roster)))
+                    target = pool[robin % len(pool)]
+                    robin += 1
+                elif target not in matched:
+                    matched.append(target)
+                assigned[target].append(item)
+            used = [i for i, b in enumerate(assigned) if b]
+            while len(used) > max(1, dev_count):
+                smallest = min(used, key=lambda i: len(assigned[i]))
+                used.remove(smallest)
+                for item in assigned[smallest]:
+                    target = min(used, key=lambda i: len(assigned[i]))
+                    assigned[target].append(item)
+                assigned[smallest] = []
+            members = [roster[i] for i in used]
+            buckets = [assigned[i] for i in used]
+            member_front = [i >= back_count for i in used]
+        else:
+            members = []
+            buckets = [[] for _ in range(dev_count)]
+            for i, item in enumerate(plan):
+                buckets[i % dev_count].append(item)
+            buckets = [b for b in buckets if b]
+            member_front = []
+        if members:
+            roster_line = "، ".join(
+                f"{m.title_ar} ({len(buckets[i])} ملف)"
+                for i, m in enumerate(members)
+                if i < len(buckets)
+            )
+            self._activity(run, f"فريق البناء: {roster_line}")
+
+        contract_text = ""
+        if front_roster:
+            cpath = run.dir / "04b-api-contract.md"
+            if cpath.exists():
+                contract_text = cpath.read_text(encoding="utf-8")
+
+        results: List[Optional[str]] = [None] * len(buckets)
+        errors: List[Optional[BaseException]] = [None] * len(buckets)
+
+        def work(i: int, files: List[dict], map_snapshot: str = "", is_frontend: bool = False) -> None:
+            assignment = "\n".join(
+                f"- {f['path']}: {f.get('description', '')}" for f in files
+            )
+            if members:
+                member = members[i]
+                who = (
+                    f" You are the {member.title_en} (developer #{i + 1} of "
+                    f"{len(buckets)}). Your sole responsibility: "
+                    f"{member.responsibility}"
+                )
+            else:
+                who = f" You are developer #{i + 1} of {len(buckets)} on a team."
+            messages: List[Message] = [
+                {
+                    "role": "system",
+                    "content": ROLE_BY_KEY["dev"].system_prompt
+                    + stack_suffix
+                    + who
+                    + " Implement ONLY your assigned files; other devs handle the rest. "
+                    "Your files may import from files you do not own - write "
+                    "against the interfaces in the design.",
+                },
+                {"role": "user", "content": context},
+                *extra,
+                {"role": "user", "content": f"YOUR ASSIGNED FILES:\n{assignment}"},
+            ]
+            if map_snapshot:
+                messages.append({"role": "user", "content": map_snapshot})
+            if is_frontend and contract_text:
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "API CONTRACT - the backend team built exactly these "
+                            "endpoints. Call them as written and do not invent "
+                            "others:\n" + contract_text
+                        ),
+                    }
+                )
+            try:
+                results[i], _ = self._chat_with_fallback(
+                    run, "dev", model, messages, temperature
+                )
+            except BaseException as exc:  # noqa: BLE001 - surfaced to the caller
+                errors[i] = exc
+
+        if _code_map._on(self.config):
+            # Members run SEQUENTIALLY; each member's finished files join a
+            # growing map that feeds the NEXT member's prompt, so later
+            # members write against interfaces that actually exist.
+            written: Dict[str, str] = {}
+            prior = run.dir / "deliverable"
+            if prior.is_dir():
+                for f in sorted(prior.rglob("*")):
+                    if f.is_file() and language_of(f):
+                        rel = f.relative_to(prior).as_posix()
+                        written[rel] = f.read_text(encoding="utf-8", errors="replace")
+            for i, files in enumerate(buckets):
+                snapshot = map_from_sources(
+                    written,
+                    header=(
+                        "CODE MAP SO FAR - files your teammates already "
+                        "finished. Match their interfaces EXACTLY (imports, "
+                        "class and function names, signatures); do not "
+                        "redefine anything that exists here:"
+                    ),
+                )
+                work(i, files, snapshot, member_front[i] if members else False)
+                if errors[i] is not None:
+                    raise errors[i]
+                for rel, content in extract_files(results[i] or ""):
+                    written[rel] = content
+                    target = run.dir / "deliverable" / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(content, encoding="utf-8")
+                self._activity(
+                    run,
+                    f"خريطة الكود الحية: {len(written)} ملف جاهز بعد العضو "
+                    f"{i + 1} من {len(buckets)}",
+                )
+        else:
+            threads = [
+                threading.Thread(
+                    target=work,
+                    args=(i, files),
+                    kwargs={"is_frontend": member_front[i] if members else False},
+                    daemon=True,
+                )
+                for i, files in enumerate(buckets)
+            ]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            for exc in errors:
+                if exc is not None:
+                    raise exc
+
+        header = f"Parallel build by {len(buckets)} developers over {len(plan)} planned files."
+        if members:
+            header += "\nTeam: " + ", ".join(
+                f"{members[i].title_en} [{', '.join(f['path'] for f in bucket)}]"
+                for i, bucket in enumerate(buckets)
+            )
+        return header + "\n\n" + "\n\n".join(r or "" for r in results), model
 
     def _candidate_count(self) -> int:
         raw = self.config.raw.get("pipeline", {}).get("candidates", 1)

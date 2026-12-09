@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 390 passed, 0 skipped (about 45-115s: every
+`python3 -m pytest tests -q` -> 400 passed, 0 skipped (about 45-115s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -219,7 +219,11 @@ yet):
       `wk_runs/gates/report_grounding.py:phantom_report_paths`
 - [ ] suggestions / follow-up runs
 - [ ] test execution: docker + host (with the pinned flags and the double opt-in)
-- [ ] parallel dev team (`dev_count`), candidate competition, role rosters
+- [x] parallel dev team (`dev_count`) and candidate competition - batches
+      20/22: `dev_count > 1` plans the files with a lead dev, routes them over
+      the stack roster (backend members first), builds them one member at a
+      time with a growing code map, and reassembles; `candidates > 1` runs the
+      judged competition. Role rosters came with the stack profiles
 - [ ] resume/state details: `10-live.json` parity, stage timing parity
 
 ### Batch 8 (M164) - hosted providers (NVIDIA NIM)
@@ -546,4 +550,29 @@ Subsystems:
       and the fix
 - [x] both files are pure coverage: the code they exercise was ported in
       earlier batches, so nothing in production changed here
+
+### Batch 22 - the parallel dev team (`dev_count`)
+
+- [x] `wk_runs/engine.py`: `pipeline.dev_count` (default 1) splits the build
+      across several dev agents. A lead dev turns the design into a JSON file
+      plan (`_parse_file_plan`, tolerant of prose around the array); files are
+      routed over the stack roster's members, backend members first, with the
+      client-side extensions and backend-style paths resolved as the original
+      did; the active members are capped at `dev_count` and the smallest
+      buckets merge. An unusable plan falls back to a single dev
+- [x] members run one at a time with the growing code map, so a later member
+      writes against interfaces that already exist; with `pipeline.code_map:
+      false` they run in threads instead. A member's exception propagates and
+      the run fails, and `resume` picks it up
+- [x] the gates that repair or trace one whole build output are skipped for a
+      dev team, exactly as the original skipped them: static gate, file
+      expansion, targeted verification, build traceability, dependency check,
+      interface grounding, security steering, security checklist, stub check.
+      Self-refine still runs, as before
+- [x] a validation retry on a dev-team build re-runs the team, not one dev
+- [x] `pipeline.dev_count` added to the config defaults (1)
+- [x] `tests/test_parallel.py` (5): the tolerant plan parser, the split and
+      merge over three planned files, the unusable-plan fallback, a member
+      crash that fails the run and still resumes, and `dev_count: 1` keeping
+      the single-dev path
 

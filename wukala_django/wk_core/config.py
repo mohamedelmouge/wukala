@@ -86,6 +86,9 @@ DEFAULTS: Dict[str, Any] = {
         "validate_outputs": True,
         # Candidate competition (M39): N dev builds judged by the
         # reviewer, 1 = the normal single build. Capped at 8.
+        # Dev agents building in parallel (1 = a single dev). Files are
+        # planned by a lead dev and routed to the stack roster.
+        "dev_count": 1,
         "candidates": 1,
         # Cross-critique round between the candidates (M39).
         "debate": False,
