@@ -68,7 +68,7 @@ Only the imports changed.
 
 ## Tests
 
-`python3 -m pytest tests -q` -> 352 passed, 1 skipped (about 35-80s: every
+`python3 -m pytest tests -q` -> 360 passed, 1 skipped (about 35-80s: every
 review round now runs the CoVE calls and the verdict vote, as the original
 does).
 No pytest-django dependency: `tests/conftest.py` configures Django, migrates
@@ -153,9 +153,12 @@ yet):
       after the draft gate, as before. One original test is skipped rather than
       dropped: `test_self_refine_skipped_during_competition` needs
       `pipeline.candidates`, which is not ported yet
-- [ ] build file expansion (skeleton-of-thought): not ported yet; it rewrites
-      long files in their own calls and leaves no artifact of its own, so the
-      parity harness cannot see it
+- [x] build file expansion (skeleton-of-thought) - batch 18:
+      `wk_runs/gates/file_expansion.py`: every drafted file of 30+ lines (cap
+      6) is rewritten in its own dev call and the build is reassembled; short
+      files stay as drafted; skipped for dev teams and off with
+      `pipeline.file_expansion: false`. It does write `05f-file-expansion.md`
+      (the earlier note that it left no artifact was wrong)
 - [x] static gate + draft gate (`07b`, `05m`) - batch 3: execution-free
       analysis on the draft (bounded redraft, never fails a run) and after
       QA (errors send the run back to the dev, findings fed to the build
@@ -176,6 +179,13 @@ yet):
       `wk_runs/gates/dependency_check.py` (named-set policy against the
       design, one targeted repair, `05i-dependency-check.md`); the checklist
       line above was stale
+- [x] interface grounding (`05j`) - batch 18:
+      `wk_runs/gates/interface_grounding.py`: every interface the design
+      declares as a `- name(...)` bullet must be defined in the code (def,
+      class, function or plain assignment all count), drift costs one
+      targeted repair, zero calls when the build conforms, and whatever stays
+      undefined is recorded in `05j-interface-grounding.md` without blocking
+      the run; `pipeline.interface_grounding: false` opts out
 - [x] targeted verification (`05g`) - batch 15:
       `wk_runs/gates/targeted_verification.py` with `wk_runs/verifq.py` moved
       over; localized yes/no questions on bug-prone AST nodes, one repair of
@@ -451,4 +461,28 @@ Subsystems:
       cap and the stabilizer apart; `test_engine.py`'s round-cap test now
       evolves the build cosmetically so it still tests the cap, not the
       stabilizer
+
+### Batch 18 - interface grounding (M69) and file expansion (M59)
+
+- [x] `wk_runs/gates/interface_grounding.py` (De-Hallucinator, Eghbali &
+      Pradel, arXiv:2401.01701): the design's interface list is the
+      project-specific API reference, so the build is grounded in it locally.
+      Only `- name(...)` bullets count (prose and `- GET /path` never match),
+      a def/class/function/assignment counts as a definition, one repair
+      iteration when something is missing, zero model calls when the build
+      conforms, and `05j-interface-grounding.md` records each interface as
+      defined or MISSING. Registered right after the dependency check, as in
+      the original
+- [x] `wk_runs/gates/file_expansion.py` (skeleton-of-thought, Ning et al.,
+      arXiv:2307.15337): files of 30+ lines in the draft (capped at 6) are
+      each rewritten in their own dev call and the build output is
+      reassembled; short files stay untouched, dev teams skip it, and
+      `pipeline.file_expansion: false` opts out. Registered before self-refine,
+      as in the original
+- [x] `pipeline.interface_grounding` and `pipeline.file_expansion` added to the
+      config defaults (both on), matching the original's defaults
+- [x] `tests/test_interface_grounding.py` (5) and `tests/test_expansion.py`
+      (3), original assertions kept; the design-interface helper is called as
+      `interface_grounding.design_interfaces`, the module form of the
+      original's `Pipeline._design_interfaces`
 

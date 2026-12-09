@@ -75,6 +75,12 @@ DEFAULTS: Dict[str, Any] = {
         # The rules map for the parts the idea has, injected into the
         # design/build/review/qa prompts (requirements, never code to copy).
         "base_rules": True,
+        # Every interface the design declares must be defined in the
+        # code; drift costs one targeted repair (05j).
+        "interface_grounding": True,
+        # Each file of 30+ lines in a draft build is rewritten in its own
+        # focused dev call, then reassembled (skeleton-of-thought).
+        "file_expansion": True,
         "max_retries": 2,
         "request_timeout": None,
         # Executing AI-generated tests means running AI-generated code.
