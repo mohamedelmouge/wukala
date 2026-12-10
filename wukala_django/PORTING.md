@@ -609,7 +609,7 @@ Subsystems:
       is written. The original's cancel-endpoint test is left for the JSON API
 - [x] counting note: the batch-22 report said the suite was 400 because
       `test_parallel.py` was counted in both slices; the real number then was
-      395, and it is 505 now
+      395, and it is 510 now
 
 ### Batch 24 - the JSON API, first slice
 
@@ -893,10 +893,30 @@ Subsystems:
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
-Open issue, written down rather than hidden: with the *real* pipeline, two
-engine threads overlap for the instant one finishes and the next starts, and on
-sqlite one of them can lose a write and mark its run failed. The single-item
-test runs the real pipeline and is stable; the three-item test uses a faked
-start and checks the queue's own one-at-a-time handover, because the failure
-belongs to concurrent engine writes, not to the queue. Worth a retry wrapper
-around the engine's status writes in a later batch.
+That concurrency window is fixed in batch 31: the engine's writes retry a
+locked database, and the three-item test now runs the real pipeline.
+
+### Batch 31 - writes that survive a locked sqlite database
+
+- [x] `wk_runs/dbsafe.py`: `write(call, attempts, base_delay, max_delay)` and
+      `is_lock_error`. It retries only sqlite's lock and busy errors, for a
+      bounded time, and lets every other database error through untouched - a
+      constraint violation must still fail loudly
+- [x] `wk_runs/engine.py` sends every run status save, every stage save, the
+      activity rows, the run's create and full save, and the artifact upserts
+      through it. A run finishing in its thread and the next one starting from
+      that thread's callback overlap for an instant, and the writer that lost
+      that race used to lose the write and mark a perfectly good run failed
+- [x] the three-item queue test runs the real mock pipeline again (it had been
+      reduced to a faked start because of exactly this), and it passed eight
+      runs in a row alone and six runs of the whole queue/ops pair; before the
+      fix it failed roughly once in four to six
+- [x] `tests/test_dbsafe.py` (5): the lock markers, a locked write that
+      succeeds on the third attempt, a non-lock OperationalError not retried, a
+      write that gives up after the last attempt, and an IntegrityError passing
+      straight through
+- [x] counting note: 397 in the main slice plus 113 in the eleven slow files,
+      `pytest --collect-only` agrees at 510
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0 after the wrapping:
+      nine stages equal, ten core artifacts byte-identical, nothing
+      original-only

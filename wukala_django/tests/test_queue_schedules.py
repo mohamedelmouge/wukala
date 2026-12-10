@@ -70,46 +70,25 @@ def test_enqueue_runs_automatically_to_done(client_logged):
     assert detail["status"] == "done"
 
 
-def test_queue_runs_items_sequentially(client_logged, monkeypatch):
-    """One at a time, each item its own run.
-
-    The start is faked here on purpose. With real pipelines, two engine threads
-    can overlap for the instant the finishing one hands over to the next, and
-    on sqlite one of them can lose a write and mark its run failed - a
-    scheduling property, not a queue one. The real pipeline is exercised end to
-    end by the single-item test above, and the handover itself by the tick.
-    """
-    from wk_runs import ops
-    from wk_runs.models import Run as RunRow
-
-    started = []
-
-    def fake_start(idea, **kwargs):
-        started.append(idea)
-        run = RunRow.objects.create(run_id=f"run-{len(started)}", idea=idea, status="running")
-        return run
-
-    monkeypatch.setattr(ops, "start_run_background", fake_start)
-
+def test_queue_runs_items_sequentially(client_logged):
+    """Three queued ideas run one after another, each with its own run."""
     for idea in ("فكرة واحد", "فكرة اتنين", "فكرة تلاتة"):
         assert client_logged.post(
             "/api/queue", data='{"idea": "%s"}' % idea, content_type="application/json"
         ).status_code == 201
 
-    queue = _queue(client_logged)
-    assert [i["status"] for i in queue] == ["running", "queued", "queued"]
-    assert started == ["فكرة واحد"]  # one at a time
+    def settled():
+        q = _queue(client_logged)
+        failed = [i for i in q if i["status"] == "failed"]
+        assert not failed, f"a queued run failed: {failed}"
+        return q if len(q) == 3 and all(i["status"] == "done" for i in q) else None
 
-    # finishing each run starts the next, through the tick
-    for _ in range(3):
-        for item in queue:
-            if item["status"] == "running" and item["run_id"]:
-                RunRow.objects.filter(run_id=item["run_id"]).update(status="done")
-        ops.settle_queue()
-        queue = _queue(client_logged)
-
-    assert all(i["status"] == "done" for i in queue)
-    assert len({i["run_id"] for i in queue}) == 3  # every item got its own run
+    queue = wait_until(settled)
+    run_ids = [i["run_id"] for i in queue]
+    assert len(set(run_ids)) == 3  # every item got its own run
+    assert Run.objects.count() == 3
+    for run in Run.objects.all():
+        assert run.status == "done", f"{run.run_id}: {run.status}"
 
 
 def test_dequeue_only_cancels_queued(client_logged):

@@ -46,6 +46,7 @@ from wk_teams.stacks import (
     valid_stack,
 )
 
+from .dbsafe import write as _write
 from .models import Artifact, Event, Run, Stage, new_run_id
 from .validate import validate_stage_output
 
@@ -240,7 +241,7 @@ class Pipeline:
                 "unknown stack " + repr(stack) + "; known: " + ", ".join(sorted(STACKS))
             )
         run_id = new_run_id()
-        run = Run.objects.create(
+        run = _write(lambda: Run.objects.create(
             run_id=run_id,
             run_dir=str(self.runs_root / run_id),
             idea=idea,
@@ -248,7 +249,7 @@ class Pipeline:
             client=client,
             owner=owner,
             status="running",
-        )
+        ))
         if stack:
             run.stack = stack
             origin = "اختيار يدوي"
@@ -268,7 +269,7 @@ class Pipeline:
             run.stack_api = True
         elif run.stack and detect_api_mode(idea + "\n" + (client or "")):
             run.stack_api = True
-        run.save()
+        _write(run.save)
         run.dir.mkdir(parents=True, exist_ok=True)
         self._activity(run, f"تشغيلة جديدة بدأت: {run.idea}")
         profile = profile_for(run.stack)
@@ -286,7 +287,7 @@ class Pipeline:
     def resume(self, run_id: str) -> Run:
         run = Run.objects.get(run_id=run_id)
         run.status = "running"
-        run.save(update_fields=["status"])
+        self._save_run(run)
         self._activity(run, "استئناف التشغيلة")
         return self._execute(run)
 
@@ -300,7 +301,7 @@ class Pipeline:
         while idx < len(STAGES):
             if (run.dir / "CANCEL").exists():
                 run.status = "canceled"
-                run.save(update_fields=["status"])
+                self._save_run(run)
                 self._activity(run, "ألغيت التشغيلة بطلب من المستخدم")
                 self.progress("run canceled by user at a stage boundary")
                 return run
@@ -314,9 +315,9 @@ class Pipeline:
                 rec = run.stage_map[stage]
                 rec.status = "failed"
                 rec.finished_at = _now()
-                rec.save()
+                self._save_stage(rec)
                 run.status = "failed"
-                run.save(update_fields=["status"])
+                self._save_run(run)
                 self._activity(
                     run,
                     f"فشلت التشغيلة: الموديل مردّش ({str(exc)[:120]}) - "
@@ -354,7 +355,7 @@ class Pipeline:
             rec.artifact = artifact
             first_line = output.strip().splitlines()[0][:120] if output.strip() else ""
             rec.summary = verdict or first_line
-            rec.save()
+            self._save_stage(rec)
             dur = (
                 f"{int((rec.finished_at - rec.started_at).total_seconds())} ث"
                 if rec.started_at and rec.finished_at
@@ -369,7 +370,7 @@ class Pipeline:
                 review_round += 1
                 if review_round > self.config.max_review_rounds:
                     run.status = "failed"
-                    run.save(update_fields=["status"])
+                    self._save_run(run)
                     self._activity(
                         run, "فشلت التشغيلة: المراجعة رفضت بعد أقصى عدد محاولات"
                     )
@@ -395,7 +396,7 @@ class Pipeline:
                     fix_round += 1
                     if fix_round > static_gate.MAX_FIX_ROUNDS:
                         run.status = "failed"
-                        run.save(update_fields=["status"])
+                        self._save_run(run)
                         self._activity(
                             run,
                             "فشلت التشغيلة: أخطاء البوابة الساكنة لسه موجودة بعد أقصى "
@@ -439,7 +440,7 @@ class Pipeline:
                     fix_round += 1
                     if fix_round > static_gate.MAX_FIX_ROUNDS:
                         run.status = "failed"
-                        run.save(update_fields=["status"])
+                        self._save_run(run)
                         self._activity(
                             run,
                             "فشلت التشغيلة: الاختبارات لسه فاشلة بعد أقصى عدد "
@@ -470,7 +471,7 @@ class Pipeline:
             idx += 1
 
         run.status = "done"
-        run.save(update_fields=["status"])
+        self._save_run(run)
         self._activity(run, "التشغيلة خلصت بنجاح 🎉")
         from .gates import memory as _memory
 
@@ -490,7 +491,7 @@ class Pipeline:
         rec.status = "running"
         rec.attempts += 1
         rec.started_at = _now()
-        rec.save()
+        self._save_stage(rec)
         usage_mark = len(getattr(self.llm, "usage_log", []))
 
         system_prompt = role.system_prompt
@@ -606,7 +607,7 @@ class Pipeline:
         for entry in getattr(self.llm, "usage_log", [])[usage_mark:]:
             rec.tokens_prompt += int(entry.get("prompt_tokens", 0))
             rec.tokens_completion += int(entry.get("completion_tokens", 0))
-        rec.save()
+        self._save_stage(rec)
         return output
 
     def _validate_and_retry(
@@ -860,7 +861,7 @@ class Pipeline:
         never weakened - the loop was already failing, it just fails now with
         the reason named instead of at the round cap."""
         run.status = "failed"
-        run.save(update_fields=["status"])
+        self._save_run(run)
         reason_ar = (
             "المطور بيعيد نفس الكود حرفياً"
             if stuck == "identical"
@@ -1325,21 +1326,21 @@ class Pipeline:
         path = run.dir / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
-        Artifact.objects.update_or_create(
+        _write(lambda: Artifact.objects.update_or_create(
             run=run,
             name=name,
             defaults={"content": content, "size": len(content.encode("utf-8"))},
-        )
+        ))
         return name
 
     def _record_artifact(self, run: Run, name: str, content: str) -> None:
         """Keep the artifact text in the database without rewriting the
         file (delivery/README.md is written by _write_delivery_readme)."""
-        Artifact.objects.update_or_create(
+        _write(lambda: Artifact.objects.update_or_create(
             run=run,
             name=name,
             defaults={"content": content, "size": len(content.encode("utf-8"))},
-        )
+        ))
 
     def _write_code_files(self, run: Run, output: str, fallback: bool = False) -> None:
         files = extract_files(output)
@@ -1394,9 +1395,18 @@ class Pipeline:
             "PORTING.md tracks it. Nothing was executed.\n"
         )
 
+    @staticmethod
+    def _save_run(run: Run) -> None:
+        """Save the run's status, waiting out a locked database."""
+        _write(lambda: run.save(update_fields=["status"]))
+
+    @staticmethod
+    def _save_stage(rec: Stage) -> None:
+        _write(rec.save)
+
     def _activity(self, run: Run, message: str) -> None:
         """One timestamped line in the run's activity log (file + row)."""
-        Event.objects.create(run=run, message=message)
+        _write(lambda: Event.objects.create(run=run, message=message))
         try:
             line = time.strftime("%H:%M:%S") + "  " + message + "\n"
             with (run.dir / "00-activity.log").open("a", encoding="utf-8") as fh:
