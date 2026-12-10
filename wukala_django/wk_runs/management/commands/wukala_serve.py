@@ -30,7 +30,7 @@ class Command(BaseCommand):
         from wk_runs.db import ensure_schema
 
         if ensure_schema():
-            self.stdout.write("قاعدة البيانات كانت فاضية - عملت الترحيلات الأول")
+            self.stdout.write("قاعدة البيانات كانت محتاجة ترحيل - عملت الترحيلات الأول")
 
         host = opts["host"]
         if host not in LOOPBACK and os.environ.get("WUKALA_DJ_REQUIRE_LOGIN") == "0":

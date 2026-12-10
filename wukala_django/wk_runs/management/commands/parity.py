@@ -121,7 +121,7 @@ class Command(BaseCommand):
         from wk_runs.db import ensure_schema
 
         if ensure_schema():
-            self.stdout.write("قاعدة البيانات كانت فاضية - عملت الترحيلات الأول")
+            self.stdout.write("قاعدة البيانات كانت محتاجة ترحيل - عملت الترحيلات الأول")
 
         global _LIVE
         _LIVE = bool(opts.get("live"))

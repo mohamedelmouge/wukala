@@ -34,7 +34,7 @@ class Command(BaseCommand):
         from wk_runs.db import ensure_schema
 
         if ensure_schema():
-            self.stdout.write("قاعدة البيانات كانت فاضية - عملت الترحيلات الأول")
+            self.stdout.write("قاعدة البيانات كانت محتاجة ترحيل - عملت الترحيلات الأول")
 
         every = max(1, int(opts["every"]))
         if not opts["loop"]:

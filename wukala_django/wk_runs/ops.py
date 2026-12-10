@@ -9,6 +9,7 @@ same keys - because the pages read them.
 """
 from __future__ import annotations
 
+import threading
 from datetime import timedelta
 
 from django.db import transaction
@@ -18,6 +19,10 @@ from .models import Client, Idea, QueueItem, Run, Schedule
 from .services import start_run_background
 
 MAX_IDEA_CHARS = 2000
+# one company, one process: the same single lock the original held around its
+# pump. Two callers (a finishing run's callback and the tick) must never pick
+# the same queued item and start two runs for it.
+_pump_lock = threading.Lock()
 MAX_EVERY_MINUTES = 10080
 
 
@@ -130,12 +135,12 @@ def list_ideas() -> list[Idea]:
     return list(Idea.objects.select_related("client", "run"))
 
 
-def add_idea(data: dict) -> Idea:
+def add_idea(data: dict, owner=None) -> Idea:
     """Add an idea to the inbox. Raises ValueError without text."""
     text = str(data.get("text", "")).strip()[:MAX_IDEA_CHARS]
     if not text:
         raise ValueError("text is required")
-    idea = Idea(text=text, client=_client_from(data))
+    idea = Idea(text=text, client=_client_from(data), owner=owner)
     idea.save()
     return idea
 
@@ -145,14 +150,16 @@ def delete_idea(idea_id: str) -> bool:
     return bool(deleted)
 
 
-def start_idea(idea_id: str):
+def start_idea(idea_id: str, owner=None):
     """Start a run from an inbox idea. Returns the Run, or None when the idea
     is unknown or was already started."""
     idea = Idea.objects.select_related("client").filter(public_id=idea_id).first()
     if idea is None or idea.status != "inbox":
         return None
     client_name, brief = client_brief(idea.client)
-    run = start_run_background(idea.text, client_name=client_name, client=brief)
+    run = start_run_background(
+        idea.text, client_name=client_name, client=brief, owner=owner or idea.owner
+    )
     idea.status = "started"
     idea.run = run
     idea.save(update_fields=["status", "run"])
@@ -166,7 +173,7 @@ def list_queue() -> list[QueueItem]:
     return list(QueueItem.objects.select_related("client", "run"))
 
 
-def enqueue(data: dict) -> QueueItem:
+def enqueue(data: dict, owner=None) -> QueueItem:
     """Put an idea in the queue and start it if nothing is running."""
     idea = str(data.get("idea", "")).strip()[:MAX_IDEA_CHARS]
     if not idea:
@@ -181,7 +188,7 @@ def enqueue(data: dict) -> QueueItem:
             raise ValueError(
                 "unknown stack " + repr(stack) + "; known: " + ", ".join(sorted(STACKS))
             )
-    item = QueueItem(idea=idea, stack=stack, client=_client_from(data))
+    item = QueueItem(idea=idea, stack=stack, client=_client_from(data), owner=owner)
     item.save()
     pump_queue()
     # pump_queue works on its own copy of the row, so read back what it did:
@@ -196,16 +203,64 @@ def dequeue(qid: str) -> bool:
     return bool(deleted)
 
 
+def _retry_db(call, attempts: int = 20):
+    """Run a small write, waiting out sqlite's "database is locked".
+
+    The queue advances from the run's own thread, which is the same moment
+    another run may be writing; on sqlite that can collide. Losing the retry
+    would leave an item stuck on "running" forever, so it is worth the loop.
+    """
+    import time
+
+    from django.db import OperationalError
+
+    for attempt in range(attempts):
+        try:
+            return call()
+        except OperationalError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+    return None
+
+
+def _settle_item(item_id: int, run) -> None:
+    """A finished run tells its queue item, then the next idea starts."""
+
+    def write():
+        item = QueueItem.objects.filter(pk=item_id).first()
+        if item is None:
+            return False
+        status = getattr(run, "status", "failed") if run is not None else "failed"
+        item.status = "done" if status == "done" else "failed"
+        item.save(update_fields=["status"])
+        return True
+
+    if _retry_db(write):
+        _retry_db(pump_queue)
+
+
 def pump_queue():
     """Start the next queued idea when nothing is running."""
+    with _pump_lock:
+        return _pump_queue_locked()
+
+
+def _pump_queue_locked():
     if Run.objects.filter(status="running").exists():
         return None
     item = QueueItem.objects.filter(status="queued").order_by("added_at", "id").first()
     if item is None:
         return None
     client_name, brief = client_brief(item.client)
+    item_pk = item.pk
     run = start_run_background(
-        item.idea, client_name=client_name, client=brief, stack=item.stack
+        item.idea,
+        client_name=client_name,
+        client=brief,
+        stack=item.stack,
+        owner=item.owner,
+        on_done=lambda finished: _settle_item(item_pk, finished),
     )
     item.status = "running"
     item.run = run
@@ -246,7 +301,7 @@ def list_schedules() -> list[Schedule]:
     return list(Schedule.objects.select_related("client"))
 
 
-def save_schedule(data: dict) -> Schedule:
+def save_schedule(data: dict, owner=None) -> Schedule:
     """Schedule an idea to fire once (in_minutes) or repeat (every_minutes)."""
     idea = str(data.get("idea", "")).strip()[:MAX_IDEA_CHARS]
     if not idea:
@@ -264,6 +319,7 @@ def save_schedule(data: dict) -> Schedule:
     schedule = Schedule(
         idea=idea,
         client=_client_from(data),
+        owner=owner,
         every_minutes=every_minutes or 0,
         next_fire=timezone.now() + timedelta(minutes=in_minutes),
     )
@@ -296,7 +352,8 @@ def fire_due_schedules(now=None) -> list[QueueItem]:
                     {
                         "idea": schedule.idea,
                         "client_id": schedule.client.public_id if schedule.client else "",
-                    }
+                    },
+                    owner=schedule.owner,
                 )
             )
         except ValueError:

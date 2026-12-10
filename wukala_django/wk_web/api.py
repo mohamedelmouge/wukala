@@ -595,7 +595,7 @@ def ideas_add(request):
     if error:
         return error
     try:
-        idea = ops.add_idea(data)
+        idea = ops.add_idea(data, owner=request.user)
     except ValueError as exc:
         return _json({"error": str(exc)}, code=400)
     return _json(ops.idea_dict(idea), code=201)
@@ -616,7 +616,7 @@ def ideas_delete(request, idea_id):
 def ideas_start(request, idea_id):
     if not request.user.is_authenticated:
         return _denied()
-    run = ops.start_idea(idea_id)
+    run = ops.start_idea(idea_id, owner=request.user)
     if run is None:
         return _json({"error": "idea not found or already started"}, code=409)
     return _json({"ok": True, "id": run.run_id})
@@ -648,7 +648,7 @@ def queue_add(request):
     if error:
         return error
     try:
-        item = ops.enqueue(data)
+        item = ops.enqueue(data, owner=request.user)
     except ValueError as exc:
         return _json({"error": str(exc)}, code=400)
     return _json(ops.queue_dict(item), code=201)
@@ -690,7 +690,7 @@ def schedules_save(request):
     if error:
         return error
     try:
-        schedule = ops.save_schedule(data)
+        schedule = ops.save_schedule(data, owner=request.user)
     except ValueError as exc:
         return _json({"error": str(exc)}, code=400)
     return _json(ops.schedule_dict(schedule), code=201)

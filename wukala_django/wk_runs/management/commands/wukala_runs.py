@@ -20,12 +20,15 @@ class Command(BaseCommand):
         parser.add_argument("--q", help="فلترة بكلمة في الفكرة أو العميل")
         parser.add_argument("--show", metavar="RUN_ID", help="تفاصيل تشغيلة واحدة")
         parser.add_argument("--limit", type=int, default=50)
+        parser.add_argument(
+            "--archived", action="store_true", help="اعرض المؤرشفة بس (الافتراضي بيخفيها)"
+        )
 
     def handle(self, *args, **opts):
         from wk_runs.db import ensure_schema
 
         if ensure_schema():
-            self.stdout.write("قاعدة البيانات كانت فاضية - عملت الترحيلات الأول")
+            self.stdout.write("قاعدة البيانات كانت محتاجة ترحيل - عملت الترحيلات الأول")
 
         if opts["show"]:
             run = Run.objects.filter(run_id=opts["show"]).first()
@@ -44,6 +47,10 @@ class Command(BaseCommand):
                 )
             return
         qs = Run.objects.all()
+        if opts["archived"]:
+            qs = qs.filter(archived=True)
+        else:
+            qs = qs.filter(archived=False)
         if opts["status"]:
             qs = qs.filter(status=opts["status"])
         if opts["q"]:

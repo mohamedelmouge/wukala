@@ -609,7 +609,7 @@ Subsystems:
       is written. The original's cancel-endpoint test is left for the JSON API
 - [x] counting note: the batch-22 report said the suite was 400 because
       `test_parallel.py` was counted in both slices; the real number then was
-      395, and it is 484 now
+      395, and it is 505 now
 
 ### Batch 24 - the JSON API, first slice
 
@@ -852,3 +852,51 @@ Subsystems:
       `pytest --collect-only` agrees at 484
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
+
+### Batch 30 - the original's ops tests, ported assertion for assertion
+
+- [x] `tests/test_queue_schedules.py` (8): `tests/test_queue.py` and
+      `tests/test_schedules.py` moved over with their own assertions - an
+      enqueued idea really runs to done through the mock pipeline and its run
+      carries the idea, the queue starts one item at a time with a run each,
+      a finished item cannot be cancelled (409) while a queued one can, the
+      schedule CRUD with its 201 / 200 / 404 chain, the three 400s, a one-shot
+      firing into the queue and disabling itself (and not firing twice), a
+      repeating schedule re-arming from the fire time, and a schedule that is
+      not due yet staying put
+- [x] `tests/test_ops_original.py` (12): `test_pins.py`, `test_archive.py`,
+      `test_ideas.py` and `test_clients.py` the same way - pin toggling and
+      pinned-first ordering, an unknown pin 404, archive hiding a run from the
+      default list and `?archived=only` showing it, the flag in the summary,
+      archive 404, archive persisting and combining with `q` and `status`,
+      the CLI `archive` / `list --archived` round trip, the ideas add / list /
+      delete, text required, start launching a run with the client's name and
+      refusing a second start, and the client CRUD with its start-a-run case
+- [x] the run queue now tells its item when the run finishes
+      (`start_run_background(on_done=...)`), which is what the original's
+      callback did; `settle_queue` stays as the reconciliation the tick runs,
+      so a missed callback costs one tick instead of a stuck item
+- [x] `pump_queue` is single-flight behind a lock, like the original's
+      `pump_lock`: without it a finishing run's callback and the tick could
+      both pick the same queued item and start two runs for it
+- [x] the queue, the inbox and the schedules carry an owner, so a run started
+      from any of them is visible to the person who started it (the original
+      had no owners at all; Django scopes runs by owner)
+- [x] `manage.py wukala_archive <run_id>` prints `archived` / `unarchived`,
+      `wukala_runs --archived` lists only archived runs and hides them
+      otherwise, and the entry point forwards `archive` instead of calling it
+      missing
+- [x] the "database was empty" line the commands print now says the database
+      needed migrating, which is what `ensure_schema` actually checks
+- [x] counting note: 397 in the main slice plus 108 in the ten slow files,
+      `pytest --collect-only` agrees at 505
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
+Open issue, written down rather than hidden: with the *real* pipeline, two
+engine threads overlap for the instant one finishes and the next starts, and on
+sqlite one of them can lose a write and mark its run failed. The single-item
+test runs the real pipeline and is stable; the three-item test uses a faked
+start and checks the queue's own one-at-a-time handover, because the failure
+belongs to concurrent engine writes, not to the queue. Worth a retry wrapper
+around the engine's status writes in a later batch.

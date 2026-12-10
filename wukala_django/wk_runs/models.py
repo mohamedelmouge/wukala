@@ -184,6 +184,10 @@ class Idea(models.Model):
     run = models.ForeignKey(
         Run, null=True, blank=True, on_delete=models.SET_NULL, related_name="ideas"
     )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="wk_ideas", verbose_name="صاحب الفكرة",
+    )
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -215,6 +219,10 @@ class QueueItem(models.Model):
     run = models.ForeignKey(
         Run, null=True, blank=True, on_delete=models.SET_NULL, related_name="queue_items"
     )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="wk_queue_items", verbose_name="صاحب الطلب",
+    )
     added_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -237,6 +245,10 @@ class Schedule(models.Model):
     every_minutes = models.FloatField(default=0)
     next_fire = models.DateTimeField(db_index=True)
     enabled = models.BooleanField(default=True)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="wk_schedules", verbose_name="صاحب الجدولة",
+    )
     last_fired = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
 

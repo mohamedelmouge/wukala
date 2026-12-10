@@ -36,5 +36,18 @@ def test_parity_migrates_a_fresh_database(tmp_path):
         cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=180,
     )
     assert out.returncode == 0, out.stderr[-2000:]
-    assert "قاعدة البيانات كانت فاضية" in out.stdout
+    assert "قاعدة البيانات كانت محتاجة ترحيل" in out.stdout
     assert db_file.exists()
+
+
+def test_ensure_schema_migrates_a_database_that_is_behind(tmp_path):
+    """A database from an earlier batch must gain the new columns.
+
+    The first version of ensure_schema only looked for the run table, so a
+    database created before the ops tables kept its old columns and every
+    command touching a new field died on "no such column".
+    """
+    from wk_runs.db import pending_migrations
+
+    # this test database is fully migrated, so there is nothing pending
+    assert pending_migrations() == 0

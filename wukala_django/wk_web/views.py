@@ -157,7 +157,8 @@ def queue_page(request):
                     "idea": request.POST.get("idea", ""),
                     "stack": request.POST.get("stack", ""),
                     "client_id": request.POST.get("client_id", ""),
-                }
+                },
+                owner=request.user,
             )
             messages.success(request, "دخل الطابور.")
         except ValueError as exc:
@@ -194,7 +195,8 @@ def schedules_page(request):
                     "client_id": request.POST.get("client_id", ""),
                     "in_minutes": _ints(request.POST.get("in_minutes")),
                     "every_minutes": _ints(request.POST.get("every_minutes")),
-                }
+                },
+                owner=request.user,
             )
             messages.success(request, "اتجدولت.")
         except ValueError as exc:
@@ -221,7 +223,8 @@ def ideas_page(request):
     if request.method == "POST":
         try:
             ops.add_idea(
-                {"text": request.POST.get("text", ""), "client_id": request.POST.get("client_id", "")}
+                {"text": request.POST.get("text", ""), "client_id": request.POST.get("client_id", "")},
+                owner=request.user,
             )
             messages.success(request, "الفكرة اتخزنت.")
         except ValueError as exc:
@@ -245,7 +248,7 @@ def idea_delete(request, idea_id):
 
 @require_POST
 def idea_start(request, idea_id):
-    run = ops.start_idea(idea_id)
+    run = ops.start_idea(idea_id, owner=request.user)
     if run is None:
         messages.error(request, "الفكرة دي اتعملت خلاص أو مش موجودة.")
         return redirect("wk_web:ideas")

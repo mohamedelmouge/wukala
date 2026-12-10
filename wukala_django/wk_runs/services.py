@@ -45,6 +45,7 @@ def start_run_background(
     owner=None,
     resume_run_id: str = "",
     provider: str = "",
+    on_done=None,
 ) -> Run:
     """Create the run (or pick the failed one up), then execute it in a
     daemon thread. Returns the Run row right away."""
@@ -77,6 +78,16 @@ def start_run_background(
                 Event.objects.create(
                     run=target, message=f"وقفت التشغيلة بخطأ غير متوقع: {str(exc)[:200]}"
                 )
+        finally:
+            # the queue used to be advanced from a callback inside this thread
+            # in the original; without the hook a queued item never learns that
+            # its run finished unless something calls the tick
+            if on_done is not None:
+                close_old_connections()
+                try:
+                    on_done(Run.objects.filter(run_id=run_id).first())
+                except Exception:  # noqa: BLE001 - the run already finished
+                    pass
 
     thread = threading.Thread(target=work, daemon=True)
     thread.start()
