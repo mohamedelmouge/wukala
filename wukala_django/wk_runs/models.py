@@ -49,6 +49,8 @@ class Run(models.Model):
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
         related_name="wk_runs", verbose_name="صاحب التشغيلة",
     )
+    pinned = models.BooleanField("مثبّتة", default=False, db_index=True)
+    archived = models.BooleanField("مؤرشفة", default=False, db_index=True)
     created_at = models.DateTimeField("اتعملت", default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -129,3 +131,119 @@ class Event(models.Model):
 
     def __str__(self) -> str:
         return self.message[:80]
+
+
+def new_public_id() -> str:
+    """The eight-hex id the ops pages have always used for their rows."""
+    import uuid
+
+    return uuid.uuid4().hex[:8]
+
+
+class Client(models.Model):
+    """A client profile: the brief a run is given, and the templates the
+    client report uses."""
+
+    public_id = models.CharField(max_length=16, unique=True, default=new_public_id)
+    name = models.CharField("الاسم", max_length=120)
+    company = models.CharField("الشركة", max_length=120, blank=True)
+    notes = models.TextField("ملاحظات", blank=True)
+    templates = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["name", "id"]
+        verbose_name = "عميل"
+        verbose_name_plural = "العملاء"
+
+    def __str__(self) -> str:
+        return self.name
+
+    @property
+    def brief(self) -> str:
+        """The client block the pipeline gets, exactly as before."""
+        text = "Name: " + self.name
+        if self.company:
+            text += "\nCompany: " + self.company
+        if self.notes:
+            text += "\nNotes: " + self.notes
+        return text
+
+
+class Idea(models.Model):
+    """The ideas inbox: text waiting to become a run."""
+
+    STATUS_CHOICES = [("inbox", "في الصندوق"), ("started", "اتعملت")]
+
+    public_id = models.CharField(max_length=16, unique=True, default=new_public_id)
+    text = models.TextField()
+    client = models.ForeignKey(
+        Client, null=True, blank=True, on_delete=models.SET_NULL, related_name="ideas"
+    )
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="inbox")
+    run = models.ForeignKey(
+        Run, null=True, blank=True, on_delete=models.SET_NULL, related_name="ideas"
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = "فكرة"
+        verbose_name_plural = "الأفكار"
+
+    def __str__(self) -> str:
+        return self.text[:60]
+
+
+class QueueItem(models.Model):
+    """One idea waiting its turn. A run queue of one at a time, as before."""
+
+    STATUS_CHOICES = [
+        ("queued", "في الطابور"),
+        ("running", "شغالة"),
+        ("done", "خلصت"),
+        ("failed", "فشلت"),
+    ]
+
+    public_id = models.CharField(max_length=16, unique=True, default=new_public_id)
+    idea = models.TextField()
+    stack = models.CharField(max_length=32, blank=True)
+    client = models.ForeignKey(
+        Client, null=True, blank=True, on_delete=models.SET_NULL, related_name="queue_items"
+    )
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="queued", db_index=True)
+    run = models.ForeignKey(
+        Run, null=True, blank=True, on_delete=models.SET_NULL, related_name="queue_items"
+    )
+    added_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["added_at", "id"]
+        verbose_name = "طلب في الطابور"
+        verbose_name_plural = "الطابور"
+
+    def __str__(self) -> str:
+        return f"{self.public_id} ({self.status})"
+
+
+class Schedule(models.Model):
+    """An idea that fires once (in_minutes) or repeats (every_minutes)."""
+
+    public_id = models.CharField(max_length=16, unique=True, default=new_public_id)
+    idea = models.TextField()
+    client = models.ForeignKey(
+        Client, null=True, blank=True, on_delete=models.SET_NULL, related_name="schedules"
+    )
+    every_minutes = models.FloatField(default=0)
+    next_fire = models.DateTimeField(db_index=True)
+    enabled = models.BooleanField(default=True)
+    last_fired = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["next_fire", "id"]
+        verbose_name = "جدولة"
+        verbose_name_plural = "الجدولة"
+
+    def __str__(self) -> str:
+        return f"{self.public_id}: {self.idea[:40]}"

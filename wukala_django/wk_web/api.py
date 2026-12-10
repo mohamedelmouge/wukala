@@ -25,7 +25,8 @@ from wk_core.config import load_config
 from wk_core.llm import OpenAICompatibleClient
 from wk_runs.digest import build_digest
 from wk_runs.engine import STAGE_TITLES_AR, STAGES
-from wk_runs.models import Run
+from wk_runs import ops
+from wk_runs.models import Client, Run
 from wk_runs.search import search_artifacts
 from wk_runs.services import start_run_background
 from wk_teams.roles import ROLE_BY_KEY
@@ -112,8 +113,8 @@ def _summary(run) -> dict:
         "note": _note(run.dir),
         "stack": run.stack,
         "stack_title_ar": profile_for(run.stack).title_ar if run.stack else "",
-        "pinned": False,   # pins are an ops-page feature, not ported yet
-        "archived": False,  # archives are an ops-page feature, not ported yet
+        "pinned": bool(run.pinned),
+        "archived": bool(run.archived),
     }
     summary.update(_totals(run))
     return summary
@@ -181,14 +182,21 @@ def runs_list(request):
         return _denied()
     q = request.GET.get("q", "").strip().lower()
     status_filter = request.GET.get("status", "").strip().lower()
+    # archived runs are hidden by default; ?archived=only shows just those
+    archived_mode = request.GET.get("archived", "").strip().lower()
     qs = _runs_for(request.user).prefetch_related("stages")
     if status_filter:
         qs = qs.filter(status=status_filter)
+    if archived_mode in ("", "0", "no"):
+        qs = qs.filter(archived=False)
+    elif archived_mode in ("1", "yes", "only"):
+        qs = qs.filter(archived=True)
     runs = []
     for run in qs:
         if q and q not in str(run.idea or "").lower() and q not in _note(run.dir).lower():
             continue
         runs.append(_summary(run))
+    runs.sort(key=lambda r: (not r["pinned"], -r["created_at"]))
     return _json({"runs": runs})
 
 
@@ -321,10 +329,18 @@ def runs_start(request):
     idea = str(data.get("idea", "")).strip()
     if not idea:
         return _json({"error": "idea is required"}, code=400)
+    client_name = str(data.get("client_name", "")).strip()
+    client_brief = ""
+    client_id = str(data.get("client_id", "")).strip()
+    if client_id:
+        client = Client.objects.filter(public_id=client_id).first()
+        if client is not None:
+            client_name, client_brief = ops.client_brief(client)
     try:
         run = start_run_background(
             idea,
-            client_name=str(data.get("client_name", "")).strip(),
+            client_name=client_name,
+            client=client_brief,
             stack=str(data.get("stack", "")).strip(),
             owner=request.user if request.user.is_authenticated else None,
         )
@@ -470,3 +486,220 @@ def search(request):
     except ValueError as exc:
         return _json({"error": str(exc)}, code=400)
     return _json({"query": q, "matches": matches})
+
+
+# -- pins and archives ------------------------------------------------------
+
+
+@csrf_exempt
+@require_POST
+def run_pin(request, run_id):
+    """Pin or unpin a run; the list puts pinned runs first."""
+    if not request.user.is_authenticated:
+        return _denied()
+    run = _get_run(request, run_id)
+    if run is None:
+        return _not_found()
+    return _json({"pinned": ops.toggle_pin(run)})
+
+
+@csrf_exempt
+@require_POST
+def run_archive(request, run_id):
+    """Archive or unarchive a run; archived runs leave the default list."""
+    if not request.user.is_authenticated:
+        return _denied()
+    run = _get_run(request, run_id)
+    if run is None:
+        return _not_found()
+    return _json({"archived": ops.toggle_archive(run)})
+
+
+# -- clients ----------------------------------------------------------------
+
+
+def _body(request):
+    """(data, error_response). A JSON object is required, as before."""
+    try:
+        data = json.loads(request.body or b"{}")
+    except ValueError:
+        return None, _json({"error": "invalid JSON"}, code=400)
+    if not isinstance(data, dict):
+        return None, _json({"error": "invalid JSON"}, code=400)
+    return data, None
+
+
+def clients_collection(request):
+    """GET lists clients, POST creates or updates one - one URL, as before."""
+    if request.method == "POST":
+        return clients_save(request)
+    return clients_list(request)
+
+
+@require_GET
+def clients_list(request):
+    if not request.user.is_authenticated:
+        return _denied()
+    return _json({"clients": [ops.client_dict(c) for c in ops.list_clients()]})
+
+
+@csrf_exempt
+@require_POST
+def clients_save(request):
+    if not request.user.is_authenticated:
+        return _denied()
+    data, error = _body(request)
+    if error:
+        return error
+    try:
+        client = ops.save_client(data)
+    except ValueError as exc:
+        return _json({"error": str(exc)}, code=400)
+    return _json(ops.client_dict(client), code=201)
+
+
+@csrf_exempt
+@require_POST
+def clients_delete(request, client_id):
+    if not request.user.is_authenticated:
+        return _denied()
+    if not ops.delete_client(client_id):
+        return _not_found()
+    return _json({"ok": True})
+
+
+# -- ideas inbox ------------------------------------------------------------
+
+
+def ideas_collection(request):
+    """GET lists the inbox, POST adds an idea - one URL, as before."""
+    if request.method == "POST":
+        return ideas_add(request)
+    return ideas_list(request)
+
+
+@require_GET
+def ideas_list(request):
+    if not request.user.is_authenticated:
+        return _denied()
+    return _json({"ideas": [ops.idea_dict(i) for i in ops.list_ideas()]})
+
+
+@csrf_exempt
+@require_POST
+def ideas_add(request):
+    if not request.user.is_authenticated:
+        return _denied()
+    data, error = _body(request)
+    if error:
+        return error
+    try:
+        idea = ops.add_idea(data)
+    except ValueError as exc:
+        return _json({"error": str(exc)}, code=400)
+    return _json(ops.idea_dict(idea), code=201)
+
+
+@csrf_exempt
+@require_POST
+def ideas_delete(request, idea_id):
+    if not request.user.is_authenticated:
+        return _denied()
+    if not ops.delete_idea(idea_id):
+        return _not_found()
+    return _json({"ok": True})
+
+
+@csrf_exempt
+@require_POST
+def ideas_start(request, idea_id):
+    if not request.user.is_authenticated:
+        return _denied()
+    run = ops.start_idea(idea_id)
+    if run is None:
+        return _json({"error": "idea not found or already started"}, code=409)
+    return _json({"ok": True, "id": run.run_id})
+
+
+# -- the run queue ----------------------------------------------------------
+
+
+def queue_collection(request):
+    """GET lists the queue, POST enqueues - one URL, as before."""
+    if request.method == "POST":
+        return queue_add(request)
+    return queue_list(request)
+
+
+@require_GET
+def queue_list(request):
+    if not request.user.is_authenticated:
+        return _denied()
+    return _json({"queue": [ops.queue_dict(i) for i in ops.list_queue()]})
+
+
+@csrf_exempt
+@require_POST
+def queue_add(request):
+    if not request.user.is_authenticated:
+        return _denied()
+    data, error = _body(request)
+    if error:
+        return error
+    try:
+        item = ops.enqueue(data)
+    except ValueError as exc:
+        return _json({"error": str(exc)}, code=400)
+    return _json(ops.queue_dict(item), code=201)
+
+
+@csrf_exempt
+@require_POST
+def queue_delete(request, qid):
+    if not request.user.is_authenticated:
+        return _denied()
+    if not ops.dequeue(qid):
+        return _json({"error": "not queued anymore"}, code=409)
+    return _json({"ok": True})
+
+
+# -- schedules --------------------------------------------------------------
+
+
+def schedules_collection(request):
+    """GET lists schedules, POST adds one - one URL, as before."""
+    if request.method == "POST":
+        return schedules_save(request)
+    return schedules_list(request)
+
+
+@require_GET
+def schedules_list(request):
+    if not request.user.is_authenticated:
+        return _denied()
+    return _json({"schedules": [ops.schedule_dict(s) for s in ops.list_schedules()]})
+
+
+@csrf_exempt
+@require_POST
+def schedules_save(request):
+    if not request.user.is_authenticated:
+        return _denied()
+    data, error = _body(request)
+    if error:
+        return error
+    try:
+        schedule = ops.save_schedule(data)
+    except ValueError as exc:
+        return _json({"error": str(exc)}, code=400)
+    return _json(ops.schedule_dict(schedule), code=201)
+
+
+@csrf_exempt
+@require_POST
+def schedules_delete(request, sid):
+    if not request.user.is_authenticated:
+        return _denied()
+    if not ops.delete_schedule(sid):
+        return _not_found()
+    return _json({"ok": True})

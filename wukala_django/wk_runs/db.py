@@ -20,11 +20,25 @@ def schema_ready() -> bool:
         return False
 
 
+def pending_migrations() -> int:
+    """How many migrations this database has not applied yet."""
+    from django.db.migrations.executor import MigrationExecutor
+
+    executor = MigrationExecutor(connection)
+    return len(executor.migration_plan(executor.loader.graph.leaf_nodes()))
+
+
 def ensure_schema() -> bool:
-    """Migrate when the schema is missing. Returns True when it migrated."""
-    if schema_ready():
-        return False
+    """Migrate when the schema is missing or behind. Returns True when it did.
+
+    The first version only looked for the run table, which was enough while
+    the schema never changed. It changes now (the ops tables, pins, archives),
+    so a database created by an earlier batch would keep the old columns and
+    every command touching a new field would die on "no such column".
+    """
     from django.core.management import call_command
 
+    if not pending_migrations():
+        return False
     call_command("migrate", verbosity=0, interactive=False)
     return True

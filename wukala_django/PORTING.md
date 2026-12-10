@@ -264,13 +264,14 @@ Subsystems:
       review/qa, and `manage.py wukala_rules` reproduces the old
       `python3 -m wukala rules` output (`--map`, `--for`, `--stack`, `--stage`,
       or an area name)
-- [ ] ops: ideas inbox, clients, queue, schedules, pins, archives, search,
-      stats, digest, export, cleanup, memory page, competitors
+- [ ] ops: ideas inbox, clients, queue, schedules, pins, archives - in
+      (batch 26) as models + `wk_runs/ops.py` + `manage.py wukala_tick`.
+      Still missing: cleanup, memory page, competitors
 - [ ] the JSON API (`/api/...`) with the same shapes as before - two slices in
       (batch 24: runs list, run detail, log, file, export, download, cancel,
-      digest; batch 25: POST /api/runs, live, diff, stats, health, search).
-      Still missing: doctor, onboarding, queue, schedules, ideas, clients,
-      config, archive/pin
+      digest; batch 25: POST /api/runs, live, diff, stats, health, search;
+      batch 26: queue, schedules, ideas, clients, pin, archive).
+      Still missing: doctor, onboarding, config
 - [ ] client reports/digest exports
 - [ ] `python3 -m wukala ...` as a thin entry point onto the management
       commands, so the commands he runs today keep working
@@ -602,7 +603,7 @@ Subsystems:
       is written. The original's cancel-endpoint test is left for the JSON API
 - [x] counting note: the batch-22 report said the suite was 400 because
       `test_parallel.py` was counted in both slices; the real number then was
-      395, and it is 425 now
+      395, and it is 445 now
 
 ### Batch 24 - the JSON API, first slice
 
@@ -664,3 +665,57 @@ Subsystems:
       `pytest --collect-only` agrees at 425
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
+
+### Batch 26 - ops: clients, ideas, queue, schedules, pins, archives
+
+- [x] `wk_runs/models.py` + `0002`: `Client` (name, company, notes, templates,
+      the `brief` the pipeline gets), `Idea` (the inbox), `QueueItem`,
+      `Schedule` (once or repeating), and `pinned`/`archived` on `Run`. The
+      original kept six JSON files next to the runs root with a lock each; the
+      database holds the rows now, so a transaction replaces the lock and a
+      crash cannot leave a half-written file
+- [x] `wk_runs/ops.py`: `wukala/ops.py` ported onto the models - client save /
+      delete / brief, idea add / delete / start, enqueue / dequeue /
+      `pump_queue` / `settle_queue`, schedule save / delete /
+      `fire_due_schedules`, `toggle_pin` / `toggle_archive`. The serialisers
+      keep the original keys and epoch-float times, because the pages read them
+- [x] queue semantics kept: one run at a time, a bad stack refused at enqueue
+      (M146) with the known stacks listed, and only a still-queued item can be
+      cancelled. The original updated its item from a callback in the run
+      thread; here `settle_queue` reconciles from the run rows, which is the
+      same end state and survives a restart mid-run
+- [x] schedule semantics kept: `in_minutes` fires once and disables itself,
+      `every_minutes` must be 1-10080 and re-arms from the fire time, and a
+      fire enqueues the idea with its client
+- [x] `wk_web/api.py` + urls: `GET|POST /api/clients`, `/api/ideas`,
+      `/api/queue`, `/api/schedules` (one URL each, method-switched, as
+      before), `POST /api/clients/<id>/delete`, `/api/ideas/<id>/delete`,
+      `/api/ideas/<id>/start`, `/api/queue/<id>/delete`,
+      `/api/schedules/<id>/delete`, `/api/runs/<id>/pin`,
+      `/api/runs/<id>/archive`. Every guard matches the original: 400 for bad
+      JSON or a missing field, 404 for an unknown id, 409 for an idea already
+      started or a queue item no longer queued
+- [x] runs list now carries the real `pinned`/`archived`, hides archived runs
+      by default, shows only them with `?archived=only`, and puts pinned runs
+      first. `POST /api/runs` accepts `client_id` and hands the run the
+      client's brief, as the original did
+- [x] `manage.py wukala_tick` (one beat, or `--loop --every N`) replaces the
+      original's 15-second scheduler thread: fire due schedules, settle the
+      queue, start the next idea
+- [x] `wk_runs/db.py`: `ensure_schema` now runs pending migrations instead of
+      only looking for the run table. Without it a database created by batch
+      25 kept the old columns and `parity` died on "no column named pinned"
+- [x] `tests/test_ops_api.py` (20): the 401 and the staff-only 403, client
+      create / update-in-place / list / delete / name required, the client
+      brief reaching the run, the inbox with its newest-first order and its
+      400s, idea start plus its 409s, queue add with its shape, stack
+      validation, one-at-a-time, cancel only when queued, settle marking done
+      and failed and starting the next, schedule save / list / delete and its
+      three 400s, a one-shot firing once and disabling while a repeating one
+      re-arms, pin ordering, archive hiding and `?archived=only`, owner scoping
+      on pin and archive, and the tick command
+- [x] counting note: 396 in the main slice plus 49 in the five slow files,
+      `pytest --collect-only` agrees at 445
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0 after the migration:
+      nine stages equal, ten core artifacts byte-identical, nothing
+      original-only
