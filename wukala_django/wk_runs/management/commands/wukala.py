@@ -34,12 +34,12 @@ COMMANDS = {
     "tick": "wukala_tick",
     "cleanup": "wukala_cleanup",
     "archive": "wukala_archive",
+    "export": "wukala_export",
 }
 
 # what the original CLI had and this build does not carry yet
 NOT_YET = {
     "search": "البحث شغال في الـ API (GET /api/search) — أمر الترمينال لسه",
-    "export": "التصدير شغال من الـ API (GET /api/runs/<id>/export) — أمر الترمينال لسه",
     "stats": "الإحصائيات شغالة من الـ API (GET /api/stats) — أمر الترمينال لسه",
     "digest": "الملخص شغال من الـ API (GET /api/digest) — أمر الترمينال لسه",
     "init": "الكونفيج بيتكتب بأيدينا دلوقتي — معالج الإعداد لسه ما اتنقلش",

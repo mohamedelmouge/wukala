@@ -609,7 +609,7 @@ Subsystems:
       is written. The original's cancel-endpoint test is left for the JSON API
 - [x] counting note: the batch-22 report said the suite was 400 because
       `test_parallel.py` was counted in both slices; the real number then was
-      395, and it is 510 now
+      395, and it is 519 now
 
 ### Batch 24 - the JSON API, first slice
 
@@ -920,3 +920,37 @@ locked database, and the three-item test now runs the real pipeline.
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0 after the wrapping:
       nine stages equal, ten core artifacts byte-identical, nothing
       original-only
+
+### Batch 32 - notes, export, stage timings: four more original files
+
+- [x] `POST /api/runs/<id>/note` (`wukala/web.py`'s note handler): set the
+      note, clear it with an empty string, 404 for an unknown run, 400 for bad
+      JSON, 500 when the file cannot be written. The note is `note.txt` in the
+      run folder, as before, so the list summary, the run detail and `q=`
+      search all see it
+- [x] a note box on the run page, saving through the same rule
+- [x] `manage.py wukala_export <run_id> [--out]` prints `wrote ...`, zips the
+      whole run folder, skips `__pycache__` and `.pytest_cache`, and refuses an
+      unknown run with `no run named ...`; the entry point forwards `export`
+      instead of calling it missing
+- [x] `tests/test_run_lifecycle.py` (9): `test_notes.py` (the round trip and
+      the summary, search matching the note, the 404), `test_stage_timing.py`
+      (every stage done, a duration that matches its own timestamps),
+      `test_export.py` (the zip's contents and its Arabic filename header, the
+      404, the command with `--out` and its unknown-run error, caches skipped)
+      and `test_state.py`'s intent
+- [x] `test_state.py` needed translating rather than copying: it guards
+      `state.json` against a half-written save, and Django keeps the run's
+      state in the database, so that file no longer exists. The test keeps the
+      rule - a failed write must not destroy what was already there - on the
+      one file the run folder still owns, and says so in its docstring
+- [x] counting note: 397 in the main slice plus 122 in the twelve slow files,
+      `pytest --collect-only` agrees at 519
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
+Next up, with the reason written down here so it is not lost: `test_compose.py`
+and `test_live_diff.py` both need plumbing the Django engine does not have yet -
+a MockLLM that takes a custom responder (the old tests script the model's
+answers) and the streaming path the live map reads. Those two files are the
+next batch rather than a copy-paste.

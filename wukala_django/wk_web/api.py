@@ -282,6 +282,31 @@ def run_download(request, run_id):
 
 @csrf_exempt
 @require_POST
+def run_note(request, run_id):
+    """Set or clear the note on a run. Empty text removes it."""
+    if not request.user.is_authenticated:
+        return _denied()
+    run = _get_run(request, run_id)
+    if run is None:
+        return _not_found()
+    data, error = _body(request)
+    if error:
+        return error
+    note = str(data.get("note", "")).strip()[:2000]
+    run.dir.mkdir(parents=True, exist_ok=True)
+    target = run.dir / "note.txt"
+    try:
+        if note:
+            target.write_text(note, encoding="utf-8")
+        else:
+            target.unlink(missing_ok=True)
+    except OSError:
+        return _json({"error": "could not save the note"}, code=500)
+    return _json({"ok": True, "note": note})
+
+
+@csrf_exempt
+@require_POST
 def run_cancel(request, run_id):
     """Ask a running run to stop at the next stage boundary."""
     if not request.user.is_authenticated:

@@ -101,6 +101,7 @@ def run_detail(request, run_id):
             "events": events,
             "deliverable": deliverable[:200],
             "report": (run.dir / "09-client-report-ar.md").exists(),
+            "note": (run.dir / "note.txt").read_text(encoding="utf-8") if (run.dir / "note.txt").exists() else "",
             "cancel_file": (run.dir / "CANCEL").exists(),
         },
     )
@@ -328,3 +329,21 @@ def cleanup_page(request):
         "wk_web/cleanup.html",
         {"stale": find_stale_runs(days=days), "days": days},
     )
+
+
+@require_POST
+def run_note(request, run_id):
+    """The note box on a run's page: set it, or clear it with an empty box."""
+    run = _get_run(request, run_id)
+    note = request.POST.get("note", "").strip()[:2000]
+    target = run.dir / "note.txt"
+    try:
+        run.dir.mkdir(parents=True, exist_ok=True)
+        if note:
+            target.write_text(note, encoding="utf-8")
+        else:
+            target.unlink(missing_ok=True)
+        messages.success(request, "الملاحظة اتحفظت." if note else "الملاحظة اتشالت.")
+    except OSError:
+        messages.error(request, "مش قادر أحفظ الملاحظة.")
+    return redirect("wk_web:run_detail", run_id=run.run_id)

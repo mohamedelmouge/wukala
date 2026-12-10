@@ -29,6 +29,14 @@
 </div>
 
 <div class="card">
+  <h3 style="margin-top:0">ملاحظة</h3>
+  <form method="post" action="{% url 'wk_web:run_note' run.run_id %}">{% csrf_token %}
+    <textarea name="note" placeholder="ملاحظة على التشغيلة (بتظهر في القايمة والبحث)">{{ note }}</textarea>
+    <p><button class="primary" type="submit">حفظ الملاحظة</button></p>
+  </form>
+</div>
+
+<div class="card">
   <h3 style="margin-top:0">المراحل</h3>
   <table>
     <tr><th>المرحلة</th><th>الحالة</th><th>الموديل</th><th>محاولات</th><th>الزمن</th><th>الملف</th></tr>
