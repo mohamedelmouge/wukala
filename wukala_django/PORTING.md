@@ -270,11 +270,16 @@ Subsystems:
 - [ ] the JSON API (`/api/...`) with the same shapes as before - two slices in
       (batch 24: runs list, run detail, log, file, export, download, cancel,
       digest; batch 25: POST /api/runs, live, diff, stats, health, search;
-      batch 26: queue, schedules, ideas, clients, pin, archive).
-      Still missing: doctor, onboarding, config
+      batch 26: queue, schedules, ideas, clients, pin, archive;
+      batch 27: doctor, onboarding, config). The API surface is complete:
+      every endpoint in the original's docstring now answers
 - [ ] client reports/digest exports
 - [ ] `python3 -m wukala ...` as a thin entry point onto the management
-      commands, so the commands he runs today keep working
+      commands - in (batch 27) as `manage.py wukala <command>`, which forwards
+      to the management command behind each name and names the ones it does
+      not carry yet instead of ignoring them. The `python3 -m` spelling itself
+      would collide with the old package on sys.path, so the Django side keeps
+      `manage.py`
 - [ ] the original 645 tests: ported file by file, with a written reason for
       any that cannot be ported
 
@@ -603,7 +608,7 @@ Subsystems:
       is written. The original's cancel-endpoint test is left for the JSON API
 - [x] counting note: the batch-22 report said the suite was 400 because
       `test_parallel.py` was counted in both slices; the real number then was
-      395, and it is 445 now
+      395, and it is 457 now
 
 ### Batch 24 - the JSON API, first slice
 
@@ -719,3 +724,45 @@ Subsystems:
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0 after the migration:
       nine stages equal, ten core artifacts byte-identical, nothing
       original-only
+
+### Batch 27 - doctor, onboarding, read-only config, the entry point
+
+- [x] `GET /api/doctor`: `wukala/web.py`'s `_doctor` - provider, endpoint,
+      reachable, how many models the server offers, the runs folder and
+      whether it is writable (probed with a temporary file), free disk in MB,
+      how many queue items are waiting and how many schedules are enabled
+- [x] `GET /api/onboarding`: the first-run checklist with live status - config
+      file, model endpoint, model pulled, first run, first successful delivery,
+      first client - with the original's Arabic hints and its `demo` mode for
+      the mock provider
+- [x] `GET /api/config`: models, roles and their models, the endpoint, and the
+      pipeline switches reported read-only (`run_tests`, `test_runner`,
+      `dev_count`) plus the config path. There is no POST and a POST answers
+      405: Mohamed's rule is that a web form must never be able to change how
+      code gets executed, and the original was read-only here too
+- [x] `_health_payload()` shared by `/api/health`, `/api/doctor` and
+      `/api/onboarding`, so the three pages cannot disagree about whether the
+      server is up
+- [x] `manage.py wukala <command>`: the original CLI's words mapped onto the
+      management commands (run, list, show, doctor, rules, bench, audit, smoke,
+      serve, parity, provider, tick). An unknown command raises with the list
+      of what exists; a command the original had and this build does not carry
+      yet (search, export, stats, digest, cleanup, archive, init, setup, roles,
+      remote-enable) says so and points at the API endpoint that does answer
+- [x] the entry point hands its own stdout/stderr to the command it calls, so
+      output lands where the caller pointed it
+- [x] `tests/test_api_doctor.py` (12): the doctor payload with its queue and
+      schedule counts and a writable runs folder, an unreachable server
+      reported as `reachable: false` with no models, doctor and config
+      superuser-only, onboarding 401 for an anonymous caller, the six steps and
+      their order in demo mode, progress reflected from a done run and a client
+      row, the no-config no-server case with its Arabic hints, the config shape
+      and its 405 on POST, `wukala list` printing byte-for-byte what
+      `wukala_runs` prints, `wukala show` forwarding to `--show`, an unknown
+      command, a not-yet command, and the bare `wukala` listing the commands
+- [x] counting note: 396 in the main slice plus 61 in the six slow files,
+      `pytest --collect-only` agrees at 457
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+- [x] `manage.py wukala list` against the real project database lists the runs
+      the parity command made, so the entry point works outside the tests

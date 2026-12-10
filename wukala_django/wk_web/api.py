@@ -450,28 +450,29 @@ def stats(request):
     )
 
 
+def _health_payload(timeout: int = 3) -> dict:
+    """{provider, endpoint, reachable, models} - one answer for three pages."""
+    cfg = _config()
+    provider = getattr(settings, "WUKALA_PROVIDER", "openai")
+    base_url = getattr(cfg, "base_url", "") or ""
+    if provider == "mock" or not base_url:
+        return {"provider": "mock", "endpoint": None, "reachable": True, "models": []}
+    client = OpenAICompatibleClient(
+        base_url, api_key=getattr(cfg, "api_key", "") or "", timeout=timeout
+    )
+    try:
+        models = client.list_models()
+    except Exception:  # noqa: BLE001 - unreachable is the answer, not an error
+        return {"provider": "openai", "endpoint": base_url, "reachable": False, "models": []}
+    return {"provider": "openai", "endpoint": base_url, "reachable": True, "models": models}
+
+
 @require_GET
 def health(request):
     """Is the model server reachable, and what models does it offer?"""
     if not request.user.is_authenticated:
         return _denied()
-    cfg = _config()
-    provider = getattr(settings, "WUKALA_PROVIDER", "openai")
-    base_url = getattr(cfg, "base_url", "") or ""
-    if provider == "mock" or not base_url:
-        return _json({"provider": "mock", "endpoint": None, "reachable": True, "models": []})
-    client = OpenAICompatibleClient(
-        base_url, api_key=getattr(cfg, "api_key", "") or "", timeout=3
-    )
-    try:
-        models = client.list_models()
-    except Exception:  # noqa: BLE001 - unreachable is the answer, not an error
-        return _json(
-            {"provider": "openai", "endpoint": base_url, "reachable": False, "models": []}
-        )
-    return _json(
-        {"provider": "openai", "endpoint": base_url, "reachable": True, "models": models}
-    )
+    return _json(_health_payload())
 
 
 @require_GET
@@ -703,3 +704,158 @@ def schedules_delete(request, sid):
     if not ops.delete_schedule(sid):
         return _not_found()
     return _json({"ok": True})
+
+
+@require_GET
+def doctor(request):
+    """Local pre-flight checks: endpoint, storage, workload.
+
+    The original's `_doctor`. Nothing here writes anything: it probes the runs
+    folder with a temporary file and counts what is waiting.
+    """
+    if not request.user.is_authenticated:
+        return _denied()
+    import shutil
+
+    from wk_runs.models import QueueItem, Schedule
+
+    health = _health_payload(timeout=5)
+    runs_dir = Path(settings.WUKALA_RUNS_DIR)
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    writable = False
+    probe = runs_dir / ".doctor-probe"
+    try:
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        writable = True
+    except OSError:
+        pass
+    try:
+        free_mb = int(shutil.disk_usage(runs_dir).free / (1024 * 1024))
+    except OSError:
+        free_mb = -1
+    return _json(
+        {
+            "provider": health["provider"],
+            "endpoint": health["endpoint"],
+            "reachable": health["reachable"],
+            "models_count": len(health["models"]),
+            "runs_dir": str(runs_dir),
+            "runs_dir_writable": writable,
+            "disk_free_mb": free_mb,
+            "queued": QueueItem.objects.filter(status="queued").count(),
+            "schedules_active": Schedule.objects.filter(enabled=True).count(),
+        }
+    )
+
+
+@require_GET
+def onboarding(request):
+    """The first-run checklist with live status. Purely informational."""
+    if not request.user.is_authenticated:
+        return _denied()
+
+    from wk_core.config import DEFAULT_CONFIG_PATH
+
+    from wk_runs.models import Client
+
+    cfg = _config()
+    cfg_path = Path(getattr(settings, "WUKALA_CONFIG", "") or DEFAULT_CONFIG_PATH)
+    config_file = cfg_path.exists()
+
+    demo = getattr(settings, "WUKALA_PROVIDER", "openai") == "mock"
+    health = _health_payload(timeout=5)
+    reachable = health["reachable"]
+    served_models = health["models"]
+
+    default_model = str((cfg.raw.get("models") or {}).get("default", ""))
+    if demo:
+        endpoint_hint = "وضع تجريبي (mock) — وصّل Ollama من الإعدادات لما تجهز"
+        model_ready = True
+        model_hint = "الوضع التجريبي مش محتاج موديلات"
+    elif reachable:
+        endpoint_hint = "متصل بسيرفر الموديلات"
+        model_ready = default_model in served_models
+        model_hint = (
+            f"الموديل {default_model} جاهز"
+            if model_ready
+            else f"نزّل الموديل: ollama pull {default_model or '<model>'}"
+        )
+    else:
+        endpoint_hint = "سيرفر الموديلات مش متوصل — شغّل Ollama، أو صحّح base_url من الإعدادات"
+        model_ready = False
+        model_hint = "وصّل الاتصال الأول، وبعدها نزّل الموديل"
+
+    first_run = Run.objects.exists()
+    first_done = Run.objects.filter(status="done").exists()
+    steps = [
+        {
+            "key": "config",
+            "label": "ملف الإعدادات",
+            "done": config_file,
+            "hint": "شغّل wukala init من الترمينال — بيكشف Ollama ويكتب الكونفيج بإعدادات آمنة",
+        },
+        {"key": "endpoint", "label": "الاتصال بالموديل", "done": reachable, "hint": endpoint_hint},
+        {"key": "model", "label": "موديل متنزّل", "done": model_ready, "hint": model_hint},
+        {
+            "key": "first_run",
+            "label": "أول تشغيلة",
+            "done": first_run,
+            "hint": "اكتب فكرة في اللوحة فوق وسيب الشركة تشتغل",
+        },
+        {
+            "key": "first_done",
+            "label": "أول تسليم ناجح",
+            "done": first_done,
+            "hint": "استنى السبرينت يكمّل — التقرير بيطلع في صفحة التشغيلة",
+        },
+        {
+            "key": "first_client",
+            "label": "أول عميل",
+            "done": Client.objects.exists(),
+            "hint": "ضيف عميل من الإعدادات عشان التقارير تتوجه باسمه",
+        },
+    ]
+    done_count = sum(1 for step in steps if step["done"])
+    return _json(
+        {
+            "steps": steps,
+            "done_count": done_count,
+            "total": len(steps),
+            "all_done": done_count == len(steps),
+            "demo": demo,
+        }
+    )
+
+
+@require_GET
+def config_view(request):
+    """What the company is configured to do. Read-only, by design.
+
+    Mohamed's rule: a web form must never be able to change how code gets
+    executed, so there is no POST here and `run_tests` is reported, not set.
+    """
+    if not request.user.is_authenticated:
+        return _denied()
+
+    from wk_core.config import int_setting
+
+    cfg = _config()
+    raw = cfg.raw or {}
+    pipe = raw.get("pipeline") or {}
+    return _json(
+        {
+            "models": raw.get("models", {}),
+            "roles": {
+                key: {"model": (role or {}).get("model", "default")}
+                for key, role in (raw.get("roles") or {}).items()
+            },
+            "endpoint": {"base_url": cfg.base_url},
+            "pipeline_readonly": {
+                "run_tests": bool(pipe.get("run_tests", False)),
+                "test_runner": pipe.get("test_runner", "none"),
+                "dev_count": int_setting(pipe, "dev_count", 1, minimum=1),
+            },
+            "path": str(getattr(cfg, "path", "") or ""),
+        }
+    )
