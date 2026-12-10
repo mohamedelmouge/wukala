@@ -266,11 +266,11 @@ Subsystems:
       or an area name)
 - [ ] ops: ideas inbox, clients, queue, schedules, pins, archives, search,
       stats, digest, export, cleanup, memory page, competitors
-- [ ] the JSON API (`/api/...`) with the same shapes as before - first slice
-      in (batch 24): runs list, run detail, log, file, export, download,
-      cancel, digest. Still missing: POST /api/runs (start), stats, search,
-      health, doctor, onboarding, queue, schedules, ideas, clients, config,
-      live, diff, archive/pin
+- [ ] the JSON API (`/api/...`) with the same shapes as before - two slices in
+      (batch 24: runs list, run detail, log, file, export, download, cancel,
+      digest; batch 25: POST /api/runs, live, diff, stats, health, search).
+      Still missing: doctor, onboarding, queue, schedules, ideas, clients,
+      config, archive/pin
 - [ ] client reports/digest exports
 - [ ] `python3 -m wukala ...` as a thin entry point onto the management
       commands, so the commands he runs today keep working
@@ -602,7 +602,7 @@ Subsystems:
       is written. The original's cancel-endpoint test is left for the JSON API
 - [x] counting note: the batch-22 report said the suite was 400 because
       `test_parallel.py` was counted in both slices; the real number then was
-      395, and it is 409 now
+      395, and it is 425 now
 
 ### Batch 24 - the JSON API, first slice
 
@@ -628,3 +628,39 @@ Subsystems:
       skipping a symlink out of the deliverable, the deliverable-only download,
       the cancel guards, and the digest with its 400 on a bad window
 
+### Batch 25 - the JSON API, second slice
+
+- [x] `POST /api/runs` (and `GET /api/runs` on the same URL, like the
+      original): a JSON body with `idea`, optional `client_name` and `stack`,
+      201 `{"id": ...}`, 400 on malformed JSON or a missing idea. It starts the
+      run through the same `start_run_background` the web form uses, so the
+      Arabic log lines and the owner stamp are identical
+- [x] `GET /api/runs/<id>/live`: whatever `10-live.json` holds while a stage is
+      mid-call, `{"stage": null}` when nothing is live, and a null stage rather
+      than a 500 on a half-written file
+- [x] `GET /api/runs/<id>/diff?attempt=`: a unified diff between one build
+      attempt and the one before it, taken from `snapshots/` (the last attempt
+      diffs against `deliverable/`), 400 for an attempt outside the recorded
+      range, 404 when the snapshot folder is gone, and the Arabic truncation
+      note past 40k characters
+- [x] `GET /api/stats`: total, completed, failed, running, success rate over
+      decided runs only, total tokens, and the average duration of finished
+      runs - all scoped to the runs the caller may see
+- [x] `GET /api/health`: the provider, the endpoint and the model list when the
+      model server answers; `reachable: false` (not a 500) when it does not;
+      `mock` when `WUKALA_PROVIDER` is `mock` or the config has no base URL
+- [x] `wk_runs/search.py` + `GET /api/search?q=&limit=`: `wukala/search.py`
+      ported onto the database - case-insensitive substring search over every
+      run's text artifacts, newest run first, skipping `state.json`,
+      `snapshots/`, binary files and anything over 512 KB, with 400 on a bad
+      limit
+- [x] `tests/test_api.py` (16, up from 10): the start endpoint (201, 400 on
+      bad JSON, 400 on a missing idea, and that it really starts the run), the
+      live file and its absent case, the diff with its attempt guards, stats
+      with its counts and its superuser-only rule, health in mock mode and with
+      an unreachable server, and search with its Arabic query, its empty
+      `q` and its bad limit
+- [x] counting note: 396 in the main slice plus 29 in the four slow files, and
+      `pytest --collect-only` agrees at 425
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only

@@ -135,3 +135,90 @@ def test_digest_endpoint(client, tmp_path, db):
     assert "تقرير وكالة" in data["markdown"]
     assert "تطبيق كافيه" in data["markdown"]
     assert client.get("/api/digest?days=0").status_code == 400
+
+
+def test_start_run_endpoint(client_logged, tmp_path, user, monkeypatch):
+    from wk_runs.models import Run as RunModel
+
+    def fake_start(idea, client_name="", client="", stack="", owner=None, **kw):
+        return RunModel.objects.create(
+            run_id="new-run", idea=idea, status="running", owner=owner,
+            run_dir=str(tmp_path / "runs" / "new-run"),
+        )
+
+    monkeypatch.setattr("wk_web.api.start_run_background", fake_start)
+    bad = client_logged.post("/api/runs", data="{}", content_type="application/json")
+    assert bad.status_code == 400
+    ok = client_logged.post(
+        "/api/runs", data='{"idea": "تطبيق حجز"}', content_type="application/json"
+    )
+    assert ok.status_code == 201 and ok.json()["id"] == "new-run"
+    assert RunModel.objects.get(run_id="new-run").idea == "تطبيق حجز"
+    broken = client_logged.post("/api/runs", data="{not json", content_type="application/json")
+    assert broken.status_code == 400
+
+
+def test_live_endpoint(client_logged, tmp_path, user):
+    run = _run(tmp_path, user)
+    assert client_logged.get("/api/runs/r1/live").json() == {"stage": None}
+    (run.dir / "10-live.json").write_text(
+        '{"stage": "build", "role_ar": "المطور", "text": "اكتب"}', encoding="utf-8"
+    )
+    data = client_logged.get("/api/runs/r1/live").json()
+    assert data["stage"] == "build" and data["text"] == "اكتب"
+
+
+def test_diff_endpoint(client_logged, tmp_path, user):
+    run = _run(tmp_path, user)
+    Stage.objects.create(run=run, key="build", role="dev", status="done", attempts=2)
+    old = run.dir / "snapshots" / "attempt-1"
+    old.mkdir(parents=True)
+    (old / "main.py").write_text("print('old')\n", encoding="utf-8")
+    (run.dir / "deliverable" / "main.py").write_text("print('new')\n", encoding="utf-8")
+    assert client_logged.get("/api/runs/r1/diff?attempt=1").status_code == 400
+    assert client_logged.get("/api/runs/r1/diff?attempt=9").status_code == 400
+    data = client_logged.get("/api/runs/r1/diff?attempt=2").json()
+    assert data["attempt"] == 2 and data["previous"] == 1
+    assert data["files"][0]["path"] == "main.py"
+    assert "-print('old')" in data["files"][0]["diff"]
+    assert "+print('new')" in data["files"][0]["diff"]
+
+
+def test_stats_endpoint(client, tmp_path, db):
+    # /api/stats is superuser-only, like the aggregate pages
+    boss = get_user_model().objects.create_user("boss2", password="x", is_staff=True, is_superuser=True)
+    _run(tmp_path, boss, "r1", status="done")
+    _run(tmp_path, boss, "r2", status="failed")
+    client.force_login(boss)
+    data = client.get("/api/stats").json()
+    assert data["total_runs"] == 2
+    assert data["completed"] == 1 and data["failed"] == 1
+    assert data["success_rate"] == 50
+
+
+def test_health_endpoint(client_logged, settings, monkeypatch):
+    settings.WUKALA_PROVIDER = "mock"
+    data = client_logged.get("/api/health").json()
+    assert data["provider"] == "mock" and data["reachable"] is True
+
+    # a real provider that cannot be reached answers reachable: false, not 500
+    settings.WUKALA_PROVIDER = "openai"
+
+    def boom(self):
+        raise RuntimeError("no server")
+
+    monkeypatch.setattr("wk_web.api.OpenAICompatibleClient.list_models", boom)
+    data = client_logged.get("/api/health").json()
+    assert data["provider"] == "openai" and data["reachable"] is False
+
+
+def test_search_endpoint(client, tmp_path, db):
+    # /api/search is superuser-only, like the aggregate pages
+    boss = get_user_model().objects.create_user("boss3", password="x", is_staff=True, is_superuser=True)
+    _run(tmp_path, boss)
+    client.force_login(boss)
+    data = client.get("/api/search?q=بحث").json()
+    assert data["matches"][0]["run_id"] == "r1"
+    assert data["matches"][0]["file"] == "01-research.md"
+    assert client.get("/api/search?q=").status_code == 400
+    assert client.get("/api/search?q=بحث&limit=0").status_code == 400

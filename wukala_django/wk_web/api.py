@@ -10,17 +10,24 @@ change how code gets executed).
 """
 from __future__ import annotations
 
+import difflib
 import io
 import json
 import zipfile
 from pathlib import Path
 
+from django.conf import settings
 from django.http import HttpResponse, JsonResponse
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
+from wk_core.config import load_config
+from wk_core.llm import OpenAICompatibleClient
 from wk_runs.digest import build_digest
 from wk_runs.engine import STAGE_TITLES_AR, STAGES
 from wk_runs.models import Run
+from wk_runs.search import search_artifacts
+from wk_runs.services import start_run_background
 from wk_teams.roles import ROLE_BY_KEY
 from wk_teams.stacks import profile_for
 
@@ -161,6 +168,13 @@ def _detail(run) -> dict:
     return detail
 
 
+def runs_collection(request):
+    """GET lists runs, POST starts one - the original API used one URL."""
+    if request.method == "POST":
+        return runs_start(request)
+    return runs_list(request)
+
+
 @require_GET
 def runs_list(request):
     if not request.user.is_authenticated:
@@ -258,6 +272,7 @@ def run_download(request, run_id):
     )
 
 
+@csrf_exempt
 @require_POST
 def run_cancel(request, run_id):
     """Ask a running run to stop at the next stage boundary."""
@@ -283,3 +298,175 @@ def digest(request):
     except ValueError:
         return _json({"error": "days must be an integer >= 1"}, code=400)
     return _json({"markdown": md, "days": days})
+
+
+def _config():
+    """The same wukala.config.json the pipeline reads; defaults when absent."""
+    raw = getattr(settings, "WUKALA_CONFIG", "") or "wukala.config.json"
+    return load_config(Path(raw))
+
+
+@csrf_exempt
+@require_POST
+def runs_start(request):
+    """Start a run: 201 {"id": ...} on success."""
+    if not request.user.is_authenticated:
+        return _denied()
+    try:
+        data = json.loads(request.body or b"{}")
+    except ValueError:
+        return _json({"error": "invalid JSON"}, code=400)
+    if not isinstance(data, dict):
+        return _json({"error": "invalid JSON"}, code=400)
+    idea = str(data.get("idea", "")).strip()
+    if not idea:
+        return _json({"error": "idea is required"}, code=400)
+    try:
+        run = start_run_background(
+            idea,
+            client_name=str(data.get("client_name", "")).strip(),
+            stack=str(data.get("stack", "")).strip(),
+            owner=request.user if request.user.is_authenticated else None,
+        )
+    except ValueError as exc:
+        return _json({"error": str(exc)}, code=400)
+    return _json({"id": run.run_id}, code=201)
+
+
+@require_GET
+def run_live(request, run_id):
+    """The stage the model is writing right now, if a run is mid-call."""
+    if not request.user.is_authenticated:
+        return _denied()
+    run = _get_run(request, run_id)
+    if run is None:
+        return _not_found()
+    live_file = run.dir / "10-live.json"
+    if not live_file.exists():
+        return _json({"stage": None})
+    try:
+        return _json(json.loads(live_file.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return _json({"stage": None})
+
+
+@require_GET
+def run_diff(request, run_id):
+    """Unified diff between one build attempt and the one before it."""
+    if not request.user.is_authenticated:
+        return _denied()
+    run = _get_run(request, run_id)
+    if run is None:
+        return _not_found()
+    build_rec = run.stage_map.get("build")
+    attempts = build_rec.attempts if build_rec else 0
+    try:
+        attempt = int(request.GET.get("attempt", "0"))
+    except ValueError:
+        attempt = 0
+    if attempt < 2 or attempt > attempts:
+        return _json({"error": "invalid attempt"}, code=400)
+    old_dir = run.dir / "snapshots" / f"attempt-{attempt - 1}"
+    new_dir = (
+        run.dir / "deliverable"
+        if attempt == attempts
+        else run.dir / "snapshots" / f"attempt-{attempt}"
+    )
+    if not old_dir.is_dir() or not new_dir.is_dir():
+        return _not_found()
+    paths = sorted(
+        {p.relative_to(old_dir).as_posix() for p in old_dir.rglob("*") if p.is_file()}
+        | {p.relative_to(new_dir).as_posix() for p in new_dir.rglob("*") if p.is_file()}
+    )
+    files = []
+    for rel in paths:
+        old_text = _read_text(old_dir / rel)
+        new_text = _read_text(new_dir / rel)
+        if old_text == new_text:
+            continue
+        diff = list(
+            difflib.unified_diff(
+                old_text.splitlines(),
+                new_text.splitlines(),
+                fromfile=f"a/{rel}",
+                tofile=f"b/{rel}",
+                lineterm="",
+                n=2,
+            )
+        )
+        joined = "\n".join(diff)
+        if len(joined) > 40000:
+            joined = joined[:40000] + "\n... (مقصوص للعرض)"
+        files.append({"path": rel, "diff": joined})
+    return _json({"attempt": attempt, "previous": attempt - 1, "files": files})
+
+
+@require_GET
+def stats(request):
+    """Aggregate stats across the runs this user can see."""
+    if not request.user.is_authenticated:
+        return _denied()
+    total = completed = failed = running = tokens = 0
+    durations = []
+    for run in _runs_for(request.user).prefetch_related("stages"):
+        total += 1
+        if run.status == "done":
+            completed += 1
+        elif run.status == "failed":
+            failed += 1
+        elif run.status == "running":
+            running += 1
+        totals = _totals(run)
+        tokens += totals["tokens"]
+        if run.status == "done" and totals["duration"] is not None:
+            durations.append(totals["duration"])
+    decided = completed + failed
+    return _json(
+        {
+            "total_runs": total,
+            "completed": completed,
+            "failed": failed,
+            "running": running,
+            "success_rate": round(100 * completed / decided) if decided else None,
+            "total_tokens": tokens,
+            "avg_duration": round(sum(durations) / len(durations), 1) if durations else None,
+        }
+    )
+
+
+@require_GET
+def health(request):
+    """Is the model server reachable, and what models does it offer?"""
+    if not request.user.is_authenticated:
+        return _denied()
+    cfg = _config()
+    provider = getattr(settings, "WUKALA_PROVIDER", "openai")
+    base_url = getattr(cfg, "base_url", "") or ""
+    if provider == "mock" or not base_url:
+        return _json({"provider": "mock", "endpoint": None, "reachable": True, "models": []})
+    client = OpenAICompatibleClient(
+        base_url, api_key=getattr(cfg, "api_key", "") or "", timeout=3
+    )
+    try:
+        models = client.list_models()
+    except Exception:  # noqa: BLE001 - unreachable is the answer, not an error
+        return _json(
+            {"provider": "openai", "endpoint": base_url, "reachable": False, "models": []}
+        )
+    return _json(
+        {"provider": "openai", "endpoint": base_url, "reachable": True, "models": models}
+    )
+
+
+@require_GET
+def search(request):
+    """Substring search over every run's text artifacts."""
+    if not request.user.is_authenticated:
+        return _denied()
+    q = request.GET.get("q", "")
+    try:
+        limit = int(request.GET.get("limit", "50"))
+        matches = search_artifacts(q, limit=limit)
+    except ValueError as exc:
+        return _json({"error": str(exc)}, code=400)
+    return _json({"query": q, "matches": matches})
