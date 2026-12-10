@@ -12,6 +12,18 @@ urlpatterns = [
     path("app/runs/<str:run_id>/files/<path:name>", views.artifact, name="artifact"),
     path("app/runs/<str:run_id>/cancel/", views.cancel_run, name="cancel_run"),
     path("app/runs/<str:run_id>/resume/", views.resume_run, name="resume_run"),
+    # the company's own pages
+    path("app/queue/", views.queue_page, name="queue"),
+    path("app/queue/<str:qid>/delete/", views.queue_cancel, name="queue_cancel"),
+    path("app/schedules/", views.schedules_page, name="schedules"),
+    path("app/schedules/<str:sid>/delete/", views.schedule_delete, name="schedule_delete"),
+    path("app/ideas/", views.ideas_page, name="ideas"),
+    path("app/ideas/<str:idea_id>/delete/", views.idea_delete, name="idea_delete"),
+    path("app/ideas/<str:idea_id>/start/", views.idea_start, name="idea_start"),
+    path("app/clients/", views.clients_page, name="clients"),
+    path("app/clients/<str:client_id>/delete/", views.client_delete, name="client_delete"),
+    path("app/doctor/", views.doctor_page, name="doctor"),
+    path("app/onboarding/", views.onboarding_page, name="onboarding"),
     # JSON API (the surface the tool's own client talks to)
     path("api/runs", api.runs_collection, name="api_runs"),
     path("api/runs/start", api.runs_start, name="api_runs_start"),

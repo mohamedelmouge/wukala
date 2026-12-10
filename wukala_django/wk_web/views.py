@@ -1,9 +1,10 @@
 """The Arabic web UI (Django templates, no front-end framework).
 
 Pages: the run list with the start form, one run's stages and files, one
-artifact, cancel and resume. Every page needs a staff login; runs are
-scoped to their owner unless the viewer is a superuser (see
-wk_web.middleware.AccessMiddleware).
+artifact, cancel and resume, and the company's own pages - the queue,
+schedules, the ideas inbox, clients, the pre-flight check and the first-run
+checklist. Every page needs a staff login; runs are scoped to their owner
+unless the viewer is a superuser (see wk_web.middleware.AccessMiddleware).
 """
 from __future__ import annotations
 
@@ -13,7 +14,8 @@ from django.http import FileResponse, Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from wk_runs.models import Run
+from wk_runs import ops
+from wk_runs.models import Client, QueueItem, Run, Schedule
 from wk_runs.services import start_run_background
 
 from .auth import visible_to
@@ -133,3 +135,171 @@ def resume_run(request, run_id):
         return redirect("wk_web:run_detail", run_id=run_id)
     start_run_background(resume_run_id=run.run_id)
     return redirect("wk_web:run_detail", run_id=run_id)
+
+
+# -- the company's own pages ------------------------------------------------
+
+
+def _ints(raw, default=0):
+    try:
+        return float(raw or default)
+    except (TypeError, ValueError):
+        return default
+
+
+def queue_page(request):
+    """The run queue: what is waiting, and one more idea to wait."""
+    if request.method == "POST":
+        try:
+            ops.enqueue(
+                {
+                    "idea": request.POST.get("idea", ""),
+                    "stack": request.POST.get("stack", ""),
+                    "client_id": request.POST.get("client_id", ""),
+                }
+            )
+            messages.success(request, "دخل الطابور.")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return redirect("wk_web:queue")
+    items = ops.list_queue()
+    return render(
+        request,
+        "wk_web/queue.html",
+        {
+            "items": items,
+            "clients": ops.list_clients(),
+            "queued": sum(1 for i in items if i.status == "queued"),
+        },
+    )
+
+
+@require_POST
+def queue_cancel(request, qid):
+    if ops.dequeue(qid):
+        messages.success(request, "اتشال من الطابور.")
+    else:
+        messages.error(request, "الطلب ده مش في الطابور خلاص.")
+    return redirect("wk_web:queue")
+
+
+def schedules_page(request):
+    """Scheduled ideas: fire once, or repeat."""
+    if request.method == "POST":
+        try:
+            ops.save_schedule(
+                {
+                    "idea": request.POST.get("idea", ""),
+                    "client_id": request.POST.get("client_id", ""),
+                    "in_minutes": _ints(request.POST.get("in_minutes")),
+                    "every_minutes": _ints(request.POST.get("every_minutes")),
+                }
+            )
+            messages.success(request, "اتجدولت.")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return redirect("wk_web:schedules")
+    return render(
+        request,
+        "wk_web/schedules.html",
+        {"schedules": ops.list_schedules(), "clients": ops.list_clients()},
+    )
+
+
+@require_POST
+def schedule_delete(request, sid):
+    if ops.delete_schedule(sid):
+        messages.success(request, "الجدولة اتشالت.")
+    else:
+        messages.error(request, "مفيش جدولة بالمعرّف ده.")
+    return redirect("wk_web:schedules")
+
+
+def ideas_page(request):
+    """The ideas inbox: write it now, start it later."""
+    if request.method == "POST":
+        try:
+            ops.add_idea(
+                {"text": request.POST.get("text", ""), "client_id": request.POST.get("client_id", "")}
+            )
+            messages.success(request, "الفكرة اتخزنت.")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return redirect("wk_web:ideas")
+    return render(
+        request,
+        "wk_web/ideas.html",
+        {"ideas": ops.list_ideas(), "clients": ops.list_clients()},
+    )
+
+
+@require_POST
+def idea_delete(request, idea_id):
+    if ops.delete_idea(idea_id):
+        messages.success(request, "الفكرة اتشالت.")
+    else:
+        messages.error(request, "مفيش فكرة بالمعرّف ده.")
+    return redirect("wk_web:ideas")
+
+
+@require_POST
+def idea_start(request, idea_id):
+    run = ops.start_idea(idea_id)
+    if run is None:
+        messages.error(request, "الفكرة دي اتعملت خلاص أو مش موجودة.")
+        return redirect("wk_web:ideas")
+    return redirect("wk_web:run_detail", run_id=run.run_id)
+
+
+def clients_page(request):
+    """Client profiles: the brief a run is given."""
+    editing = None
+    edit_id = request.GET.get("edit", "").strip()
+    if edit_id:
+        editing = Client.objects.filter(public_id=edit_id).first()
+    if request.method == "POST":
+        data = {
+            "id": request.POST.get("id", ""),
+            "name": request.POST.get("name", ""),
+            "company": request.POST.get("company", ""),
+            "notes": request.POST.get("notes", ""),
+            "templates": [
+                line.strip()
+                for line in request.POST.get("templates", "").splitlines()
+                if line.strip()
+            ],
+        }
+        try:
+            ops.save_client(data)
+            messages.success(request, "العميل اتحفظ.")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return redirect("wk_web:clients")
+    return render(
+        request,
+        "wk_web/clients.html",
+        {"clients": ops.list_clients(), "editing": editing},
+    )
+
+
+@require_POST
+def client_delete(request, client_id):
+    if ops.delete_client(client_id):
+        messages.success(request, "العميل اتشال.")
+    else:
+        messages.error(request, "مفيش عميل بالمعرّف ده.")
+    return redirect("wk_web:clients")
+
+
+def doctor_page(request):
+    """The pre-flight check as a page (superuser-only, like the API)."""
+    from .api import _doctor_payload
+
+    return render(request, "wk_web/doctor.html", {"data": _doctor_payload()})
+
+
+def onboarding_page(request):
+    """The first-run checklist, the same six steps the API reports."""
+    from .api import _onboarding_payload
+
+    return render(request, "wk_web/onboarding.html", {"data": _onboarding_payload()})

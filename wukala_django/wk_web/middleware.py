@@ -24,6 +24,7 @@ _UNSAFE = ("POST", "PUT", "PATCH", "DELETE")
 _OPEN_PREFIXES = ("/accounts/login/", "/static/")
 _SUPERUSER_ONLY = (
     "/app/stats/",
+    "/app/doctor/",
     "/api/stats",
     "/api/search",
     "/api/digest",

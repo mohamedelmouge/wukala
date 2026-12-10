@@ -1,0 +1,53 @@
+{% extends "wk_web/base.html" %}
+{% block title %}الجدولة - وكالة{% endblock %}
+{% block content %}
+<div class="card">
+  <h2 style="margin-top:0">جدول فكرة</h2>
+  <form method="post">
+    {% csrf_token %}
+    <label>الفكرة</label>
+    <textarea name="idea" required placeholder="مثال: تقرير أسبوعي عن تشغيلات الأسبوع"></textarea>
+    <div style="display:flex; gap:12px">
+      <div style="flex:1">
+        <label>بعد كام دقيقة (مرة واحدة)</label>
+        <input type="text" name="in_minutes" placeholder="0">
+      </div>
+      <div style="flex:1">
+        <label>كل كام دقيقة (متكرر، 1-10080)</label>
+        <input type="text" name="every_minutes" placeholder="">
+      </div>
+      <div style="flex:1">
+        <label>العميل (اختياري)</label>
+        <select name="client_id">
+          <option value="">بدون</option>
+          {% for c in clients %}<option value="{{ c.public_id }}">{{ c.name }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <p><button class="primary" type="submit">جدول</button></p>
+  </form>
+  <p class="muted">الجدولة بتتفحص بأمر <code>manage.py wukala_tick</code> — شغّله من cron أو سيبه في لوب.</p>
+</div>
+
+{% if schedules %}
+<table>
+  <tr><th>الفكرة</th><th>كل</th><th>الجاية</th><th>آخر مرة</th><th>شغالة؟</th><th></th></tr>
+  {% for s in schedules %}
+  <tr>
+    <td>{{ s.idea|truncatechars:90 }}</td>
+    <td>{% if s.every_minutes %}{{ s.every_minutes|floatformat:"-1" }} دقيقة{% else %}مرة واحدة{% endif %}</td>
+    <td class="muted">{{ s.next_fire|date:"Y-m-d H:i" }}</td>
+    <td class="muted">{% if s.last_fired %}{{ s.last_fired|date:"Y-m-d H:i" }}{% else %}-{% endif %}</td>
+    <td><span class="pill {% if s.enabled %}done{% else %}pending{% endif %}">{% if s.enabled %}شغالة{% else %}خلصت{% endif %}</span></td>
+    <td>
+      <form method="post" action="{% url 'wk_web:schedule_delete' s.public_id %}">{% csrf_token %}
+        <button type="submit">امسحها</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="empty">مفيش جدولة.</p>
+{% endif %}
+{% endblock %}

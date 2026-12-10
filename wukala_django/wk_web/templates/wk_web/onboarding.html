@@ -1,0 +1,18 @@
+{% extends "wk_web/base.html" %}
+{% block title %}البداية - وكالة{% endblock %}
+{% block content %}
+<div class="card">
+  <h2 style="margin-top:0">أول تشغيل: {{ data.done_count }} من {{ data.total }}</h2>
+  {% if data.all_done %}<p><span class="pill done">كل حاجة جاهزة</span></p>{% endif %}
+  <table>
+    <tr><th>الخطوة</th><th>خلصت؟</th><th>ملاحظة</th></tr>
+    {% for step in data.steps %}
+    <tr>
+      <td>{{ step.label }}</td>
+      <td><span class="pill {% if step.done %}done{% else %}pending{% endif %}">{% if step.done %}أيوه{% else %}لسه{% endif %}</span></td>
+      <td class="muted">{{ step.hint }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

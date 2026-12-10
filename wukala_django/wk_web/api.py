@@ -706,15 +706,12 @@ def schedules_delete(request, sid):
     return _json({"ok": True})
 
 
-@require_GET
-def doctor(request):
+def _doctor_payload() -> dict:
     """Local pre-flight checks: endpoint, storage, workload.
 
     The original's `_doctor`. Nothing here writes anything: it probes the runs
     folder with a temporary file and counts what is waiting.
     """
-    if not request.user.is_authenticated:
-        return _denied()
     import shutil
 
     from wk_runs.models import QueueItem, Schedule
@@ -734,27 +731,28 @@ def doctor(request):
         free_mb = int(shutil.disk_usage(runs_dir).free / (1024 * 1024))
     except OSError:
         free_mb = -1
-    return _json(
-        {
-            "provider": health["provider"],
-            "endpoint": health["endpoint"],
-            "reachable": health["reachable"],
-            "models_count": len(health["models"]),
-            "runs_dir": str(runs_dir),
-            "runs_dir_writable": writable,
-            "disk_free_mb": free_mb,
-            "queued": QueueItem.objects.filter(status="queued").count(),
-            "schedules_active": Schedule.objects.filter(enabled=True).count(),
-        }
-    )
+    return {
+        "provider": health["provider"],
+        "endpoint": health["endpoint"],
+        "reachable": health["reachable"],
+        "models_count": len(health["models"]),
+        "runs_dir": str(runs_dir),
+        "runs_dir_writable": writable,
+        "disk_free_mb": free_mb,
+        "queued": QueueItem.objects.filter(status="queued").count(),
+        "schedules_active": Schedule.objects.filter(enabled=True).count(),
+    }
 
 
 @require_GET
-def onboarding(request):
-    """The first-run checklist with live status. Purely informational."""
+def doctor(request):
     if not request.user.is_authenticated:
         return _denied()
+    return _json(_doctor_payload())
 
+
+def _onboarding_payload() -> dict:
+    """The first-run checklist with live status. Purely informational."""
     from wk_core.config import DEFAULT_CONFIG_PATH
 
     from wk_runs.models import Client
@@ -817,15 +815,20 @@ def onboarding(request):
         },
     ]
     done_count = sum(1 for step in steps if step["done"])
-    return _json(
-        {
-            "steps": steps,
-            "done_count": done_count,
-            "total": len(steps),
-            "all_done": done_count == len(steps),
-            "demo": demo,
-        }
-    )
+    return {
+        "steps": steps,
+        "done_count": done_count,
+        "total": len(steps),
+        "all_done": done_count == len(steps),
+        "demo": demo,
+    }
+
+
+@require_GET
+def onboarding(request):
+    if not request.user.is_authenticated:
+        return _denied()
+    return _json(_onboarding_payload())
 
 
 @require_GET

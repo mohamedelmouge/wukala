@@ -39,6 +39,12 @@
 <header>
   <h1>وكالة - شركة السوفتوير بالوكلاء</h1>
   <a href="{% url 'wk_web:run_list' %}">التشغيلات</a>
+  <a href="{% url 'wk_web:queue' %}">الطابور</a>
+  <a href="{% url 'wk_web:schedules' %}">الجدولة</a>
+  <a href="{% url 'wk_web:ideas' %}">الأفكار</a>
+  <a href="{% url 'wk_web:clients' %}">العملاء</a>
+  <a href="{% url 'wk_web:onboarding' %}">البداية</a>
+  {% if user.is_superuser %}<a href="{% url 'wk_web:doctor' %}">الفحص</a>{% endif %}
   {% if user.is_staff %}<a href="/admin/">الأدمن</a>{% endif %}
   {% if user.is_authenticated %}
   <form method="post" action="{% url 'logout' %}">{% csrf_token %}

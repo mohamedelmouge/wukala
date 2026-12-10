@@ -1,0 +1,46 @@
+{% extends "wk_web/base.html" %}
+{% block title %}الأفكار - وكالة{% endblock %}
+{% block content %}
+<div class="card">
+  <h2 style="margin-top:0">فكرة جديدة</h2>
+  <form method="post">
+    {% csrf_token %}
+    <label>الفكرة</label>
+    <textarea name="text" required placeholder="أي فكرة عميل جت في دماغك"></textarea>
+    <label>العميل (اختياري)</label>
+    <select name="client_id">
+      <option value="">بدون</option>
+      {% for c in clients %}<option value="{{ c.public_id }}">{{ c.name }}</option>{% endfor %}
+    </select>
+    <p><button class="primary" type="submit">خزّنها</button></p>
+  </form>
+</div>
+
+{% if ideas %}
+<table>
+  <tr><th>الفكرة</th><th>الحالة</th><th>العميل</th><th>التاريخ</th><th></th></tr>
+  {% for idea in ideas %}
+  <tr>
+    <td>{{ idea.text|truncatechars:90 }}</td>
+    <td><span class="pill {% if idea.status == 'inbox' %}pending{% else %}done{% endif %}">{{ idea.get_status_display }}</span></td>
+    <td>{{ idea.client.name|default:"-" }}</td>
+    <td class="muted">{{ idea.created_at|date:"Y-m-d H:i" }}</td>
+    <td>
+      {% if idea.status == 'inbox' %}
+      <form method="post" action="{% url 'wk_web:idea_start' idea.public_id %}" style="display:inline">{% csrf_token %}
+        <button class="primary" type="submit">ابدأها</button>
+      </form>
+      {% elif idea.run %}
+      <a href="{% url 'wk_web:run_detail' idea.run.run_id %}">{{ idea.run.run_id }}</a>
+      {% endif %}
+      <form method="post" action="{% url 'wk_web:idea_delete' idea.public_id %}" style="display:inline">{% csrf_token %}
+        <button type="submit">امسحها</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="empty">صندوق الأفكار فاضي.</p>
+{% endif %}
+{% endblock %}

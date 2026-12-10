@@ -1,0 +1,44 @@
+{% extends "wk_web/base.html" %}
+{% block title %}العملاء - وكالة{% endblock %}
+{% block content %}
+<div class="card">
+  <h2 style="margin-top:0">{% if editing %}تعديل عميل{% else %}عميل جديد{% endif %}</h2>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="id" value="{{ editing.public_id|default:'' }}">
+    <div style="display:flex; gap:12px">
+      <div style="flex:1"><label>الاسم</label><input type="text" name="name" required value="{{ editing.name|default:'' }}"></div>
+      <div style="flex:1"><label>الشركة</label><input type="text" name="company" value="{{ editing.company|default:'' }}"></div>
+    </div>
+    <label>ملاحظات</label>
+    <textarea name="notes">{{ editing.notes|default:'' }}</textarea>
+    <label>قوالب التقرير (سطر لكل قالب)</label>
+    <textarea name="templates">{% for t in editing.templates %}{{ t }}
+{% endfor %}</textarea>
+    <p><button class="primary" type="submit">حفظ</button>
+    {% if editing %}<a href="{% url 'wk_web:clients' %}">إلغاء</a>{% endif %}</p>
+  </form>
+</div>
+
+{% if clients %}
+<table>
+  <tr><th>الاسم</th><th>الشركة</th><th>ملاحظات</th><th>قوالب</th><th></th></tr>
+  {% for c in clients %}
+  <tr>
+    <td>{{ c.name }}</td>
+    <td>{{ c.company|default:"-" }}</td>
+    <td class="muted">{{ c.notes|truncatechars:80|default:"-" }}</td>
+    <td class="muted">{{ c.templates|length }}</td>
+    <td>
+      <a href="{% url 'wk_web:clients' %}?edit={{ c.public_id }}">تعديل</a>
+      <form method="post" action="{% url 'wk_web:client_delete' c.public_id %}" style="display:inline">{% csrf_token %}
+        <button type="submit">امسح</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="empty">مفيش عملاء لسه.</p>
+{% endif %}
+{% endblock %}

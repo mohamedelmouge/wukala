@@ -265,7 +265,8 @@ Subsystems:
       `python3 -m wukala rules` output (`--map`, `--for`, `--stack`, `--stage`,
       or an area name)
 - [ ] ops: ideas inbox, clients, queue, schedules, pins, archives - in
-      (batch 26) as models + `wk_runs/ops.py` + `manage.py wukala_tick`.
+      (batch 26) as models + `wk_runs/ops.py` + `manage.py wukala_tick`, and
+      on screen (batch 28) as Arabic pages.
       Still missing: cleanup, memory page, competitors
 - [ ] the JSON API (`/api/...`) with the same shapes as before - two slices in
       (batch 24: runs list, run detail, log, file, export, download, cancel,
@@ -608,7 +609,7 @@ Subsystems:
       is written. The original's cancel-endpoint test is left for the JSON API
 - [x] counting note: the batch-22 report said the suite was 400 because
       `test_parallel.py` was counted in both slices; the real number then was
-      395, and it is 457 now
+      395, and it is 471 now
 
 ### Batch 24 - the JSON API, first slice
 
@@ -766,3 +767,43 @@ Subsystems:
       ten core artifacts byte-identical, nothing original-only
 - [x] `manage.py wukala list` against the real project database lists the runs
       the parity command made, so the entry point works outside the tests
+
+### Batch 28 - the ops pages on screen
+
+- [x] six Arabic pages in the same template family as the run pages, in the
+      header nav: `app/queue/`, `app/schedules/`, `app/ideas/`, `app/clients/`,
+      `app/onboarding/` for staff, and `app/doctor/` for a superuser (added to
+      the middleware's superuser list, like `/app/stats/`)
+- [x] queue: add with idea, client and stack; the table shows the state pill,
+      the client and a link to the run, and a cancel button only on a row that
+      is still queued; the count of what is waiting is stated in words
+- [x] schedules: add once (`in_minutes`) or repeating (`every_minutes`), the
+      table shows the interval, the next fire, the last fire and whether it is
+      still armed, and the page says out loud that the schedule is checked by
+      `manage.py wukala_tick`
+- [x] ideas: add to the inbox, start an idea straight from the row (and land
+      on its run), delete; a started idea links to its run instead of offering
+      to start again
+- [x] clients: create, edit in place (`?edit=<id>`), delete; templates are a
+      textarea, one per line, which is how the original's form behaved
+- [x] doctor and onboarding: the same payloads the API returns, rendered as
+      tables - `_doctor_payload()` and `_onboarding_payload()` were split out
+      of the API views so the page and the endpoint cannot drift apart
+- [x] every form is a plain POST with a CSRF token; the same-origin guard in
+      the middleware covers them, and no page can write pipeline config
+- [x] `tests/test_ops_pages.py` (14): login required and staff-only, the queue
+      page listing and adding, a bad stack refused with the message on the
+      page, cancelling from the page, schedules add and delete with the
+      1-10080 error shown, ideas add and start (landing on the run) and delete,
+      clients create / edit / delete with the templates textarea and the
+      name-required error, the doctor page superuser-only, the onboarding page's
+      six labels, the nav links, and CSRF on the forms
+- [x] looked at the rendered pages, not just the tests: queue, schedules,
+      clients and onboarding were rendered in a headless browser and read as
+      images - RTL order, the Arabic labels, the pills, the button only where
+      it belongs, and nothing overlapping. Screenshots of the queue and
+      schedules pages went to the parent, never to the user
+- [x] counting note: 396 in the main slice plus 75 in the seven slow files,
+      `pytest --collect-only` agrees at 471
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only

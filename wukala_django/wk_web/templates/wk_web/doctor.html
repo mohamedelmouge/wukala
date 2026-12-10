@@ -1,0 +1,18 @@
+{% extends "wk_web/base.html" %}
+{% block title %}الفحص - وكالة{% endblock %}
+{% block content %}
+<div class="card">
+  <h2 style="margin-top:0">فحص قبل التشغيل</h2>
+  <table>
+    <tr><th>سيرفر الموديلات</th><td>{{ data.endpoint|default:"-" }}</td></tr>
+    <tr><th>متوصل؟</th><td><span class="pill {% if data.reachable %}done{% else %}failed{% endif %}">{% if data.reachable %}أيوه{% else %}لأ{% endif %}</span></td></tr>
+    <tr><th>موديلات متاحة</th><td>{{ data.models_count }}</td></tr>
+    <tr><th>مجلد التشغيلات</th><td class="muted">{{ data.runs_dir }}</td></tr>
+    <tr><th>بيتكتب فيه؟</th><td><span class="pill {% if data.runs_dir_writable %}done{% else %}failed{% endif %}">{% if data.runs_dir_writable %}أيوه{% else %}لأ{% endif %}</span></td></tr>
+    <tr><th>مساحة فاضية</th><td>{{ data.disk_free_mb }} ميجا</td></tr>
+    <tr><th>مستنيين في الطابور</th><td>{{ data.queued }}</td></tr>
+    <tr><th>جدولة شغالة</th><td>{{ data.schedules_active }}</td></tr>
+  </table>
+  <p class="muted">نفس الأرقام دي في <code>GET /api/doctor</code>.</p>
+</div>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends "wk_web/base.html" %}
+{% block title %}الطابور - وكالة{% endblock %}
+{% block content %}
+<div class="card">
+  <h2 style="margin-top:0">ضيف للطابور</h2>
+  <form method="post">
+    {% csrf_token %}
+    <label>الفكرة</label>
+    <textarea name="idea" required placeholder="مثال: لوحة تحكم لمخبز"></textarea>
+    <div style="display:flex; gap:12px">
+      <div style="flex:1">
+        <label>العميل (اختياري)</label>
+        <select name="client_id">
+          <option value="">بدون</option>
+          {% for c in clients %}<option value="{{ c.public_id }}">{{ c.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div style="flex:1">
+        <label>الفريق التقني (اختياري)</label>
+        <input type="text" name="stack" placeholder="django / react / ...">
+      </div>
+    </div>
+    <p><button class="primary" type="submit">ضيف</button></p>
+  </form>
+  <p class="muted">الشركة بتشتغل على طلب واحد في المرة. {{ queued }} مستنيين دورهم.</p>
+</div>
+
+{% if items %}
+<table>
+  <tr><th>الفكرة</th><th>الحالة</th><th>العميل</th><th>التشغيلة</th><th></th></tr>
+  {% for item in items %}
+  <tr>
+    <td>{{ item.idea|truncatechars:90 }}</td>
+    <td><span class="pill {% if item.status == 'queued' %}pending{% elif item.status == 'running' %}running{% elif item.status == 'done' %}done{% else %}failed{% endif %}">{{ item.get_status_display }}</span></td>
+    <td>{{ item.client.name|default:"-" }}</td>
+    <td>{% if item.run %}<a href="{% url 'wk_web:run_detail' item.run.run_id %}">{{ item.run.run_id }}</a>{% else %}-{% endif %}</td>
+    <td>
+      {% if item.status == 'queued' %}
+      <form method="post" action="{% url 'wk_web:queue_cancel' item.public_id %}">{% csrf_token %}
+        <button type="submit">شيله</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="empty">الطابور فاضي.</p>
+{% endif %}
+{% endblock %}
