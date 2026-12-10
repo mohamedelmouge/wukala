@@ -949,8 +949,54 @@ locked database, and the three-item test now runs the real pipeline.
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
-Next up, with the reason written down here so it is not lost: `test_compose.py`
-and `test_live_diff.py` both need plumbing the Django engine does not have yet -
-a MockLLM that takes a custom responder (the old tests script the model's
-answers) and the streaming path the live map reads. Those two files are the
-next batch rather than a copy-paste.
+### Batch 33 - two teams, scripted model, live streaming: three real gaps
+
+The last batch's note said these two files needed plumbing rather than a copy.
+Half of that was wrong and half of it was worse than expected: `MockLLM` already
+took a responder and already replayed its answer in chunks (it came over with
+`wk_core/llm.py`), but three things the original engine does were missing here,
+and the ported tests found all three.
+
+- [x] `wk_runs/gates/api_contract.py` now has a design-stage PRE hook, not just
+      the post gate that saves the file. The architect was never told the run
+      has two teams or that it must end with a ```contract block, so the block
+      was only there when a model volunteered it. The instruction is the
+      original's wording, verbatim, including "mobile app team" for the mobile
+      tier - that string is what the mobile design prompt is asserted on
+- [x] the two-team activity lines were invented in this build
+      ("فريق تاني: ... (API مشترك)") instead of the original's three lines
+      ("فريق الواجهة"/"فريق الموبايل: ... تشغيلة بفريقين" and
+      "وضع API: الفريق الخلفي بيرجّع JSON بس (من غير قوالب)"). Restored
+      verbatim; the activity log is a user-facing artifact and it is compared
+      against the original's
+- [x] `10-live.json` was written during a stage and never removed, so a
+      finished run kept claiming a stage was "writing now" on every poll. The
+      original clears it in a `finally`; this engine now does the same around
+      the model call, so a crash mid-stage clears it too
+- [x] `tests/test_compose_teams.py` (8, from `test_compose.py`): stack
+      composition, API mode detection, the Django API roster (no templates
+      member, DRF member, `flask` untouched), `extract_contract`, a full
+      two-team Django+React run (contract artifact, `API CONTRACT` reaching
+      only the frontend members, plan request naming both parts, the log), a
+      single-stack run that stays single, mobile composition strings, and a
+      full Django+Android run (`.kt` files routed to the mobile team)
+- [x] `tests/test_live_stream.py` (6, from `test_live_diff.py`): the snapshot
+      saved per review round and its diff against the current build, MockLLM
+      replaying chunks, the OpenAI client parsing SSE, `/api/runs/<id>/diff`
+      returning the file diffs, a bad attempt getting 400, and
+      `/api/runs/<id>/live` serving the partial output
+- [x] the one assertion that could not survive: `test_compose.py` reads
+      `state.json` for the composition. There is no such file here (the
+      parent's decision, batch 32), so the ported tests assert the Run row's
+      `stack_frontend`/`stack_api` instead and say so in their docstring
+- [x] counting note: the whole suite now finishes in one call -
+      `pytest tests` is 533 passed in 77s, so the slice arithmetic is retired.
+      `pytest --collect-only` agrees at 533
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
+Next up: the remaining original test files have no counterpart yet - web,
+search, stats, doctor, onboarding, packaging, pipeline, cli, direct, remote,
+speed, setupenv, init, memory page, competitors. The memory page and
+competitors are features rather than tests. The real-model path stays untouched
+until the NVIDIA key comes back.

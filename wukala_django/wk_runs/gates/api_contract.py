@@ -12,6 +12,37 @@ from wk_core.parse import extract_contract
 CONTRACT_FILE = "04b-api-contract.md"
 
 
+def instruct(engine, run, stage, messages, ctx=None):
+    """Design-stage prompt: the architect must end with the contract block.
+
+    Ported from the original pipeline's design instruction; without it the
+    architect has no reason to write a ```contract block and the frontend
+    team builds against nothing.
+    """
+    if stage != "design" or not getattr(run, "stack_frontend", ""):
+        return
+    label = engine._second_team_label(run)
+    messages.append(
+        {
+            "role": "user",
+            "content": (
+                "TWO-TEAM BUILD: a backend team ("
+                + run.stack
+                + ", JSON API only) and a "
+                + label
+                + " ("
+                + run.stack_frontend
+                + ") build this product together. End your design with a "
+                "fenced code block opening with ```contract that lists "
+                "EVERY API endpoint the "
+                + label
+                + " will call: METHOD /path, request fields, and "
+                "response fields, one per line."
+            ),
+        }
+    )
+
+
 def gate(engine, run, stage, output, messages, model, temperature, ctx=None):
     if stage != "design":
         return output, model
@@ -30,4 +61,5 @@ def gate(engine, run, stage, output, messages, model, temperature, ctx=None):
 
 
 def register(gates: dict, hooks: dict, post_gates: dict) -> None:
+    hooks.setdefault("design", []).append(instruct)
     post_gates.setdefault("design", []).append(gate)

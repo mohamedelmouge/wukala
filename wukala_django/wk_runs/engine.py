@@ -276,7 +276,20 @@ class Pipeline:
         self._activity(run, f"فريق التقنية: {profile.title_ar} ({origin})")
         if run.stack_frontend:
             front = profile_for(run.stack_frontend)
-            self._activity(run, f"فريق تاني: {front.title_ar} (API مشترك)")
+            if front.tier == "mobile":
+                self._activity(
+                    run,
+                    f"فريق الموبايل: {front.title_ar} - تشغيلة بفريقين (باك اند + موبايل)",
+                )
+            else:
+                self._activity(
+                    run,
+                    f"فريق الواجهة: {front.title_ar} - تشغيلة بفريقين (باك اند + فرونت إند)",
+                )
+        if run.stack_api:
+            self._activity(
+                run, "وضع API: الفريق الخلفي بيرجّع JSON بس (من غير قوالب)"
+            )
         return run
 
     def execute(self, run: Run) -> Run:
@@ -574,18 +587,27 @@ class Pipeline:
             hook(self, run, stage, messages, ctx)
         competition = stage == "build" and self._candidate_count() > 1
         dev_team = stage == "build" and not competition and self._dev_count() > 1
-        if competition:
-            # M39: N independent builds, optional cross-critique, judged
-            # winner. The build gates are skipped on purpose, as in the
-            # original: a competition is its own quality mechanism.
-            output, model = self._run_competition(run, messages, model, temperature)
-        elif dev_team:
-            # M48: the build split across several dev agents
-            output, model = self._run_dev_team(run, messages, model, temperature)
-        else:
-            output, model = self._chat_with_fallback(
-                run, role_key, model, messages, temperature, on_chunk=on_chunk
-            )
+        try:
+            if competition:
+                # M39: N independent builds, optional cross-critique, judged
+                # winner. The build gates are skipped on purpose, as in the
+                # original: a competition is its own quality mechanism.
+                output, model = self._run_competition(
+                    run, messages, model, temperature
+                )
+            elif dev_team:
+                # M48: the build split across several dev agents
+                output, model = self._run_dev_team(
+                    run, messages, model, temperature
+                )
+            else:
+                output, model = self._chat_with_fallback(
+                    run, role_key, model, messages, temperature, on_chunk=on_chunk
+                )
+        finally:
+            # the original clears this too: a stale live file would show
+            # "writing now" on a finished run forever
+            live_path.unlink(missing_ok=True)
         if not competition:
             for gate in GATES.get(stage, []):
                 if dev_team and getattr(gate, "__module__", "") in SINGLE_DEV_BUILD_GATES:
