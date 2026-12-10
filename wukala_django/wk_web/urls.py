@@ -24,6 +24,7 @@ urlpatterns = [
     path("app/clients/<str:client_id>/delete/", views.client_delete, name="client_delete"),
     path("app/doctor/", views.doctor_page, name="doctor"),
     path("app/onboarding/", views.onboarding_page, name="onboarding"),
+    path("app/cleanup/", views.cleanup_page, name="cleanup"),
     # JSON API (the surface the tool's own client talks to)
     path("api/runs", api.runs_collection, name="api_runs"),
     path("api/runs/start", api.runs_start, name="api_runs_start"),

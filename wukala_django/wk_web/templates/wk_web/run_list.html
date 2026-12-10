@@ -1,4 +1,5 @@
 {% extends "wk_web/base.html" %}
+{% load ar_dates %}
 {% block title %}التشغيلات - وكالة{% endblock %}
 {% block content %}
 <div class="card">
@@ -45,7 +46,7 @@
     <td><span class="pill {{ run.status }}">{{ run.status_ar }}</span></td>
     <td>{{ run.client_name }}</td>
     <td>{{ run.stack }}</td>
-    <td class="muted">{{ run.created_at|date:"Y-m-d H:i" }}</td>
+    <td class="muted">{{ run.created_at|ar_datetime }}</td>
   </tr>
   {% endfor %}
 </table>

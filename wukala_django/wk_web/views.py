@@ -100,6 +100,7 @@ def run_detail(request, run_id):
             "artifacts": artifacts,
             "events": events,
             "deliverable": deliverable[:200],
+            "report": (run.dir / "09-client-report-ar.md").exists(),
             "cancel_file": (run.dir / "CANCEL").exists(),
         },
     )
@@ -303,3 +304,24 @@ def onboarding_page(request):
     from .api import _onboarding_payload
 
     return render(request, "wk_web/onboarding.html", {"data": _onboarding_payload()})
+
+
+def cleanup_page(request):
+    """Old failed/canceled runs: see them first, then delete on purpose."""
+    from wk_runs.cleanup import delete_runs, find_stale_runs
+
+    try:
+        days = int(request.GET.get("days") or request.POST.get("days") or 30)
+    except (TypeError, ValueError):
+        days = 30
+    days = max(1, days)
+    if request.method == "POST":
+        stale = find_stale_runs(days=days)
+        removed = delete_runs([row["id"] for row in stale])
+        messages.success(request, f"اتشالوا {removed} تشغيلة.")
+        return redirect(f"{request.path}?days={days}")
+    return render(
+        request,
+        "wk_web/cleanup.html",
+        {"stale": find_stale_runs(days=days), "days": days},
+    )

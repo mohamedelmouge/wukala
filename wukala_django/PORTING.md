@@ -267,7 +267,7 @@ Subsystems:
 - [ ] ops: ideas inbox, clients, queue, schedules, pins, archives - in
       (batch 26) as models + `wk_runs/ops.py` + `manage.py wukala_tick`, and
       on screen (batch 28) as Arabic pages.
-      Still missing: cleanup, memory page, competitors
+      Cleanup is in too (batch 29). Still missing: memory page, competitors
 - [ ] the JSON API (`/api/...`) with the same shapes as before - two slices in
       (batch 24: runs list, run detail, log, file, export, download, cancel,
       digest; batch 25: POST /api/runs, live, diff, stats, health, search;
@@ -609,7 +609,7 @@ Subsystems:
       is written. The original's cancel-endpoint test is left for the JSON API
 - [x] counting note: the batch-22 report said the suite was 400 because
       `test_parallel.py` was counted in both slices; the real number then was
-      395, and it is 471 now
+      395, and it is 484 now
 
 ### Batch 24 - the JSON API, first slice
 
@@ -805,5 +805,50 @@ Subsystems:
       schedules pages went to the parent, never to the user
 - [x] counting note: 396 in the main slice plus 75 in the seven slow files,
       `pytest --collect-only` agrees at 471
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
+### Batch 29 - cleanup, export buttons, Arabic dates
+
+- [x] `wk_runs/cleanup.py`: `wukala/cleanup.py` ported onto the rows -
+      `find_stale_runs(days, statuses, now)` lists failed/canceled runs older
+      than the window (running and done are never listed, and a window under a
+      day is refused), `delete_runs` removes the folder and then the row, so
+      stages, artifacts and events go with it. One locked folder is skipped
+      instead of aborting the rest, and a run whose folder is still there keeps
+      its row - a row pointing at nothing would be worse than a leftover
+- [x] `manage.py wukala_cleanup --days N --yes`: dry-run by default with the
+      same lines the original printed, and `manage.py wukala cleanup` now
+      forwards to it (it was on the entry point's "not yet" list)
+- [x] `app/cleanup/` page, superuser-only like the doctor: the days window,
+      the rows that would go, and one button that says how many runs it will
+      take and that they cannot come back
+- [x] the run page has the two export buttons the original's UI had: the whole
+      run folder as a zip, and the deliverable alone when there is one, both
+      through the API endpoints that already existed. The client report is
+      linked from the same card
+- [x] `wk_web/templatetags/ar_dates.py`: `ar_date` and `ar_datetime` print
+      `10 ديسمبر 2026 - 15:20` instead of `2026-12-10 15:20`. Twelve month
+      names written out rather than switching the project locale, which would
+      have changed number formats on every page. Digits stay Western, like the
+      run ids and the token counts beside them. Applied to the run list, the
+      run page, schedules and ideas; the filter also takes epoch seconds, which
+      is the shape the cleanup rows carry
+- [x] file names and run ids are isolated with `direction: ltr` so Arabic
+      around them cannot flip their hyphens (`01-research.md` was rendering as
+      `research.md-01`)
+- [x] `tests/test_cleanup.py` (13): the stale window with done and running
+      runs excluded, a bad window refused, delete removing folder and row but
+      not a done run, a missing folder, the command dry by default and with
+      `--yes`, the command with nothing to do, the entry point forwarding,
+      the page superuser-only, the page listing then deleting, the days window,
+      the date filter's two formats and its empty case, the pages showing
+      Arabic months instead of ISO, and the export buttons on the run page
+- [x] looked at the rendered cleanup page and run page: the dates read in
+      Arabic order, the export buttons render as buttons, the file names and
+      the run id read left-to-right, the delete button is the only loud thing
+      on the cleanup page
+- [x] counting note: 396 in the main slice plus 88 in the eight slow files,
+      `pytest --collect-only` agrees at 484
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only

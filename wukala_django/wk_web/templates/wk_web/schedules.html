@@ -1,4 +1,5 @@
 {% extends "wk_web/base.html" %}
+{% load ar_dates %}
 {% block title %}الجدولة - وكالة{% endblock %}
 {% block content %}
 <div class="card">
@@ -36,8 +37,8 @@
   <tr>
     <td>{{ s.idea|truncatechars:90 }}</td>
     <td>{% if s.every_minutes %}{{ s.every_minutes|floatformat:"-1" }} دقيقة{% else %}مرة واحدة{% endif %}</td>
-    <td class="muted">{{ s.next_fire|date:"Y-m-d H:i" }}</td>
-    <td class="muted">{% if s.last_fired %}{{ s.last_fired|date:"Y-m-d H:i" }}{% else %}-{% endif %}</td>
+    <td class="muted">{{ s.next_fire|ar_datetime }}</td>
+    <td class="muted">{% if s.last_fired %}{{ s.last_fired|ar_datetime }}{% else %}-{% endif %}</td>
     <td><span class="pill {% if s.enabled %}done{% else %}pending{% endif %}">{% if s.enabled %}شغالة{% else %}خلصت{% endif %}</span></td>
     <td>
       <form method="post" action="{% url 'wk_web:schedule_delete' s.public_id %}">{% csrf_token %}

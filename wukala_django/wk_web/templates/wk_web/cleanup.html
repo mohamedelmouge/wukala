@@ -1,0 +1,36 @@
+{% extends "wk_web/base.html" %}
+{% load ar_dates %}
+{% block title %}التنضيف - وكالة{% endblock %}
+{% block content %}
+<div class="card">
+  <h2 style="margin-top:0">تنضيف التشغيلات القديمة</h2>
+  <p class="muted">التشغيلات اللي فشلت أو اتلغت وبقالها أكتر من {{ days }} يوم. التشغيلات الشغالة واللي خلصت مش بتتمسح أبداً.</p>
+  <form method="get" style="display:flex; gap:10px; align-items:end; max-width:420px">
+    <div style="flex:1"><label>أقدم من (أيام)</label><input type="text" name="days" value="{{ days }}"></div>
+    <div><button type="submit">اعرض</button></div>
+  </form>
+</div>
+
+{% if stale %}
+<table>
+  <tr><th>المعرّف</th><th>الحالة</th><th>الفكرة</th><th>اتعملت</th></tr>
+  {% for row in stale %}
+  <tr>
+    <td class="muted"><span class="fname">{{ row.id }}</span></td>
+    <td><span class="pill {{ row.status }}">{% if row.status == 'failed' %}فشلت{% else %}اتلغت{% endif %}</span></td>
+    <td>{{ row.idea|truncatechars:80 }}</td>
+    <td class="muted">{{ row.created_at|ar_datetime }}</td>
+  </tr>
+  {% endfor %}
+</table>
+<div class="card" style="margin-top:16px">
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="days" value="{{ days }}">
+    <p>هتتشال {{ stale|length }} تشغيلة بكل ملفاتها. مش هينفع ترجع تاني.</p>
+    <button class="primary" type="submit">امسحهم</button>
+  </form>
+</div>
+{% else %}
+<p class="empty">مفيش حاجة تتنضف.</p>
+{% endif %}
+{% endblock %}

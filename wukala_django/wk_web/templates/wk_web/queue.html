@@ -33,7 +33,7 @@
     <td>{{ item.idea|truncatechars:90 }}</td>
     <td><span class="pill {% if item.status == 'queued' %}pending{% elif item.status == 'running' %}running{% elif item.status == 'done' %}done{% else %}failed{% endif %}">{{ item.get_status_display }}</span></td>
     <td>{{ item.client.name|default:"-" }}</td>
-    <td>{% if item.run %}<a href="{% url 'wk_web:run_detail' item.run.run_id %}">{{ item.run.run_id }}</a>{% else %}-{% endif %}</td>
+    <td>{% if item.run %}<a href="{% url 'wk_web:run_detail' item.run.run_id %}"><span class="fname">{{ item.run.run_id }}</span></a>{% else %}-{% endif %}</td>
     <td>
       {% if item.status == 'queued' %}
       <form method="post" action="{% url 'wk_web:queue_cancel' item.public_id %}">{% csrf_token %}

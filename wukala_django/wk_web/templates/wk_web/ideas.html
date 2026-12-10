@@ -1,4 +1,5 @@
 {% extends "wk_web/base.html" %}
+{% load ar_dates %}
 {% block title %}الأفكار - وكالة{% endblock %}
 {% block content %}
 <div class="card">
@@ -24,14 +25,14 @@
     <td>{{ idea.text|truncatechars:90 }}</td>
     <td><span class="pill {% if idea.status == 'inbox' %}pending{% else %}done{% endif %}">{{ idea.get_status_display }}</span></td>
     <td>{{ idea.client.name|default:"-" }}</td>
-    <td class="muted">{{ idea.created_at|date:"Y-m-d H:i" }}</td>
+    <td class="muted">{{ idea.created_at|ar_datetime }}</td>
     <td>
       {% if idea.status == 'inbox' %}
       <form method="post" action="{% url 'wk_web:idea_start' idea.public_id %}" style="display:inline">{% csrf_token %}
         <button class="primary" type="submit">ابدأها</button>
       </form>
       {% elif idea.run %}
-      <a href="{% url 'wk_web:run_detail' idea.run.run_id %}">{{ idea.run.run_id }}</a>
+      <a href="{% url 'wk_web:run_detail' idea.run.run_id %}"><span class="fname">{{ idea.run.run_id }}</span></a>
       {% endif %}
       <form method="post" action="{% url 'wk_web:idea_delete' idea.public_id %}" style="display:inline">{% csrf_token %}
         <button type="submit">امسحها</button>

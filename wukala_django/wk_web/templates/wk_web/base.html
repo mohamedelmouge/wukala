@@ -26,12 +26,16 @@
   textarea, input[type=text], input[type=password], select { width: 100%; box-sizing: border-box; padding: 8px; font-family: inherit; font-size: 15px; }
   textarea { min-height: 90px; }
   button.primary { background: #1258a6; color: #fff; border: 0; border-radius: 6px; padding: 9px 18px; font-size: 15px; cursor: pointer; }
+  a.btn { background: #1258a6; color: #fff; border-radius: 6px; padding: 9px 18px; font-size: 15px; text-decoration: none; display: inline-block; }
   .msg { padding: 10px 12px; border-radius: 6px; margin-bottom: 12px; }
   .msg.error { background: #ffe1e1; color: #a12626; }
   .msg.info { background: #e8f0fb; color: #1258a6; }
   pre { background: #fff; border: 1px solid #e3e7ec; padding: 14px; overflow: auto; direction: ltr; text-align: left; }
   .log { background: #fff; border: 1px solid #e3e7ec; padding: 12px; font-size: 13px; max-height: 320px; overflow: auto; }
   .muted { color: #55606d; font-size: 13px; }
+  /* a file name is left-to-right text; isolate it so RTL Arabic around it
+     cannot flip its hyphens and digits */
+  .fname { direction: ltr; unicode-bidi: isolate; display: inline-block; }
   label { display: block; margin: 10px 0 4px; font-size: 14px; }
 </style>
 </head>
@@ -44,7 +48,8 @@
   <a href="{% url 'wk_web:ideas' %}">الأفكار</a>
   <a href="{% url 'wk_web:clients' %}">العملاء</a>
   <a href="{% url 'wk_web:onboarding' %}">البداية</a>
-  {% if user.is_superuser %}<a href="{% url 'wk_web:doctor' %}">الفحص</a>{% endif %}
+  {% if user.is_superuser %}<a href="{% url 'wk_web:doctor' %}">الفحص</a>
+  <a href="{% url 'wk_web:cleanup' %}">التنضيف</a>{% endif %}
   {% if user.is_staff %}<a href="/admin/">الأدمن</a>{% endif %}
   {% if user.is_authenticated %}
   <form method="post" action="{% url 'logout' %}">{% csrf_token %}

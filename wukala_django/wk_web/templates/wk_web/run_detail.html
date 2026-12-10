@@ -1,11 +1,12 @@
 {% extends "wk_web/base.html" %}
+{% load ar_dates %}
 {% block title %}{{ run.run_id }} - وكالة{% endblock %}
 {% block content %}
 <div class="card">
   <h2 style="margin-top:0">{{ run.idea }}</h2>
   <p>
     <span class="pill {{ run.status }}">{{ run.status_ar }}</span>
-    <span class="muted">{{ run.run_id }} · {{ run.stack }}{% if run.stack_frontend %} + {{ run.stack_frontend }}{% endif %} · {{ run.created_at|date:"Y-m-d H:i" }}</span>
+    <span class="muted"><span class="fname">{{ run.run_id }}</span> · {{ run.stack }}{% if run.stack_frontend %} + {{ run.stack_frontend }}{% endif %} · {{ run.created_at|ar_datetime }}</span>
   </p>
   {% if run.status == "running" %}
   <form method="post" action="{% url 'wk_web:cancel_run' run.run_id %}">{% csrf_token %}
@@ -15,6 +16,15 @@
   <form method="post" action="{% url 'wk_web:resume_run' run.run_id %}">{% csrf_token %}
     <button type="submit">استكمال التشغيلة</button>
   </form>
+  {% endif %}
+  <p>
+    <a class="btn" href="/api/runs/{{ run.run_id }}/export">تصدير كل التشغيلة (zip)</a>
+    {% if deliverable %}
+    <a class="btn" href="/api/runs/{{ run.run_id }}/download">تنزيل التسليم بس</a>
+    {% endif %}
+  </p>
+  {% if run.status == "done" %}
+  <p class="muted">التقرير العربي: {% if report %}<a class="fname" href="{% url 'wk_web:artifact' run.run_id '09-client-report-ar.md' %}">09-client-report-ar.md</a>{% else %}لسه ما اتكتبش{% endif %}</p>
   {% endif %}
 </div>
 
@@ -29,7 +39,7 @@
       <td class="muted">{{ stage.model }}</td>
       <td>{{ stage.attempts }}</td>
       <td class="muted">{% if stage.seconds != None %}{{ stage.seconds }} ث{% endif %}</td>
-      <td>{% if stage.artifact %}<a href="{% url 'wk_web:artifact' run.run_id stage.artifact %}">{{ stage.artifact }}</a>{% endif %}</td>
+      <td>{% if stage.artifact %}<a class="fname" href="{% url 'wk_web:artifact' run.run_id stage.artifact %}">{{ stage.artifact }}</a>{% endif %}</td>
     </tr>
     {% endfor %}
   </table>
@@ -45,7 +55,7 @@
 {% if deliverable %}
 <div class="card">
   <h3 style="margin-top:0">ملفات التسليم</h3>
-  <ul>{% for name in deliverable %}<li><code>{{ name }}</code></li>{% endfor %}</ul>
+  <ul>{% for name in deliverable %}<li><code class="fname">{{ name }}</code></li>{% endfor %}</ul>
 </div>
 {% endif %}
 

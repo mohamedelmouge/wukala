@@ -32,6 +32,7 @@ COMMANDS = {
     "parity": "parity",
     "provider": "wukala_provider",
     "tick": "wukala_tick",
+    "cleanup": "wukala_cleanup",
 }
 
 # what the original CLI had and this build does not carry yet
@@ -40,7 +41,6 @@ NOT_YET = {
     "export": "التصدير شغال من الـ API (GET /api/runs/<id>/export) — أمر الترمينال لسه",
     "stats": "الإحصائيات شغالة من الـ API (GET /api/stats) — أمر الترمينال لسه",
     "digest": "الملخص شغال من الـ API (GET /api/digest) — أمر الترمينال لسه",
-    "cleanup": "تنضيف التشغيلات القديمة لسه ما اتنقلش",
     "archive": "الأرشفة شغالة من الـ API (POST /api/runs/<id>/archive) — أمر الترمينال لسه",
     "init": "الكونفيج بيتكتب بأيدينا دلوقتي — معالج الإعداد لسه ما اتنقلش",
     "setup": "تنزيل المكتبات والموديلات لسه ما اتنقلش",
