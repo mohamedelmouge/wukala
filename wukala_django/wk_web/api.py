@@ -506,9 +506,10 @@ def search(request):
     if not request.user.is_authenticated:
         return _denied()
     q = request.GET.get("q", "")
+    archived = request.GET.get("archived", "").strip().lower() in ("1", "yes", "only")
     try:
         limit = int(request.GET.get("limit", "50"))
-        matches = search_artifacts(q, limit=limit)
+        matches = search_artifacts(q, limit=limit, include_archived=archived)
     except ValueError as exc:
         return _json({"error": str(exc)}, code=400)
     return _json({"query": q, "matches": matches})

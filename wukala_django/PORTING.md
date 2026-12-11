@@ -1044,7 +1044,34 @@ here as "not ported yet": the GPU advice and `stats`.
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
-Next up: web, search, doctor's remaining branches, onboarding, pipeline, direct,
-remote, setupenv, init, memory page, competitors. The memory page and
-competitors are features rather than tests. The real-model path stays untouched
-until the NVIDIA key comes back.
+### Batch 35 - search and stats, and one more real gap
+
+- [x] `search_artifacts` ignored the archive flag: a run he put away still
+      turned up in a search. The original skipped archived runs unless asked.
+      It now takes `include_archived` (default off), and `/api/search` accepts
+      `?archived=1` the way the run list already did
+- [x] `tests/test_search_stats.py` (12): `test_search.py` (5 - matches across
+      runs newest-first with file and line number, case-insensitive inside
+      code, state.json and snapshots/ and binary files skipped, archived runs
+      hidden unless asked, limit plus the two ValueErrors), the two
+      `/api/search` routes (a hit and the empty-query 400), `test_run_search.py`
+      (3 - `q` over the idea text, `status=done`/`failed`, the two combined),
+      `test_stats.py` (2 - the empty payload key for key, and two completed
+      runs giving 100% with tokens and a duration)
+- [x] translations, marked in the file: the original wrote a state.json into
+      the run folder and asserted it is not searched - here the run's state is
+      in the database, so the test writes that file itself to stand for a
+      folder copied from the old tool; and `/api/search` and `/api/stats` are
+      superuser-only in this build, so those tests log in as one
+- [x] patch discipline: with the archived filter removed,
+      `test_archived_runs_excluded_unless_asked` fails; restored and compared
+- [x] counting note: 560 passed in one run (was 548), 104 seconds - the suite
+      is close to the 120-second wall a single bash call has, so the next batch
+      that adds slow API runs may have to go back to two slices
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
+Next up: web, doctor's remaining branches, onboarding, pipeline, direct, remote,
+setupenv, init, memory page, competitors. The memory page and competitors are
+features rather than tests. The real-model path stays untouched until the
+NVIDIA key comes back.

@@ -34,10 +34,14 @@ def _iter_text_files(run_dir: Path):
         yield str(rel), raw.decode("utf-8", errors="replace")
 
 
-def search_artifacts(query: str, limit: int = 50) -> list[dict]:
+def search_artifacts(
+    query: str, limit: int = 50, include_archived: bool = False
+) -> list[dict]:
     """Case-insensitive substring search over every run's text artifacts.
 
     Returns matches newest-run-first: [{run_id, file, line_no, snippet}].
+    Archived runs are hidden unless asked for, as in the original - a run he
+    put away should not turn up in a search.
     """
     from .models import Run
 
@@ -49,7 +53,8 @@ def search_artifacts(query: str, limit: int = 50) -> list[dict]:
     needle = query.lower()
 
     matches: list[dict] = []
-    for run in Run.objects.all():
+    runs = Run.objects.all() if include_archived else Run.objects.filter(archived=False)
+    for run in runs:
         for rel, text in _iter_text_files(run.dir):
             for line_no, line in enumerate(text.splitlines(), 1):
                 if needle in line.lower():
