@@ -1399,6 +1399,40 @@ wrote `state.json.tmp`, and the second rename died with WinError 32.
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
+### Batch 45 - the test runner: docker with pinned flags, host behind a second opt-in
+
+The last functional gap in the engine. `pipeline.run_tests: true` used to skip
+with a note saying the runner was not ported; now it runs.
+
+- [x] `_maybe_run_tests` is the original's, decision for decision: no
+      `run_tests` means skip with the honest "this would execute AI-generated
+      code" note; `docker` runs isolated; `host` needs `allow_host_execution`
+      as well and otherwise skips saying what that flag means; any other runner
+      name skips naming what was expected
+- [x] docker: the image, the default in-container command, the isolation flags
+      (`--network none`, `--read-only`, `--tmpfs /tmp:rw,noexec`), the resource
+      and hardening caps (`--memory 512m`, `--cpus 2`, `--pids-limit 256`,
+      `--cap-drop ALL`, `--security-opt no-new-privileges`, `--user
+      65534:65534`) and the read-only deliverable mount all live in code.
+      `pipeline.test_command` can only replace what runs after the image name,
+      so a config cannot drop the isolation
+- [x] a timed-out container is force-removed by name (`docker rm -f
+      wukala-test-<run>`), because killing the docker CLI does not stop it
+- [x] host: pytest first, falling back to unittest when pytest is missing, with
+      the timeout honoured and "Ran 0 tests" reported as skipped rather than
+      passed
+- [x] `tests/test_testrunner.py` (10, ported assertion for assertion): a
+      failing QA verdict looping back to the dev and passing, the round cap
+      failing the run after four build attempts, green tests recorded, the stock
+      config skipping without executing, host without its flag skipping, docker
+      missing skipping, the pinned flags surviving a `--privileged` custom
+      command, the default command, a string test_command, and the timeout
+      force-removing the container
+- [x] counting note: 687 passed across the two slices (was 677); slice 1 317 in
+      35s, slice 2 370 in 46s
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
 ## What is still not ported - the countable end
 
 Asked for so parity has an end rather than a moving target. Counted against the
@@ -1416,9 +1450,9 @@ CLI words still in the dispatcher's NOT_YET table (0 as of batch 40):
 - nothing. `search` and `digest` are real commands now, and `roles` and
   `remote-enable` forward to the commands that do their work.
 
-Original test files with no counterpart (3 files, 66 tests):
-- `test_web.py` (19), `test_pipeline.py` (37), `test_testrunner.py` (10).
-  `test_subscribe.py` is done as of batch 44.
+Original test files with no counterpart (2 files, 56 tests):
+- `test_web.py` (19), `test_pipeline.py` (37). `test_testrunner.py` is done as
+  of batch 45, and its runner is now a real feature rather than a skip.
   `test_pipeline.py` is the soft one: 16 of its 37 test names appear verbatim
   in the engine and gate tests, and the rest are behaviour its own gates cover,
   so it needs a pass rather than a port.
@@ -1435,6 +1469,6 @@ Features rather than tests:
   React app (`wukala/static/app.js`) with no separate routes; the artifacts
   behind its screens - memory card, market/competitors, digest - are ported.
 
-So: 0 modules, 0 terminal commands, and 3 test files (66 tests) stand between
+So: 0 modules, 0 terminal commands, and 2 test files (56 tests) stand between
 here and parity, and the real-model path is unproven until the NVIDIA key comes
 back.

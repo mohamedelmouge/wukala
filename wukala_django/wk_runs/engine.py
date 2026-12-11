@@ -25,7 +25,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import shutil
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -1409,23 +1412,136 @@ class Pipeline:
         deliv.mkdir(parents=True, exist_ok=True)
         (deliv / "README.md").write_text(readme, encoding="utf-8")
 
+    # The docker isolation flags live here in code, never in the config.
+    # pipeline.test_command only replaces what runs INSIDE the container
+    # (everything after the image name); it cannot touch the docker run
+    # flags, because docker parses flags only before the image name.
+    _DOCKER_IMAGE = "python:3.11-slim"
+    _DOCKER_DEFAULT_CMD = [
+        "python", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py",
+    ]
+    # sandbox resource caps and hardening flags, pinned in code like every
+    # other docker flag (OWASP Docker Security Cheat Sheet: unprivileged user,
+    # --cap-drop ALL + no-new-privileges, limit resources). A runaway generated
+    # test - infinite loop, fork bomb, memory eater - must never take the host
+    # down with it.
+    _DOCKER_LIMITS = [
+        "--memory", "512m",      # OOM kills the container, not the host
+        "--cpus", "2",           # CPU cap: a spin loop costs 2 cores max
+        "--pids-limit", "256",   # fork-bomb cap
+        "--cap-drop", "ALL",     # no linux capabilities at all
+        "--security-opt", "no-new-privileges",  # no setuid escalation
+        "--user", "65534:65534",  # nobody: unprivileged inside
+    ]
+
     def _maybe_run_tests(self, run: Run) -> tuple:
         """(outcome, log) with outcome passed | failed | skipped.
 
-        Executing generated tests is executing generated code, so the
-        default is to skip honestly rather than pass silently. Docker and
-        host execution are ported in a later batch; until then a config
-        that asks for them still skips with the reason written down.
+        Executing generated tests is executing generated code, so the default
+        is to skip honestly rather than pass silently.
         """
         pipe = self.config.raw.get("pipeline", {})
         if not pipe.get("run_tests", False):
             return "skipped", SKIP_DEFAULT
         runner = pipe.get("test_runner", "none")
+        if runner == "docker":
+            return self._run_tests_docker(run, pipe)
+        if runner == "host":
+            if not pipe.get("allow_host_execution", False):
+                return "skipped", (
+                    'SKIPPED: test_runner is "host" but pipeline.allow_host_execution '
+                    "is not true. Host execution runs AI-generated code with your "
+                    "user's full filesystem and network permissions; set the flag "
+                    "only if you understand and accept that.\n"
+                )
+            return self._run_tests_host(run, pipe)
         return "skipped", (
-            f"SKIPPED: pipeline.test_runner is {runner!r}. Test execution "
-            "(docker/host) is not ported into the Django engine yet - "
-            "PORTING.md tracks it. Nothing was executed.\n"
+            f'SKIPPED: pipeline.test_runner is {runner!r}; expected "docker" or "host".\n'
         )
+
+    def _run_tests_docker(self, run: Run, pipe: dict) -> tuple:
+        docker = shutil.which("docker")
+        if not docker:
+            return "skipped", (
+                'SKIPPED: test_runner is "docker" but docker was not found on PATH. '
+                "Install Docker or switch test_runner.\n"
+            )
+        deliv = (run.dir / "deliverable").resolve()
+        timeout = int_setting(pipe, "test_timeout", 300, minimum=1)
+        container_cmd = pipe.get("test_command")
+        if not container_cmd:
+            container_cmd = self._DOCKER_DEFAULT_CMD
+        elif isinstance(container_cmd, str):
+            container_cmd = shlex.split(container_cmd)
+        container_cmd = [str(arg) for arg in container_cmd]
+        name = f"wukala-test-{run.dir.name}"
+        cmd = [
+            docker, "run", "--rm",
+            "--name", name,
+            "--network", "none",          # no internet for generated code
+            "--read-only",                # immutable root fs
+            "--tmpfs", "/tmp:rw,noexec",
+            *self._DOCKER_LIMITS,
+            "-v", f"{deliv}:/work:ro",    # the deliverable, read-only
+            "-w", "/work",
+            self._DOCKER_IMAGE,
+            *container_cmd,               # in-container command only
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        except FileNotFoundError as exc:
+            return "skipped", f"SKIPPED: could not start the docker runner ({exc}).\n"
+        except subprocess.TimeoutExpired:
+            # killing the docker CLI does NOT stop the container - a timed-out
+            # test would keep spinning forever. Force-remove the named
+            # container (best effort).
+            try:
+                subprocess.run([docker, "rm", "-f", name], capture_output=True, timeout=30)
+            except Exception:
+                pass
+            return "failed", "test run timed out; the container was force-removed\n"
+        log = proc.stdout + proc.stderr
+        if "Ran 0 tests" in log:
+            return "skipped", log + "\n(no automated tests found in the deliverable)\n"
+        return ("passed" if proc.returncode == 0 else "failed"), log
+
+    def _run_tests_host(self, run: Run, pipe: dict) -> tuple:
+        """Host execution: generated code runs with this user's permissions.
+
+        Only reachable when run_tests AND allow_host_execution are both true.
+        """
+        deliv = run.dir / "deliverable"
+        timeout = int_setting(pipe, "test_timeout", 300, minimum=1)
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "pytest", "-q", "-x", "--tb=short", "."],
+                cwd=deliv,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            log = proc.stdout + proc.stderr
+            if "No module named pytest" not in log:
+                return ("passed" if proc.returncode == 0 else "failed"), log
+            # pytest not installed: fall through to unittest
+        except FileNotFoundError:
+            pass
+        except subprocess.TimeoutExpired:
+            return "failed", "test run timed out\n"
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"],
+                cwd=deliv,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            log = proc.stdout + proc.stderr
+            if "Ran 0 tests" in log:
+                return "skipped", log + "\n(no automated tests found; QA verdict only)\n"
+            return ("passed" if proc.returncode == 0 else "failed"), log
+        except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+            return "skipped", f"could not execute tests ({exc}); QA verdict only\n"
 
     @staticmethod
     def _save_run(run: Run) -> None:
