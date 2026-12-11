@@ -133,6 +133,31 @@ class Event(models.Model):
         return self.message[:80]
 
 
+class ConfigChange(models.Model):
+    """Who changed a setting that leaves the machine, and what it points at.
+
+    The only writable setting is the notification webhook, and it is an
+    outbound channel: a log entry saying which user pointed it where matters as
+    much as the validation in front of it.
+    """
+
+    at = models.DateTimeField(default=timezone.now)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="wk_config_changes", verbose_name="مين غيّر",
+    )
+    key = models.CharField(max_length=64)
+    summary = models.TextField()
+
+    class Meta:
+        ordering = ["-at", "-id"]
+        verbose_name = "تغيير إعداد"
+        verbose_name_plural = "تغييرات الإعدادات"
+
+    def __str__(self) -> str:
+        return f"{self.key}: {self.summary[:60]}"
+
+
 def new_public_id() -> str:
     """The eight-hex id the ops pages have always used for their rows."""
     import uuid

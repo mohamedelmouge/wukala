@@ -1191,6 +1191,44 @@ named gap, and its own tests define the behaviour. Done that way - ported from
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
+### Batch 39 - the webhook becomes the one writable field
+
+The parent's call: make the notifications block writable, with superuser only,
+the original's validation, and a log entry naming who pointed the webhook where.
+
+- [x] `POST /api/config` accepts exactly one shape: `{"notifications": {...}}`.
+      Any other key, or any extra key beside notifications, is refused whole
+      with a message naming what is allowed - so `run_tests`, `models` and the
+      rest stay unreachable from a web form, which is the rule that mattered
+- [x] superuser only. The path is already in the middleware's superuser list, so
+      a staff user gets 403 before the view runs
+- [x] validation in `wk_core/notify.py:validate_notifications`, per field, each
+      with its own Arabic message: the URL scheme and host, the event names
+      against `VALID_EVENTS`, the timeout as a number between 0 and 60, and
+      unknown keys. A refused write touches nothing - the file is not opened
+- [x] one deliberate tightening over the original, and it is the security rule
+      rather than a guess: the original's `valid_webhook_url` accepted plain
+      http to any host. A webhook carries the idea and the client name, so http
+      is now allowed only when the host is the machine itself (127.0.0.1,
+      localhost, ::1) - which is where a local bridge lives and what the
+      original's own tests used. Everything else must be https. Strict https
+      everywhere is a one-line change if the user prefers it
+- [x] `ConfigChange` (new model, migration `0004`): at, user, key, summary with
+      the host and the URL. Written on every accepted change, shown newest-first
+      in `/api/config` as `config_changes`, and read-only in the admin
+- [x] the config file is written by merging the notifications block into what is
+      already there and replacing the file by rename, so no other key can be
+      lost and a crash cannot leave a half-written config
+- [x] `tests/test_webhooks.py` (12, was 6): setting the webhook as a superuser
+      and reading it back, the log entry naming the user and the host, six
+      refused values each with its message and nothing written, the local http
+      bridge accepted, three attempts to write other config keys refused, and a
+      non-superuser getting 403
+- [x] counting note: 610 passed across the two slices (was 604); slice 1 278 in
+      60s, slice 2 332 in 54s
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
 ## What is still not ported - the countable end
 
 Asked for so parity has an end rather than a moving target. Counted against the

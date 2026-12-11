@@ -492,6 +492,69 @@ def _health_payload(timeout: int = 3) -> dict:
     return {"provider": "openai", "endpoint": base_url, "reachable": True, "models": models}
 
 
+def _config_path() -> Path:
+    from wk_core.config import DEFAULT_CONFIG_PATH
+
+    return Path(getattr(settings, "WUKALA_CONFIG", "") or DEFAULT_CONFIG_PATH)
+
+
+def _write_notifications(clean: dict) -> None:
+    """Merge the notifications block into the config file, atomically.
+
+    Every other key is left exactly as it was; a crash while writing cannot
+    leave a half-written config because the file is replaced by a rename.
+    """
+    from wk_core.config import load_config
+
+    path = _config_path()
+    try:
+        raw = dict(load_config(path).raw) if path.exists() else {}
+    except Exception:  # noqa: BLE001 - an unreadable file is replaced, not merged
+        raw = {}
+    block = dict(raw.get("notifications") or {})
+    block.update(clean)
+    raw["notifications"] = block
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def config_write(request):
+    """The one writable field: the notification webhook."""
+    from urllib.parse import urlparse
+
+    from wk_core.notify import validate_notifications
+
+    from wk_runs.models import ConfigChange
+
+    if not request.user.is_superuser:
+        return _json({"error": "superuser only"}, code=403)
+    try:
+        data = json.loads(request.body or b"{}")
+    except ValueError:
+        return _json({"error": "bad json"}, code=400)
+    if not isinstance(data, dict) or set(data) != {"notifications"}:
+        return _json(
+            {
+                "error": "الإعداد ده مش قابل للتعديل من الويب — "
+                "الوحيد القابل للتعديل هو notifications"
+            },
+            code=400,
+        )
+    clean, error = validate_notifications(data["notifications"])
+    if error:
+        return _json({"error": error}, code=400)
+    _write_notifications(clean)
+    host = urlparse(clean.get("webhook_url") or "").hostname or "-"
+    ConfigChange.objects.create(
+        user=request.user,
+        key="notifications",
+        summary=f"webhook -> {host} ({clean.get('webhook_url') or 'اتشال'})",
+    )
+    return _json({"ok": True, "notifications": clean})
+
+
 @require_GET
 def health(request):
     """Is the model server reachable, and what models does it offer?"""
@@ -857,15 +920,27 @@ def onboarding(request):
     return _json(_onboarding_payload())
 
 
-@require_GET
+@csrf_exempt
 def config_view(request):
-    """What the company is configured to do. Read-only, by design.
+    """What the company is configured to do.
 
-    Mohamed's rule: a web form must never be able to change how code gets
-    executed, so there is no POST here and `run_tests` is reported, not set.
+    Everything here is read-only except one field: the notification webhook,
+    which the user asked to be able to set from the page. Mohamed's rule still
+    holds - a web form must never be able to change how code gets executed, so
+    `run_tests` is reported, not set, and any POST that mentions anything but
+    notifications is refused whole.
+
+    Setting a webhook points an outbound channel somewhere, so it is superuser
+    only (the middleware already enforces that for this path), the value is
+    validated before it is written, and every accepted change is recorded in
+    ConfigChange with who made it and which host it points at.
     """
     if not request.user.is_authenticated:
         return _denied()
+    if request.method == "POST":
+        return config_write(request)
+    if request.method != "GET":
+        return _json({"error": "method not allowed"}, code=405)
 
     from wk_core.config import int_setting
 
@@ -892,6 +967,22 @@ def config_view(request):
                     or ["done", "failed"]
                 ),
             },
+            "config_changes": _recent_config_changes(),
             "path": str(getattr(cfg, "path", "") or ""),
         }
     )
+
+
+def _recent_config_changes(limit: int = 5) -> list:
+    """Who changed the webhook last, and where to. Newest first."""
+    from wk_runs.models import ConfigChange
+
+    return [
+        {
+            "at": c.at.isoformat(),
+            "user": getattr(c.user, "username", "") if c.user else "",
+            "key": c.key,
+            "summary": c.summary,
+        }
+        for c in ConfigChange.objects.select_related("user")[:limit]
+    ]

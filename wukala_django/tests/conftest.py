@@ -61,7 +61,17 @@ def db():
     from django.contrib.auth import get_user_model
     from django.core.cache import cache
 
-    from wk_runs.models import Artifact, Client, Event, Idea, QueueItem, Run, Schedule, Stage
+    from wk_runs.models import (
+        Artifact,
+        Client,
+        ConfigChange,
+        Event,
+        Idea,
+        QueueItem,
+        Run,
+        Schedule,
+        Stage,
+    )
 
     def wipe():
         QueueItem.objects.all().delete()
@@ -70,6 +80,7 @@ def db():
         Client.objects.all().delete()
         Event.objects.all().delete()
         Artifact.objects.all().delete()
+        ConfigChange.objects.all().delete()
         Stage.objects.all().delete()
         Run.objects.all().delete()
         get_user_model().objects.all().delete()

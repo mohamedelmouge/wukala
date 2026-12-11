@@ -160,7 +160,7 @@ def test_dead_webhook_never_breaks_run(client_logged, settings, tmp_path):
     assert data["status"] in ("done", "failed")
 
 
-def test_config_view_exposes_notifications_read_only(client, settings, tmp_path, user):
+def test_config_view_exposes_notifications(client, settings, tmp_path, user):
     # /api/config is superuser-only here (the middleware list the parent
     # approved), so this test logs in as one
     user.is_superuser = True
@@ -172,10 +172,114 @@ def test_config_view_exposes_notifications_read_only(client, settings, tmp_path,
     data = client.get("/api/config").json()
     assert data["notifications"]["webhook_url"] == ""
     assert data["notifications"]["webhook_events"] == ["done", "failed"]
-    # translation: no write path on the config at all in this build
+    # a bad scheme is refused, and nothing else on the config is writable
     resp = client.post(
         "/api/config",
         data=json.dumps({"notifications": {"webhook_url": "gopher://x"}}),
         content_type="application/json",
     )
-    assert resp.status_code == 405
+    assert resp.status_code == 400
+    assert "https" in resp.json()["error"]
+
+
+# -- setting the webhook from the page (the one writable field) ------------
+
+
+@pytest.fixture
+def boss_client(client, db, settings, tmp_path):
+    cfg_path = tmp_path / "wukala.config.json"
+    cfg_path.write_text(json.dumps({}), encoding="utf-8")
+    settings.WUKALA_CONFIG = str(cfg_path)
+    boss = get_user_model().objects.create_user(
+        "boss", password="x", is_staff=True, is_superuser=True
+    )
+    client.force_login(boss)
+    client.boss = boss
+    client.cfg_path = cfg_path
+    return client
+
+
+def _post_config(client, payload):
+    return client.post(
+        "/api/config", data=json.dumps(payload), content_type="application/json"
+    )
+
+
+def test_webhook_can_be_set_by_a_superuser(boss_client):
+    resp = _post_config(
+        boss_client,
+        {"notifications": {"webhook_url": "https://hooks.example.com/x",
+                           "webhook_events": ["done", "canceled"]}},
+    )
+    assert resp.status_code == 200
+    saved = json.loads(boss_client.cfg_path.read_text(encoding="utf-8"))
+    assert saved["notifications"]["webhook_url"] == "https://hooks.example.com/x"
+    assert saved["notifications"]["webhook_events"] == ["done", "canceled"]
+    data = boss_client.get("/api/config").json()
+    assert data["notifications"]["webhook_url"] == "https://hooks.example.com/x"
+
+
+def test_webhook_write_is_logged_with_user_and_host(boss_client):
+    from wk_runs.models import ConfigChange
+
+    _post_config(boss_client, {"notifications": {"webhook_url": "https://hooks.example.com/x"}})
+    entry = ConfigChange.objects.get()
+    assert entry.user.username == "boss"
+    assert entry.key == "notifications"
+    assert "hooks.example.com" in entry.summary
+    # and the log is visible where the config is
+    changes = boss_client.get("/api/config").json()["config_changes"]
+    assert changes[0]["user"] == "boss" and "hooks.example.com" in changes[0]["summary"]
+
+
+def test_webhook_validation_refuses_bad_values(boss_client):
+    cases = [
+        ({"webhook_url": "ftp://example.com"}, "https"),
+        ({"webhook_url": "http://example.com/x"}, "https"),  # off-machine over http
+        ({"webhook_events": ["exploded"]}, "مش معروفة"),
+        ({"webhook_timeout": "soon"}, "رقم"),
+        ({"webhook_timeout": 600}, "60"),
+        ({"surprise": 1}, "مش معروف"),
+    ]
+    for payload, needle in cases:
+        resp = _post_config(boss_client, {"notifications": payload})
+        assert resp.status_code == 400, payload
+        assert needle in resp.json()["error"], payload
+    # nothing was written by any of the refused attempts
+    saved = json.loads(boss_client.cfg_path.read_text(encoding="utf-8"))
+    assert "notifications" not in saved
+    from wk_runs.models import ConfigChange
+
+    assert ConfigChange.objects.count() == 0
+
+
+def test_webhook_accepts_a_local_http_bridge(boss_client):
+    # a bridge on the machine itself never leaves it, so plain http is fine
+    resp = _post_config(
+        boss_client, {"notifications": {"webhook_url": "http://127.0.0.1:9000/hook"}}
+    )
+    assert resp.status_code == 200
+
+
+def test_other_config_keys_stay_unwritable(boss_client):
+    for payload in (
+        {"pipeline": {"run_tests": True}},
+        {"notifications": {}, "pipeline": {"run_tests": True}},
+        {"models": {"default": "x"}},
+    ):
+        resp = _post_config(boss_client, payload)
+        assert resp.status_code == 400, payload
+        assert "notifications" in resp.json()["error"]
+    saved = json.loads(boss_client.cfg_path.read_text(encoding="utf-8"))
+    assert saved == {}
+
+
+def test_non_superuser_cannot_write_the_webhook(client, db, settings, tmp_path):
+    cfg_path = tmp_path / "wukala.config.json"
+    cfg_path.write_text(json.dumps({}), encoding="utf-8")
+    settings.WUKALA_CONFIG = str(cfg_path)
+    staff = get_user_model().objects.create_user("mona2", password="x", is_staff=True)
+    client.force_login(staff)
+    resp = _post_config(client, {"notifications": {"webhook_url": "https://x.example.com"}})
+    assert resp.status_code == 403
+    assert json.loads(cfg_path.read_text(encoding="utf-8")) == {}

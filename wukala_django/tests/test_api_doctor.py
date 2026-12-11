@@ -1,4 +1,6 @@
 """Doctor, onboarding, the read-only config view, and the `wukala` entry point."""
+import json
+
 import pytest
 from django.contrib.auth import get_user_model
 
@@ -113,15 +115,22 @@ def test_onboarding_with_no_config_file_and_no_server(boss_client, db, settings,
 
 def test_config_view_shape_and_read_only(boss_client, db, demo):
     data = boss_client.get("/api/config").json()
-    # notifications joined the payload with the webhook port (batch 38); it is
-    # reported, never writable
+    # notifications joined the payload with the webhook port, and since batch
+    # 39 that one block is writable; everything else is reported, never set
     assert set(data) == {
-        "models", "roles", "endpoint", "pipeline_readonly", "notifications", "path",
+        "models", "roles", "endpoint", "pipeline_readonly", "notifications",
+        "config_changes", "path",
     }
     assert set(data["pipeline_readonly"]) == {"run_tests", "test_runner", "dev_count"}
     assert data["endpoint"]["base_url"]
     # a web form must never be able to change how code gets executed
-    assert boss_client.post("/api/config", data="{}", content_type="application/json").status_code == 405
+    resp = boss_client.post(
+        "/api/config",
+        data=json.dumps({"pipeline": {"run_tests": True}}),
+        content_type="application/json",
+    )
+    assert resp.status_code == 400
+    assert "notifications" in resp.json()["error"]
 
 
 # -- the `wukala` entry point in front of the management commands ----------
