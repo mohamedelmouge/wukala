@@ -12,6 +12,7 @@ between two servers and this build ships one (the stdlib server is the
 reference), and the original's packaging test read pyproject.toml for a console
 script where this build ships manage.py.
 """
+import json
 import subprocess
 import sys
 from io import StringIO
@@ -93,6 +94,17 @@ class _FakeClient:
         return ["qwen3.5:4b"]
 
 
+def _ollama_config(tmp_path, monkeypatch):
+    """A config whose endpoint is the Ollama server, not the direct backend -
+    the GPU advice and the reachability check belong to that branch."""
+    path = tmp_path / "c.json"
+    path.write_text(
+        json.dumps({"endpoint": {"base_url": "http://127.0.0.1:11434/v1", "backend": "ollama"}}),
+        encoding="utf-8",
+    )
+    return str(path)
+
+
 def test_doctor_prints_gpu_advice(monkeypatch, db, tmp_path):
     monkeypatch.setattr(
         "wk_runs.management.commands.wukala_doctor.OpenAICompatibleClient", _FakeClient
@@ -103,7 +115,7 @@ def test_doctor_prints_gpu_advice(monkeypatch, db, tmp_path):
             {"name": "qwen3.5:4b", "size": 4000, "size_vram": 0}
         ],
     )
-    out = _out("wukala_doctor", "--config", str(tmp_path / "missing.json"))
+    out = _out("wukala_doctor", "--config", _ollama_config(tmp_path, monkeypatch))
     assert "GPU:" in out
     assert "CPU" in out
 
@@ -121,9 +133,26 @@ def test_doctor_survives_a_speed_probe_that_fails(monkeypatch, db, tmp_path):
         raise OSError(4551, "blocked by policy")
 
     monkeypatch.setattr("wk_core.speed.fetch_ps", boom)
-    out = _out("wukala_doctor", "--config", str(tmp_path / "missing.json"))
+    out = _out("wukala_doctor", "--config", _ollama_config(tmp_path, monkeypatch))
     assert "Ollama" in out or "OK:" in out
     assert "مقدرتش أقرا /api/ps" in out
+
+
+def test_doctor_survives_a_blocked_llama_dll(monkeypatch, db, tmp_path):
+    """The original's own test, restored now that the direct backend is here: a
+    Windows App Control policy blocks llama.dll with OSError, and doctor must
+    print the Arabic hint and exit 0 instead of dying with a traceback."""
+    real_import = __builtins__["__import__"] if isinstance(__builtins__, dict) else __builtins__.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "llama_cpp" or name.startswith("llama_cpp."):
+            raise OSError(4551, "blocked by policy")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", fake_import)
+    monkeypatch.delenv("WUKALA_BACKEND", raising=False)
+    out = _out("wukala_doctor", "--config", str(tmp_path / "missing.json"))
+    assert "Ollama" in out and "llama-cpp-python مش شغال" in out
 
 
 # -- bench -----------------------------------------------------------------

@@ -1111,6 +1111,91 @@ so `manage.py wukala init` and `manage.py wukala setup` now do the work.
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
-Next up: onboarding, web, pipeline, direct, remote, webhooks, memory page,
-competitors. The memory page and competitors are features rather than tests. The
-real-model path stays untouched until the NVIDIA key comes back.
+### Batch 37 - the direct GGUF backend comes back
+
+The parent's call: parity means the direct backend returns rather than staying a
+named gap, and its own tests define the behaviour. Done that way - ported from
+`test_direct.py` and `test_setup_direct.py`, not invented.
+
+- [x] `wk_core/direct.py` (ported verbatim from `wukala/direct.py`):
+      `list_ollama_models` and `resolve_model` reading Ollama's manifests and
+      blobs (or a .gguf path), `DirectClient` with one loaded model cached
+      behind a lock and chunked streaming, `wants_direct` (explicit
+      WUKALA_BACKEND / endpoint.backend wins, else loopback means direct), and
+      `make_client`/`_make_local` with the once-only Arabic warning
+- [x] the import is lazy in both directions: importing `wk_core.direct` never
+      touches llama_cpp, and `DirectClient.__init__` is the only place that
+      does - so a machine without the package, or a Windows policy that blocks
+      the dll (OSError), gets an LLMError in Arabic and the Ollama fallback,
+      never a traceback and never a suggestion to weaken the policy
+- [x] `wk_runs/services.build_llm` builds the local client through
+      `make_client`, so every run started from the web or the queue uses direct
+      when it can; the fallback warning goes to the log, not stdout
+- [x] `wk_core/setupenv.py` gets its direct step back verbatim: `cuda_tag`
+      (newest wheel tag at or below the driver's CUDA version),
+      `llama_cpp_command` (prebuilt wheel index, no compiler),
+      `detect_cuda_tag`, `llama_cpp_installed`, `llama_cpp_loadable` (an actual
+      import, because find_spec lies when the dll is blocked), the honest
+      "installed but the system refuses to load it" answer, and no reinstall in
+      that case. A failed install is a soft skip, never a failed setup
+- [x] `wukala_doctor` gets the original's direct branch back: the GGUF models
+      it found with their sizes, a warning per role whose model does not
+      resolve, and `llama-cpp-python: OK` or the Arabic hint - and it exits 0
+      either way. The Ollama branch (reachability, GPU advice) is unchanged
+- [x] `tests/test_direct.py` (8, ported): blob discovery and name resolution,
+      in-process chat plus chunked streaming and the one-model cache, the
+      fallback when the library is missing, direct-by-default for a local
+      endpoint and Ollama for a remote one, the once-only warning, the
+      blocked-dll OSError path, `DirectClient` raising LLMError rather than
+      OSError, and bad numeric endpoint values falling back to defaults
+- [x] `tests/test_setup_direct.py` (6, ported): the CUDA tag ladder, the wheel
+      command, a failed install being soft, the installed-but-blocked case
+      skipping pip, the ready case, and `llama_cpp_loadable` treating OSError
+      like ImportError
+- [x] the blocked-llama doctor test from `test_cli.py` is restored in
+      `tests/test_cli_commands.py` now that the branch exists; the two doctor
+      tests that check the Ollama branch now pin `endpoint.backend: ollama`
+      explicitly, because a loopback config defaults to direct
+- [x] counting note: 598 passed in one run (was 583), 109 seconds
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
+## What is still not ported - the countable end
+
+Asked for so parity has an end rather than a moving target. Counted against the
+original at `~/wukala` (branch master, 645 tests).
+
+Modules in `wukala/` with no counterpart here (1 of 31):
+- `notify.py` - webhook notifications when a run reaches a final state
+  (`test_webhooks.py`, 6 tests). Nothing else is missing at module level:
+  a11y, audit, bench, cleanup, cli, codemap, config, digest, direct, initwiz,
+  llm, market, ops, parse, pipeline, remote, roles, runmem, scholar, search,
+  setupenv, smoke, speed, stacks, staticgate, validate, verifq, web and state
+  all have one (state became the Run/Stage rows).
+
+CLI words still in the dispatcher's NOT_YET table (2):
+- `search` and `digest`. Both features exist (`wk_runs/search.py`,
+  `wk_runs/digest.py`, and the `/api/search` and `/api/digest` routes); what is
+  missing is the terminal command in front of them.
+
+Original test files with no counterpart (12):
+- `test_onboarding.py` (3), `test_web.py` (19), `test_pipeline.py` (37),
+  `test_remote.py` (12), `test_testrunner.py` (10), `test_security_review.py`
+  (7), `test_framework_maps.py` (8), `test_client_templates.py` (3),
+  `test_webhooks.py` (6), `test_subscribe.py` (2), plus `test_doctor.py` (2) and
+  `test_setup_direct.py`'s sibling `test_direct.py` are now done, and
+  `test_pipeline.py`'s behaviour is spread across the engine tests (16 of its
+  37 test names appear verbatim; the rest are covered by gates' own files).
+  Out of scope on purpose: `test_dj_runsdb.py` (58), `test_django_company.py`
+  (5), `test_django_insights.py` (4), `test_django_runs.py` (8) and
+  `test_django_skeleton.py` (3) test the old repo's own experimental Django
+  app, which this project replaces rather than ports.
+
+Features rather than tests:
+- webhook notifications (the `notify.py` gap above).
+- page-level parity is not itemised because the original UI is one bundled
+  React app (`wukala/static/app.js`) with no separate routes; the artifacts
+  behind its screens - memory card, market/competitors, digest - are ported.
+
+So: 1 module, 2 terminal commands, and 12 test files stand between here and
+parity, and the real-model path is unproven until the NVIDIA key comes back.

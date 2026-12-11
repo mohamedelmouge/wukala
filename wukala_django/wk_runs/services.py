@@ -11,9 +11,14 @@ import threading
 
 from django.conf import settings
 
+import logging
+
 from wk_core.config import load_config
-from wk_core.llm import MockLLM, OpenAICompatibleClient
+from wk_core.direct import make_client
+from wk_core.llm import MockLLM
 from wk_core.providers import build_router
+
+log = logging.getLogger(__name__)
 
 from .engine import Pipeline
 from .models import Run
@@ -25,7 +30,9 @@ def build_llm(provider: str):
     if provider == "mock":
         return MockLLM()
     config = load_config(settings.WUKALA_CONFIG or None)
-    local = OpenAICompatibleClient(config.base_url, api_key=config.api_key)
+    # direct GGUF when llama-cpp is usable, else the Ollama endpoint; the
+    # fallback warns once through the log instead of printing to stdout
+    local = make_client(config, warn=log.warning)
     # A config with no "providers" section and no "remote" base_url gets the
     # plain local client back, so existing Ollama setups behave exactly as
     # before (M164).

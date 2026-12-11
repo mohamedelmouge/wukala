@@ -30,6 +30,38 @@ class Command(BaseCommand):
             self.stdout.write(line)
         for line in provider_lines(config, ROLES):
             self.stdout.write(line)
+        from wk_core.direct import list_ollama_models, resolve_model, wants_direct
+
+        if wants_direct(config):
+            models_dir = config.raw.get("endpoint", {}).get("models_dir")
+            found = list_ollama_models(models_dir)
+            self.stdout.write(
+                f"الموديل المباشر (الافتراضي): {len(found)} GGUF model(s) found "
+                "(بدون سيرفر Ollama):"
+            )
+            for name, blob in sorted(found.items()):
+                self.stdout.write(f"  - {name}  ({blob.stat().st_size // 2**20} MB)")
+            for r in ROLES:
+                if config.model_for(r.key).startswith("remote:"):
+                    continue  # lives at the provider, nothing local to resolve
+                try:
+                    resolve_model(config.model_for(r.key), models_dir)
+                except LLMError as exc:
+                    self.stdout.write(f"warning ({r.key}): {exc}")
+                    break
+            try:
+                import llama_cpp  # noqa: F401
+
+                self.stdout.write("llama-cpp-python: OK")
+            except (ImportError, OSError) as exc:
+                # a blocked native dll (OSError) is as graceful as a missing
+                # package: say it in Arabic and move on to Ollama
+                self.stdout.write(
+                    f"llama-cpp-python مش شغال ({exc.__class__.__name__}) - الأداة "
+                    "هتكمل بسيرفر Ollama. لو عايز الوضع المباشر سطّب نسخة متوافقة: "
+                    "pip install -U llama-cpp-python"
+                )
+            return
         client = OpenAICompatibleClient(config.base_url, api_key=config.api_key)
         try:
             models = client.list_models()

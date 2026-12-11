@@ -9,9 +9,10 @@ Ported from `wukala/setupenv.py`. Two kinds of requirements, two files:
 at it after writing the config. Nothing here runs silently on its own: every
 step is printed before it runs.
 
-One difference from the original, and it is a real parity gap: the direct-GGUF
-backend (llama-cpp-python) is not ported, so this build does not install it.
-The step says so and carries on with Ollama; PORTING.md tracks it.
+The direct-GGUF backend (llama-cpp-python) is an optional extra: setup installs
+it when it can, and when it cannot - no wheel for this Python, or a Windows
+policy that blocks the dll - it says so in Arabic and Ollama carries on. Nothing
+here ever fails the whole setup over it.
 """
 
 from __future__ import annotations
@@ -32,6 +33,63 @@ DEFAULT_MODELS = ["qwen2.5-coder:1.5b"]
 def pip_command() -> List[str]:
     """The pip install command for the Python requirements."""
     return [sys.executable, "-m", "pip", "install", "-r", str(REQUIREMENTS)]
+
+
+CUDA_TAGS = [(11, 8, "cu118"), (12, 1, "cu121"), (12, 2, "cu122"), (12, 3, "cu123"),
+             (12, 4, "cu124"), (12, 5, "cu125"), (13, 0, "cu130"), (13, 2, "cu132")]
+WHEEL_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/"
+
+
+def cuda_tag(nvidia_smi_text: str) -> str:
+    """Wheel index tag for the driver's CUDA version ('cpu' when none/unknown).
+    Takes the newest published tag that is <= the driver's CUDA version."""
+    import re
+
+    m = re.search(r"CUDA Version:\s*(\d+)\.(\d+)", nvidia_smi_text or "")
+    if not m:
+        return "cpu"
+    have = (int(m.group(1)), int(m.group(2)))
+    best = "cpu"
+    for major, minor, tag in CUDA_TAGS:
+        if (major, minor) <= have:
+            best = tag
+    return best
+
+
+def llama_cpp_command(tag: str) -> List[str]:
+    """pip command for a prebuilt llama-cpp-python wheel (no compiler needed)."""
+    return [sys.executable, "-m", "pip", "install", "llama-cpp-python",
+            "--prefer-binary", "--extra-index-url", WHEEL_INDEX + tag]
+
+
+def detect_cuda_tag(runner: Callable = subprocess.run) -> str:
+    if shutil.which("nvidia-smi") is None:
+        return "cpu"
+    try:
+        proc = runner(["nvidia-smi"], capture_output=True, text=True, timeout=20)
+        return cuda_tag(proc.stdout or "")
+    except Exception:
+        return "cpu"
+
+
+def llama_cpp_installed() -> bool:
+    import importlib.util
+
+    return importlib.util.find_spec("llama_cpp") is not None
+
+
+def llama_cpp_loadable() -> bool:
+    """True only when the package AND its native library actually load.
+
+    find_spec() alone lies on a machine where the wheel is installed but the OS
+    refuses the dll (e.g. a Windows App Control policy, WinError 4551): setup
+    would then claim the direct model is ready while every run falls back to
+    Ollama. Importing here is the same check DirectClient does."""
+    try:
+        import llama_cpp  # noqa: F401
+    except (ImportError, OSError):
+        return False
+    return True
 
 
 def ollama_available() -> bool:
@@ -84,10 +142,38 @@ def run_setup(
                     out("   آخر سطر من الخطأ: " + tail[-1][:200])
 
     if install_direct:
-        # the direct GGUF backend is not ported; installing llama-cpp-python
-        # here would ship a dependency nothing uses
-        results["direct"] = "اتخطّى (الوضع المباشر لسه ما اتنقلش)"
-        out("ℹ️  الوضع المباشر (GGUF) لسه ما اتنقلش لنسخة Django — الأداة بتشتغل على Ollama.")
+        if llama_cpp_installed():
+            if llama_cpp_loadable():
+                results["direct"] = "متسطب"
+                out("✅ llama-cpp-python متسطب أصلا (الموديل المباشر جاهز)")
+            else:
+                # installed but the native library will not load (a system
+                # policy can block the dll; reinstalling the same wheel will not
+                # change that). Never claim it is ready, never suggest weakening
+                # the policy - Ollama carries on.
+                results["direct"] = "متسطب بس مش بيشتغل (هيرجع لـ Ollama)"
+                out("⚠️  llama-cpp-python متسطب بس النظام رافض يشغّل المكتبة (محجوبة أو نسخة مش متوافقة).")
+                out("   مفيش مشكلة: الأداة هتكمّل على Ollama. لإصلاح الوضع المباشر: pip install -U llama-cpp-python")
+        else:
+            tag = detect_cuda_tag(runner)
+            cmd = llama_cpp_command(tag)
+            out(
+                f"⚡ بتثبيت llama-cpp-python "
+                f"({'GPU ' + tag if tag != 'cpu' else 'CPU: مفيش NVIDIA/CUDA اتلاقى'}), "
+                "نسخة جاهزة من غير مترجم: " + " ".join(cmd)
+            )
+            proc = runner(cmd, capture_output=True, text=True)
+            if proc.returncode == 0:
+                results["direct"] = "اتثبّت"
+                out("✅ الموديل المباشر جاهز")
+            else:
+                # not a hard failure: the tool falls back to Ollama
+                results["direct"] = "اتخطّى (هيرجع لـ Ollama)"
+                out("ℹ️  تثبيت llama-cpp-python ماجحش (غالبا نسخة بايثون برّه 3.10-3.12 أو مفيش wheel).")
+                out("   مفيش مشكلة: الأداة هتكمّل على Ollama. للمحاولة يدوي: " + " ".join(cmd))
+                tail = (proc.stderr or "").strip().splitlines()
+                if tail:
+                    out("   آخر سطر من الخطأ: " + tail[-1][:200])
 
     if pull_models:
         wanted = models or DEFAULT_MODELS

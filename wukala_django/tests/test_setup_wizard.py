@@ -4,10 +4,8 @@
 defaults; `wukala setup` installs the Python libs and pulls the models. Both
 are exercised against a stub Ollama server, so nothing here needs a real one.
 
-The one deliberate difference, marked in wk_core/setupenv.py: this build does
-not install the direct-GGUF backend (llama-cpp-python), because that backend is
-not ported. The tests assert the step is skipped with a reason rather than
-silently claiming a direct model is ready.
+The direct-GGUF step lives in its own file (tests/test_setup_direct.py); here
+it is pinned out of the way so these tests never shell out to pip.
 """
 import io
 import json
@@ -257,18 +255,27 @@ def test_run_setup_pip_then_pulls(tmp_path, monkeypatch):
     assert runner.commands[1] == ["ollama", "pull", "qwen2.5-coder:1.5b"]
 
 
-def test_run_setup_skips_the_unported_direct_backend(monkeypatch):
-    # the direct-GGUF backend is not ported, so setup must say it is skipped
-    # instead of installing llama-cpp-python for nothing
+def test_run_setup_never_fails_over_the_direct_step(monkeypatch):
+    # the direct step is optional: when its wheel will not install, setup says
+    # so and carries on with Ollama instead of failing
     monkeypatch.setattr("wk_core.setupenv.ollama_available", lambda: True)
+    monkeypatch.setattr("wk_core.setupenv.llama_cpp_installed", lambda: False)
+    monkeypatch.setattr("wk_core.setupenv.detect_cuda_tag", lambda runner=None: "cpu")
+    class PipFails(FakeRunner):
+        def __call__(self, cmd, capture_output=True, text=True):
+            self.commands.append(cmd)
+            if "install" in cmd:  # the wheel will not install on this machine
+                return FakeProc(1, "no matching distribution")
+            return FakeProc(0)
+
     lines = []
-    runner = FakeRunner()
+    runner = PipFails()
     results = run_setup(
         models=["m"], install_python_libs=False, runner=runner, out=lines.append
     )
-    assert results["direct"] == "اتخطّى (الوضع المباشر لسه ما اتنقلش)"
-    assert any("الوضع المباشر" in line for line in lines)
-    assert not any("llama-cpp-python" in " ".join(c) for c in runner.commands)
+    assert results["direct"] == "اتخطّى (هيرجع لـ Ollama)"
+    assert any("Ollama" in line for line in lines)
+    assert results["model:m"] == "اتحمّل"
 
 
 def test_run_setup_guides_when_ollama_missing(monkeypatch):
@@ -360,13 +367,16 @@ def test_init_is_reachable_through_the_entry_point(ollama, tmp_path):
     assert json.loads(path.read_text())["models"]["default"] == "qwen2.5-coder:1.5b"
 
 
-def test_setup_is_reachable_through_the_entry_point():
+def test_setup_is_reachable_through_the_entry_point(monkeypatch):
     from io import StringIO
 
     from django.core.management import call_command
 
+    # already installed and loadable: no pip runs in a test
+    monkeypatch.setattr("wk_core.setupenv.llama_cpp_installed", lambda: True)
+    monkeypatch.setattr("wk_core.setupenv.llama_cpp_loadable", lambda: True)
     out = StringIO()
     call_command("wukala", "setup", "--no-libs", "--no-models", stdout=out)
     text = out.getvalue()
-    assert "الوضع المباشر" in text  # the unported backend is named, not hidden
+    assert "الموديل المباشر جاهز" in text
     assert "البيئة جاهزة" in text
