@@ -8,15 +8,17 @@ A software company run by AI agents working as a Scrum team: a client idea
 goes in, a tested deliverable comes out, on local models through any
 OpenAI-compatible endpoint.
 
-## الفرعين في الريبو
+## إيه اللي في الريبو
 
-| الفرع | إيه اللي فيه |
+| المكان | إيه اللي فيه |
 |---|---|
-| `django-first` | إعادة البناء على Django — ده اللي بنشتغل عليه، وده اللي المفروض يكون الفرع الافتراضي |
-| `main` | النسخة القديمة (stdlib) زي ما هي، محفوظة كمرجع للمقارنة |
+| `main` | إعادة البناء على Django — ده الكود الأساسي |
+| الوسم `legacy-stdlib` | النسخة القديمة (stdlib) زي ما هي، متجمّدة كمرجع للمقارنة |
+| الفرع `django-first` | نفس آخر كوميت في `main` (شغل إعادة البناء بيحصل هنا وبعدين بيتدمج) |
 
 النسختين بيعملوا نفس المراحل ونفس المخرجات العربية ونفس أسماء الملفات.
 `wukala_django/PORTING.md` فيه اللي اتنقل واللي لسه، بقائمة قابلة للعد.
+عشان تقارن بالنسخة القديمة: `git checkout legacy-stdlib` في نسخة تانية من الريبو.
 
 ## تشغيل النسخة الجديدة
 
@@ -52,7 +54,7 @@ python3 run_tests.py        # الشلة كاملة في شريحتين
 ## إيه اللي جوه
 
 ```
-wukala/            النسخة القديمة (مرجع، مش بتتغير)
+wukala/            النسخة القديمة (مرجع، متجمّدة عند الوسم legacy-stdlib)
 wukala_django/
   wk_core/         الإعدادات، الموديل، الأدوات المشتركة، المزوّدين
   wk_teams/        الأدوار، الفرق لكل ستاك، خرايط القواعد (rules map)
