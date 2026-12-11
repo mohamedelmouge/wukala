@@ -1044,6 +1044,59 @@ def auth_rule_findings(path: str, body: str) -> List[SecurityFinding]:
     return out
 
 
+_RAW_PASSWORD_HASH_RE = re.compile(
+    r"(?i)hashlib\.(sha256|sha1|md5)\(\s*[a-z_]*pass|"
+    r"(sha256|sha1|md5)\(\s*password|"
+    r"password\s*==\s*[a-z_]*hash|hash\s*==\s*[a-z_]*password"
+)
+_FAST_HASH_NAME_RE = re.compile(r"(?i)pbkdf2_sha256\(|make_password\([^)]*hasher=\s*['\"]md5")
+_LOGIN_ROUTE_RE = re.compile(
+    r"(?i)def\s+(log.?in|sign.?in|authenticate)\s*\(|"
+    r"path\(\s*['\"][^'\"]*log.?in|@app\.(route|post)\(\s*['\"][^'\"]*log.?in"
+)
+_RATE_LIMIT_RE = re.compile(
+    r"(?i)rate.?limit|throttl|lockout|too many attempts|max_attempts|attempts\s*\+|"
+    r"ratelimit|Limiter\(|slowapi|django.?ratelimit|axes|"
+    r"محاولات|تقييد (?:ال)?محاولات"
+)
+_TOKEN_EXPIRY_RE = re.compile(
+    r"(?i)exp(?:ires?|iry)?\s*[=:]\s*(?:timedelta\()?\s*(?:days\s*=\s*\d+|\d+\s*\*\s*24\s*\*\s*60)|"
+    r"['\"]exp['\"]\s*:\s*[^,\n]*\+\s*(?:60\s*\*\s*60\s*\*\s*24|86400)"
+)
+_ROTATE_RE = re.compile(r"(?i)rotate|refresh_token\s*=|new_refresh|token_version|revoke")
+
+
+def auth_flow_findings(path: str, body: str) -> List[SecurityFinding]:
+    """The auth rules a pattern can catch: the fast hash of a password, a login
+    route with no limiter, and a long-lived access token."""
+    findings: List[SecurityFinding] = []
+    m = _RAW_PASSWORD_HASH_RE.search(body) or _FAST_HASH_NAME_RE.search(body)
+    if m:
+        findings.append(SecurityFinding(
+            "auth.password.argon2", path, body.count("\n", 0, m.start()) + 1,
+            "a password goes through a fast hash; hash with Argon2id and keep "
+            "bcrypt as the fallback",
+            "الباسورد بيتعمله hash سريع - استخدم Argon2id وbcrypt كبديل",
+        ))
+    if _LOGIN_ROUTE_RE.search(body) and not _RATE_LIMIT_RE.search(body):
+        findings.append(SecurityFinding(
+            "auth.login.verify_and_limit", path, 0,
+            "a login path with no rate limit; add a per-account and per-IP "
+            "limiter with a lockout or a backoff",
+            "مسار تسجيل الدخول من غير تقييد محاولات - ضيف حد للمحاولات "
+            "لكل حساب ولكل IP",
+        ))
+    m = _TOKEN_EXPIRY_RE.search(body)
+    if m and not _ROTATE_RE.search(body):
+        findings.append(SecurityFinding(
+            "auth.token.short_lived", path, body.count("\n", 0, m.start()) + 1,
+            "an access token with a day-scale expiry and no rotation; keep it to "
+            "10-30 minutes and rotate the refresh token",
+            "التوكن عمره طويل ومفيش تدوير - خليه 10-30 دقيقة وبدّل الـ refresh",
+        ))
+    return findings
+
+
 def csrf_form_findings(path: str, body: str) -> List[SecurityFinding]:
     """rule auth.login.csrf, template side (M132): a POST form with no token."""
     out: List[SecurityFinding] = []
@@ -1108,6 +1161,7 @@ def security_checklist(files) -> List[SecurityFinding]:
         findings.extend(_security_python(path, tree))
         findings.extend(auth_reset_findings(path, body))
         findings.extend(auth_rule_findings(path, body))
+        findings.extend(auth_flow_findings(path, body))
         findings.extend(upload_payment_findings(path, body))
         first_req = None
         for i, line in enumerate(body.splitlines(), 1):

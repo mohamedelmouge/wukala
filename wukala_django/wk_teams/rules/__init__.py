@@ -543,6 +543,122 @@ RULES: Tuple[Rule, ...] = (
         "size/time delta, and `bla harden . --restore` puts the originals back",
         ("qa",),
     ),
+    Rule(
+        "auth.password.argon2", "Password",
+        "Hash with Argon2id (the framework's default hasher, or argon2-cffi) and "
+        "keep bcrypt as the fallback when Argon2 is not available. A raw password "
+        "is never stored, never logged, never compared with ==.",
+        "Argon2id is the current memory-hard default; bcrypt is the acceptable "
+        "fallback, and anything faster than those is a crackable dump",
+        "the hasher is Argon2id or bcrypt with a per-user salt, and no code path "
+        "stores or compares the plain password",
+        ("design", "build", "review", "qa"),
+        {
+            "django": "PASSWORD_HASHERS puts Argon2PasswordHasher first, BCryptSHA256PasswordHasher second",
+            "flask": "werkzeug generate_password_hash(method='argon2'), bcrypt as fallback",
+            "fastapi": "argon2-cffi PasswordHasher; bcrypt only if argon2 cannot be installed",
+            "python": "argon2-cffi PasswordHasher, bcrypt as the fallback",
+        },
+    ),
+    Rule(
+        "auth.login.verify_and_limit", "Login",
+        "Credentials are checked against the user store with the hasher's own "
+        "verify function, and login attempts are rate-limited (per account and "
+        "per IP): a counter with a lockout or a backoff, not a comment.",
+        "without a limit a leaked email list becomes a password-guessing service",
+        "the login path calls the hasher's verify, and a limiter (attempts, "
+        "lockout or throttle) guards it",
+        ("design", "build", "review", "qa"),
+    ),
+    Rule(
+        "auth.token.short_lived", "Session",
+        "An access token lives 10-30 minutes and a refresh token rotates on every "
+        "use. No long-lived access token, and no refresh token that can be "
+        "replayed after rotation.",
+        "a stolen long-lived token is a permanent key; a rotating refresh turns "
+        "theft into a short window",
+        "the access token's expiry is 10-30 minutes and the refresh path issues a "
+        "new refresh token each time",
+        ("design", "build", "review", "qa"),
+    ),
+    Rule(
+        "auth.session.vs_jwt", "Session",
+        "Choose deliberately: a server-side session can be revoked instantly "
+        "(deleting it logs the user out now); a JWT stays valid until it expires "
+        "unless you build a revocation strategy (a deny list, a token version, a "
+        "short expiry plus rotation). Use sessions when immediate logout matters; "
+        "use JWT only when stateless validation is genuinely needed and expiry, "
+        "rotation and revocation are handled on purpose.",
+        "a JWT with a long expiry and no revocation strategy cannot be logged out "
+        "- the user presses logout and the token keeps working",
+        "the design states which one was chosen and why, and a JWT choice names "
+        "its expiry, rotation and revocation",
+        ("design", "build", "review", "qa"),
+        {
+            "django": "the session framework is the default; a JWT needs a stated "
+                      "revocation strategy",
+            "flask": "server-side session by default; JWT only with expiry plus a "
+                     "deny list or token version",
+            "fastapi": "server-side session or a short JWT with refresh rotation "
+                       "and a revocation list",
+        },
+    ),
+    Rule(
+        "ui.no_gradient_decor", "Dashboard",
+        "No decorative gradients. A page, card or button is a flat colour or a "
+        "single flat tint; a gradient is allowed only when it encodes data "
+        "(a chart's scale), never as background decoration.",
+        "a gradient applied to everything is the fastest way to look generated",
+        "the page CSS has no linear-gradient/radial-gradient outside a chart",
+        ("build", "review", "qa"),
+        {
+            "react": "flat background tokens in the theme; chart gradients only inside the chart component",
+            "django": "flat colours in the stylesheet; no gradient on body, cards or buttons",
+        },
+    ),
+    Rule(
+        "ui.one_primary", "Dashboard",
+        "One metric leads. In a row of metrics exactly one is visually dominant "
+        "(largest type, the accent colour, or the only filled surface) and is "
+        "marked data-primary in the markup; the rest are quieter and secondary.",
+        "four equal cards tell the eye nothing leads, so nothing is read",
+        "the markup marks exactly one data-primary metric and the CSS gives it the larger size",
+        ("design", "build", "review", "qa"),
+    ),
+    Rule(
+        "ui.quiet_surfaces", "Dashboard",
+        "Surfaces are separated by 1px hairline borders and space, not by drop "
+        "shadows. A box-shadow is only for something that genuinely floats "
+        "above the page: a menu, a modal, a toast.",
+        "a shadow on every panel flattens the page into mush and reads as a template",
+        "no box-shadow on static panels; at most two shadowed, floating elements",
+        ("design", "build", "review", "qa"),
+    ),
+    Rule(
+        "ui.no_icon_tiles", "Dashboard",
+        "No rows of coloured icon tiles as decoration. An icon appears only "
+        "when it carries meaning the text beside it does not.",
+        "a grid of coloured squares is decoration pretending to be information",
+        "the page has no icon-tile grid; icons appear beside a label that needs one",
+        ("design", "build", "review", "qa"),
+    ),
+    Rule(
+        "ui.period_label", "Dashboard",
+        "Every number shows the period it belongs to (last 7 days, this month, "
+        "since launch), in the same view as the number - a label, not a tooltip.",
+        "a figure without its window is not a fact, it is a guess",
+        "each metrics block carries its period text next to the numbers",
+        ("design", "build", "review", "qa"),
+    ),
+    Rule(
+        "ui.tabular_numerals", "Dashboard",
+        "Numeric columns and metrics use tabular, stable-width figures "
+        "(font-variant-numeric: tabular-nums, or a monospaced numeric font), so "
+        "values do not jump sideways as they change.",
+        "proportional digits shift the whole row every time a number updates",
+        "the stylesheet sets font-variant-numeric: tabular-nums on metric and table figures",
+        ("design", "build", "review", "qa"),
+    ),
 )
 
 AUTH_RE = re.compile(
@@ -625,8 +741,16 @@ PARTS: Tuple[Part, ...] = (
         also=("Licensing",),
     ),
     Part(
+        "ui.dashboard", "Dashboard", "the dashboard", "لوحة المعلومات",
+        r"(?i)dashboard|metrics?|\bkpi\b|score ?card|stat ?card|"
+        r"لوحة (?:تحكم|معلومات)|مؤشرات|إحصائ|احصائ",
+    ),
+    Part(
         "ui.frontend", "Frontend", "the front end", "الواجهة الأمامية",
         UI_TRIGGERS,
+        # a page built for a person is a dashboard in this sense even when the
+        # idea never says the word: the layout rules travel with it
+        also=("Dashboard",),
     ),
     Part(
         "marketing.copy", "Marketing copy", "the landing copy", "نصوص صفحة الهبوط",

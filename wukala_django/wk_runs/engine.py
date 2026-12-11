@@ -564,6 +564,16 @@ class Pipeline:
                         + gate_report_path.read_text(encoding="utf-8"),
                     }
                 )
+            ui_report_path = run.dir / "07c-ui-rules.md"
+            if ui_report_path.exists() and "[ui." in ui_report_path.read_text(encoding="utf-8"):
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": "UI RULES FINDINGS TO FIX (the built page breaks the "
+                        "design rules; each line names the rule id):\n"
+                        + ui_report_path.read_text(encoding="utf-8"),
+                    }
+                )
             messages[0]["content"] += (
                 " Implement the sprint backlog now. If a code review or test "
                 "failure follows, address its findings."

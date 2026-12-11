@@ -1257,6 +1257,47 @@ user who works from the CLI, so these came before the remaining test files.
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
+### Batch 41 - the UI design rules and the auth rules he sent, wired into runs
+
+Two requests from him in one batch («لا حطه ف وكاله» and «وحط ده كمان»), both
+built the same way: the rules live in the rules map so the prompts carry them,
+a mechanical check catches what a pattern can see, and a pipeline run with a
+scripted mock model proves the rules reach the artifact.
+
+UI / dashboard (area "Dashboard", part `ui.dashboard`, also pulled in by every
+frontend part):
+- [x] six rules: no decorative gradients, one primary metric marked
+      `data-primary`, 1px borders and shadows only for things that float, no
+      icon-tile decoration, every number carries its period, tabular numerals
+- [x] `wk_runs/gates/ui_rules.py`: `ui_findings` over the deliverable's frontend
+      files (gradient outside a chart, more than two box-shadows, icon tiles,
+      metrics with no period, no tabular-nums, primary count not exactly one),
+      a post gate on build and QA writing `07c-ui-rules.md`, and a review hook
+      that puts the findings in the reviewer's own prompt so a rejection names
+      the rule
+- [x] the engine's repair prompt now also reads `07c-ui-rules.md`, so a fix
+      round is told which rule ids the page broke
+
+Auth (areas Password, Login, Session):
+- [x] four rules: `auth.password.argon2` (Argon2id, bcrypt as fallback, never a
+      raw password), `auth.login.verify_and_limit` (verify against the store and
+      rate-limit attempts), `auth.token.short_lived` (10-30 minutes, rotating
+      refresh), `auth.session.vs_jwt` (the tradeoff taught in full: a session
+      revokes instantly, a JWT lives until expiry unless revocation is built)
+- [x] `auth_flow_findings` in the static gate: a fast hash of a password, a
+      login route with no limiter, and a day-scale token with no rotation, each
+      naming its rule id; they land in the run's `05o-security-checklist.md`
+- [x] `tests/test_ui_rules.py` (9) and `tests/test_auth_flow_rules.py` (7): the
+      rules are real and reachable in the build and design prompts, the checks
+      fire on a page and a module that break them, a clean page and a clean auth
+      module produce nothing, the reviewer is told the rule ids, and two full
+      pipeline runs (one per area) ship the compliant artifact and flag the bad
+      one
+- [x] counting note: 636 passed across the two slices (was 620); slice 1 291 in
+      24s, slice 2 345 in 50s
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
 ## What is still not ported - the countable end
 
 Asked for so parity has an end rather than a moving target. Counted against the

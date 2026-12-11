@@ -55,7 +55,7 @@ DESIGN_BUILD_REVIEW = ("design", "build", "review")
 UI_TRIGGERS = (
     r"(?i)\bui\b|\bux\b|front.?end|interface|screen|website|web app|landing|"
     r"dashboard|component|design system|style guide|theme|layout|typograph|"
-    r"واجهة|تصميم|داشبورد|لوحة تحكم|صفحة|موقع|متجر|شاشة|مكونات|ثيم|تنسيق|خط"
+    r"واجهة|تصميم|داشبورد|لوحة تحكم|لوحة معلومات|مؤشرات|صفحة|موقع|متجر|شاشة|مكونات|ثيم|تنسيق|خط"
 )
 MOTION_TRIGGERS = (
     r"(?i)animat|transition|motion|micro.?interaction|hover|skeleton|shimmer|"
