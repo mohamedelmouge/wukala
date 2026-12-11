@@ -67,7 +67,9 @@ def write_config(path: Path, base_url: str, model: str, force: bool = False) -> 
     text = json.dumps(build_config(base_url, model), ensure_ascii=False, indent=2) + "\n"
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+    from .fsutil import replace_with_retry
+
+    replace_with_retry(tmp, path)
     return True
 
 

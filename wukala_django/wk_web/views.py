@@ -140,7 +140,14 @@ def resume_run(request, run_id):
     if run.status != "failed":
         messages.error(request, "الاستكمال متاح للتشغيلات اللي فشلت بس.")
         return redirect("wk_web:run_detail", run_id=run_id)
-    start_run_background(resume_run_id=run.run_id)
+    from wk_runs.services import RunBusy
+
+    try:
+        start_run_background(resume_run_id=run.run_id)
+    except RunBusy:
+        messages.error(
+            request, "التشغيلة دي شغالة بالفعل - استنى لما تخلص بدل ما تفتحها مرتين."
+        )
     return redirect("wk_web:run_detail", run_id=run_id)
 
 

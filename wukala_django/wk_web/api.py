@@ -523,7 +523,9 @@ def _write_notifications(clean: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    from wk_core.fsutil import replace_with_retry
+
+    replace_with_retry(tmp, path)
 
 
 def config_write(request):

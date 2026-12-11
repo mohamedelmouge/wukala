@@ -1360,6 +1360,45 @@ Two more original files, and the security one found a live bug.
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
+### Batch 44 - the Windows resume race, and role-scoped context
+
+Triggered by his Windows report: two threads resumed the same run at once, both
+wrote `state.json.tmp`, and the second rename died with WinError 32.
+
+- [x] the same two-resume race existed here. `wk_runs/services.py` now claims a
+      run id before its thread starts and releases it in the thread's `finally`,
+      so a second resume of a run that is executing raises `RunBusy` instead of
+      starting it twice. The key is the run id, not a global lock, so different
+      runs still execute in parallel - and the resume button now says that in
+      Arabic instead of silently doing nothing
+- [x] `state.json` cannot collide here because it is not written at all: the
+      run's status, stages, artifacts and events are rows (`wk_runs/models.py`),
+      and every status write goes through `wk_runs/dbsafe.py`, which retries
+      sqlite's lock and busy errors. That is the equivalent guard, and it is
+      already tested (`tests/test_dbsafe.py`)
+- [x] `wk_core/fsutil.py:replace_with_retry`: every temp-then-rename in the
+      build (config write from init, remote consent, bench report, audit report,
+      the notifications write) now retries a Windows sharing violation
+      (WinError 32/33) six times over about a second. Any other permission
+      error is raised on the first attempt - a real denial must not be papered
+      over
+- [x] `tests/test_run_concurrency.py` (6): a second resume of a running run is
+      refused and the id frees when it finishes, two different runs still run in
+      parallel, the rename retries a sharing violation and gives up on a
+      persistent one, a non-Windows permission error is not retried, and setting
+      the webhook survives one locked rename
+- [x] `tests/test_context_subscriptions.py` (2, ported from `test_subscribe.py`):
+      each role reads only the artifacts it consumes (architect, dev, reviewer,
+      qa), the reporter still gets the whole run, and the reviewer's prompt stays
+      under 2500 characters on a small mock run
+- [x] patch discipline: removing the claim makes both lock tests fail, removing
+      the retry makes the two rename tests fail; both files were restored and
+      compared byte for byte
+- [x] counting note: 677 passed across the two slices (was 669); slice 1 305 in
+      34s, slice 2 372 in 43s
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
 ## What is still not ported - the countable end
 
 Asked for so parity has an end rather than a moving target. Counted against the
@@ -1377,9 +1416,9 @@ CLI words still in the dispatcher's NOT_YET table (0 as of batch 40):
 - nothing. `search` and `digest` are real commands now, and `roles` and
   `remote-enable` forward to the commands that do their work.
 
-Original test files with no counterpart (4 files, 68 tests):
-- `test_web.py` (19), `test_pipeline.py` (37), `test_testrunner.py` (10),
-  `test_subscribe.py` (2).
+Original test files with no counterpart (3 files, 66 tests):
+- `test_web.py` (19), `test_pipeline.py` (37), `test_testrunner.py` (10).
+  `test_subscribe.py` is done as of batch 44.
   `test_pipeline.py` is the soft one: 16 of its 37 test names appear verbatim
   in the engine and gate tests, and the rest are behaviour its own gates cover,
   so it needs a pass rather than a port.
@@ -1396,6 +1435,6 @@ Features rather than tests:
   React app (`wukala/static/app.js`) with no separate routes; the artifacts
   behind its screens - memory card, market/competitors, digest - are ported.
 
-So: 0 modules, 0 terminal commands, and 4 test files (68 tests) stand between
+So: 0 modules, 0 terminal commands, and 3 test files (66 tests) stand between
 here and parity, and the real-model path is unproven until the NVIDIA key comes
 back.

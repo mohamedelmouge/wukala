@@ -25,6 +25,35 @@ from .models import Run
 
 _threads: list = []
 
+# One execution per run at a time, process-wide. The original had no such
+# guard: two resumes of the same run could enter state.save() together, both
+# wrote the same .tmp, and on Windows the second replace died with WinError 32
+# and left the run stuck. The key is the run id, so different runs still
+# execute in parallel.
+_active_runs: set[str] = set()
+_active_lock = threading.Lock()
+
+
+class RunBusy(RuntimeError):
+    """The run is already executing; a second resume would corrupt it."""
+
+
+def _claim(run_id: str) -> None:
+    with _active_lock:
+        if run_id in _active_runs:
+            raise RunBusy(run_id)
+        _active_runs.add(run_id)
+
+
+def _release(run_id: str) -> None:
+    with _active_lock:
+        _active_runs.discard(run_id)
+
+
+def is_running(run_id: str) -> bool:
+    with _active_lock:
+        return run_id in _active_runs
+
 
 def build_llm(provider: str):
     if provider == "mock":
@@ -70,6 +99,9 @@ def start_run_background(
             idea, client_name=client_name, client=client, stack=stack, owner=owner
         )
     run_id = run.run_id
+    # claim before the thread starts, so two clicks (or two tabs) cannot both
+    # enter the same run
+    _claim(run_id)
 
     def work():
         try:
@@ -86,6 +118,7 @@ def start_run_background(
                     run=target, message=f"وقفت التشغيلة بخطأ غير متوقع: {str(exc)[:200]}"
                 )
         finally:
+            _release(run_id)
             close_old_connections()
             # webhook notifications: fired here, where the original fired them
             # (after the run thread ends, for both start and resume), and never
@@ -109,6 +142,10 @@ def start_run_background(
                     pass
 
     thread = threading.Thread(target=work, daemon=True)
-    thread.start()
+    try:
+        thread.start()
+    except Exception:  # noqa: BLE001 - a thread that never started must not
+        _release(run_id)  # leave the run claimed forever
+        raise
     _threads.append(thread)
     return run

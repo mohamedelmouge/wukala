@@ -160,7 +160,9 @@ def enable(config, input_fn=input, out=print) -> bool:
     # truncate the config every later command reads.
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    from .fsutil import replace_with_retry
+
+    replace_with_retry(tmp, path)
     if not isinstance(config.raw.get("remote"), dict):
         config.raw["remote"] = {}
     config.raw["remote"]["consent"] = True
