@@ -1,0 +1,8 @@
+{
+  "note": "Third-party source vendored into wukala/vendor so the old build runs with no install step. Each entry is the upstream project, its license, and where the license text sits in this tree.",
+  "vendored": [
+    {"name": "django", "upstream": "https://github.com/django/django", "version": "5.2.19", "license": "BSD-3-Clause", "license_file": "django/LICENSE", "python_license_file": "django/LICENSE.python"},
+    {"name": "sqlparse", "upstream": "https://github.com/andialbrecht/sqlparse", "version": "0.6.1", "license": "BSD-3-Clause", "license_file": "sqlparse/LICENSE", "authors_file": "sqlparse/AUTHORS"},
+    {"name": "asgiref", "upstream": "https://github.com/django/asgiref", "version": "3.12.1", "license": "BSD-3-Clause", "license_file": "asgiref/LICENSE"}
+  ]
+}

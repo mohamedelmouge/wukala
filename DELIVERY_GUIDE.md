@@ -94,7 +94,7 @@ python3 -m wukala.dj.manage createsuperuser
    بس على شبكة بيت موثوقة كلها، مش شبكة مشتركة ولا عامة. وبعدين غيّر العنوان
    في `wukala.config.json` لعنوان الجهاز على الشبكة:
    ```json
-   "endpoint": { "base_url": "http://192.168.1.50:11434/v1" }
+   "endpoint": { "base_url": "http://127.0.0.1:11434/v1" }
    ```
 
 3. اتأكد إن كل حاجة سليمة:
