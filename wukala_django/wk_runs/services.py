@@ -86,6 +86,18 @@ def start_run_background(
                     run=target, message=f"وقفت التشغيلة بخطأ غير متوقع: {str(exc)[:200]}"
                 )
         finally:
+            close_old_connections()
+            # webhook notifications: fired here, where the original fired them
+            # (after the run thread ends, for both start and resume), and never
+            # allowed to break the run
+            try:
+                from wk_core.notify import notify_run_finished
+
+                finished = Run.objects.filter(run_id=run_id).first()
+                if finished is not None:
+                    notify_run_finished(pipe.config, finished)
+            except Exception:  # noqa: BLE001 - a webhook is never the run's problem
+                pass
             # the queue used to be advanced from a callback inside this thread
             # in the original; without the hook a queued item never learns that
             # its run finished unless something calls the tick

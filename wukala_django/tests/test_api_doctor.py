@@ -113,7 +113,11 @@ def test_onboarding_with_no_config_file_and_no_server(boss_client, db, settings,
 
 def test_config_view_shape_and_read_only(boss_client, db, demo):
     data = boss_client.get("/api/config").json()
-    assert set(data) == {"models", "roles", "endpoint", "pipeline_readonly", "path"}
+    # notifications joined the payload with the webhook port (batch 38); it is
+    # reported, never writable
+    assert set(data) == {
+        "models", "roles", "endpoint", "pipeline_readonly", "notifications", "path",
+    }
     assert set(data["pipeline_readonly"]) == {"run_tests", "test_runner", "dev_count"}
     assert data["endpoint"]["base_url"]
     # a web form must never be able to change how code gets executed

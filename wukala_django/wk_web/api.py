@@ -885,6 +885,13 @@ def config_view(request):
                 "test_runner": pipe.get("test_runner", "none"),
                 "dev_count": int_setting(pipe, "dev_count", 1, minimum=1),
             },
+            "notifications": {
+                "webhook_url": str((raw.get("notifications") or {}).get("webhook_url") or ""),
+                "webhook_events": list(
+                    (raw.get("notifications") or {}).get("webhook_events")
+                    or ["done", "failed"]
+                ),
+            },
             "path": str(getattr(cfg, "path", "") or ""),
         }
     )

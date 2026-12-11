@@ -1160,14 +1160,45 @@ named gap, and its own tests define the behaviour. Done that way - ported from
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
+### Batch 38 - webhook notifications, and the suite split in two
+
+- [x] `wk_core/notify.py` (ported from `wukala/notify.py`): `valid_webhook_url`
+      (http/https only), `build_payload` (event, run, idea, client, status,
+      tokens summed over the stages, finished_at), `fire_webhook`, and
+      `notify_run_finished` with the event filter, the configurable timeout,
+      and delivery on a daemon thread whose every error is swallowed
+- [x] fired from the one place the original fired it: after the run's thread
+      ends in `wk_runs/services.py`, which covers a fresh run, a resume, and the
+      crash path - never from inside the pipeline, so a dead endpoint can never
+      touch a run
+- [x] `/api/config` reports the `notifications` block (`webhook_url`,
+      `webhook_events`) next to the pipeline's read-only view
+- [x] `tests/test_webhooks.py` (6): the URL rules, the payload shape, a real
+      receiver getting exactly one POST with the run's own status, the event
+      filter sending nothing for an unsubscribed state, a dead endpoint leaving
+      the run unharmed, and the config view exposing the block
+- [x] one translation, and it is the security rule rather than a shortcut: the
+      original's `/api/config` accepted a POST that wrote the notifications
+      block. This build's config endpoint is read-only for every field, so the
+      ported test asserts the block appears on GET and that a write gets 405.
+      Whether notifications should be writable from the web is the user's
+      decision, not something this port takes on its own
+- [x] the suite is split before it breaks: `python3 run_tests.py` runs the same
+      tests as two pytest commands (alphabetical halves, 278 and 326 tests, 39s
+      and 44s) and reports the total, so no single command is near the
+      120-second wall any more
+- [x] counting note: 604 passed across the two slices (was 598)
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
 ## What is still not ported - the countable end
 
 Asked for so parity has an end rather than a moving target. Counted against the
 original at `~/wukala` (branch master, 645 tests).
 
-Modules in `wukala/` with no counterpart here (1 of 31):
-- `notify.py` - webhook notifications when a run reaches a final state
-  (`test_webhooks.py`, 6 tests). Nothing else is missing at module level:
+Modules in `wukala/` with no counterpart here (0 of 31 as of batch 38):
+- nothing. `notify.py` - webhook notifications when a run reaches a final state
+  - was the last one and is ported. Everything else has a counterpart:
   a11y, audit, bench, cleanup, cli, codemap, config, digest, direct, initwiz,
   llm, market, ops, parse, pipeline, remote, roles, runmem, scholar, search,
   setupenv, smoke, speed, stacks, staticgate, validate, verifq, web and state
@@ -1178,11 +1209,11 @@ CLI words still in the dispatcher's NOT_YET table (2):
   `wk_runs/digest.py`, and the `/api/search` and `/api/digest` routes); what is
   missing is the terminal command in front of them.
 
-Original test files with no counterpart (10 files, 107 tests):
+Original test files with no counterpart (9 files, 101 tests):
 - `test_onboarding.py` (3), `test_web.py` (19), `test_pipeline.py` (37),
   `test_remote.py` (12), `test_testrunner.py` (10), `test_security_review.py`
   (7), `test_framework_maps.py` (8), `test_client_templates.py` (3),
-  `test_webhooks.py` (6), `test_subscribe.py` (2).
+  `test_subscribe.py` (2).
   `test_pipeline.py` is the soft one: 16 of its 37 test names appear verbatim
   in the engine and gate tests, and the rest are behaviour its own gates cover,
   so it needs a pass rather than a port.
@@ -1195,11 +1226,11 @@ Original test files with no counterpart (10 files, 107 tests):
   app, which this project replaces rather than ports.
 
 Features rather than tests:
-- webhook notifications (the `notify.py` gap above).
 - page-level parity is not itemised because the original UI is one bundled
   React app (`wukala/static/app.js`) with no separate routes; the artifacts
   behind its screens - memory card, market/competitors, digest - are ported.
 
-So: 1 module, 2 terminal commands, and 10 test files (107 tests) stand between
+So: 0 modules, 2 terminal commands, and 9 test files (101 tests) stand between
 here and parity, and the real-model path is unproven until the NVIDIA key comes
-back.
+back. The two commands go first, as the parent asked: a feature with no command
+in front of it is not parity for a user who works from the CLI.
