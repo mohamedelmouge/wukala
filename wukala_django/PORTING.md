@@ -1178,14 +1178,17 @@ CLI words still in the dispatcher's NOT_YET table (2):
   `wk_runs/digest.py`, and the `/api/search` and `/api/digest` routes); what is
   missing is the terminal command in front of them.
 
-Original test files with no counterpart (12):
+Original test files with no counterpart (10 files, 107 tests):
 - `test_onboarding.py` (3), `test_web.py` (19), `test_pipeline.py` (37),
   `test_remote.py` (12), `test_testrunner.py` (10), `test_security_review.py`
   (7), `test_framework_maps.py` (8), `test_client_templates.py` (3),
-  `test_webhooks.py` (6), `test_subscribe.py` (2), plus `test_doctor.py` (2) and
-  `test_setup_direct.py`'s sibling `test_direct.py` are now done, and
-  `test_pipeline.py`'s behaviour is spread across the engine tests (16 of its
-  37 test names appear verbatim; the rest are covered by gates' own files).
+  `test_webhooks.py` (6), `test_subscribe.py` (2).
+  `test_pipeline.py` is the soft one: 16 of its 37 test names appear verbatim
+  in the engine and gate tests, and the rest are behaviour its own gates cover,
+  so it needs a pass rather than a port.
+  Covered elsewhere, not missing: `test_doctor.py`'s two `/api/doctor`
+  assertions live in `test_api_doctor.py` (same payload keys, same schedule
+  count).
   Out of scope on purpose: `test_dj_runsdb.py` (58), `test_django_company.py`
   (5), `test_django_insights.py` (4), `test_django_runs.py` (8) and
   `test_django_skeleton.py` (3) test the old repo's own experimental Django
@@ -1197,5 +1200,6 @@ Features rather than tests:
   React app (`wukala/static/app.js`) with no separate routes; the artifacts
   behind its screens - memory card, market/competitors, digest - are ported.
 
-So: 1 module, 2 terminal commands, and 12 test files stand between here and
-parity, and the real-model path is unproven until the NVIDIA key comes back.
+So: 1 module, 2 terminal commands, and 10 test files (107 tests) stand between
+here and parity, and the real-model path is unproven until the NVIDIA key comes
+back.
