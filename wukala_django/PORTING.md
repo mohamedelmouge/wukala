@@ -1298,6 +1298,39 @@ Auth (areas Password, Login, Session):
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
+### Batch 42 - onboarding, client templates, and the remote provider's guarantees
+
+Three more original test files. All three were already implemented, so this
+batch is the port itself and the proof that the behaviour held.
+
+- [x] `tests/test_onboarding_clients.py` (6): `test_onboarding.py` - the
+      six-step checklist in demo mode (endpoint and model pass without Ollama),
+      the same checklist after the config file, a client and a finished run
+      exist (all done, done_count == total), and the openai branch with a closed
+      port failing the endpoint and model steps with the Ollama hint - plus
+      `test_client_templates.py`: templates trimmed and empties dropped, kept
+      when an edit omits them, cleared by an explicit empty list, capped at
+      twelve of 300 characters, and a non-list value resetting to empty
+- [x] `tests/test_remote_consent.py` (12): `test_remote.py` - the key read only
+      from the environment and never stored, plain http refused off the machine
+      but allowed on loopback, routing by the `remote:` prefix with consent,
+      a config with no remote section staying a plain local client, doctor
+      warning about cost and privacy and flagging a literal key without echoing
+      it, a remote call blocked without consent, the consent phrase having to
+      match exactly, setup never pulling a `remote:` model, a BOM-prefixed
+      config and a `"remote": null` section both surviving `enable`, and doctor
+      not resolving a remote role's model against the local machine
+- [x] one translation, marked in the file: the original's
+      `test_ui_api_cannot_switch_a_role_to_remote` asserted that the ops config
+      write refused a role moving to `remote:`. Here the config API is
+      read-only apart from the notification webhook, which is the stricter
+      version of the same rule; the ported test points at
+      `test_other_config_keys_stay_unwritable`, which proves it
+- [x] counting note: 654 passed across the two slices (was 636); slice 1 295 in
+      32s, slice 2 359 in 46s
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
 ## What is still not ported - the countable end
 
 Asked for so parity has an end rather than a moving target. Counted against the
@@ -1315,10 +1348,9 @@ CLI words still in the dispatcher's NOT_YET table (0 as of batch 40):
 - nothing. `search` and `digest` are real commands now, and `roles` and
   `remote-enable` forward to the commands that do their work.
 
-Original test files with no counterpart (9 files, 101 tests):
-- `test_onboarding.py` (3), `test_web.py` (19), `test_pipeline.py` (37),
-  `test_remote.py` (12), `test_testrunner.py` (10), `test_security_review.py`
-  (7), `test_framework_maps.py` (8), `test_client_templates.py` (3),
+Original test files with no counterpart (6 files, 83 tests):
+- `test_web.py` (19), `test_pipeline.py` (37), `test_testrunner.py` (10),
+  `test_security_review.py` (7), `test_framework_maps.py` (8),
   `test_subscribe.py` (2).
   `test_pipeline.py` is the soft one: 16 of its 37 test names appear verbatim
   in the engine and gate tests, and the rest are behaviour its own gates cover,
@@ -1336,6 +1368,6 @@ Features rather than tests:
   React app (`wukala/static/app.js`) with no separate routes; the artifacts
   behind its screens - memory card, market/competitors, digest - are ported.
 
-So: 0 modules, 0 terminal commands, and 9 test files (101 tests) stand between
+So: 0 modules, 0 terminal commands, and 6 test files (83 tests) stand between
 here and parity, and the real-model path is unproven until the NVIDIA key comes
 back.
