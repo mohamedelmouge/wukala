@@ -69,3 +69,35 @@ python3 manage.py wukala_provider list
   البيئة المطلوب.
 - لو الموديل فشل والروت عنده موديل احتياطي، التشغيلة بتكمل بالاحتياطي
   وبتكتب في سجل النشاط إن الأساسي فشل (مفيش تبديل صامت).
+
+## البروفايل السريع (smoke --fast)
+
+`wukala_smoke --fast` بيطفي الإضافات اللي بتاكل نداءات زيادة، وكل مفتاح هنا لازم
+يبقى مكتوب في الدليل ده وفي `wk_runs/smoke.py` في نفس الوقت:
+
+```json
+{
+  "pipeline": {
+    "design_debate": false,
+    "review_verification": false,
+    "verdict_votes": 1,
+    "self_refine": false,
+    "file_expansion": false,
+    "task_decomposition": false,
+    "memory_cards": false,
+    "targeted_verification": false,
+    "traceability": false,
+    "dependency_check": false,
+    "interface_grounding": false,
+    "readme_check": false,
+    "security_steering": false
+  }
+}
+```
+
+كل مفتاح بيتشال عشان يوفر نداءات موديل: `design_debate` (٥ نداءات معمار →
+١)، `review_verification` (CoVe)، `verdict_votes` (٣ أصوات → ١)،
+`self_refine` (٢ نداءات مطور)، `file_expansion` (لحد ٦)،
+`task_decomposition` (١)، `memory_cards` (١)، `targeted_verification` (١–٢)،
+`traceability`، `dependency_check`، `interface_grounding`، `readme_check`،
+`security_steering`.

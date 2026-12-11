@@ -50,3 +50,13 @@ class Command(BaseCommand):
             self.stdout.write(
                 "warning: configured model not pulled yet for roles: " + ", ".join(missing)
             )
+        from wk_core.speed import advice_ar, classify, fetch_ps
+
+        try:
+            for line in advice_ar(classify(fetch_ps(config.base_url))):
+                self.stdout.write("GPU: " + line)
+        except Exception:
+            # a server that is not Ollama still gets an answer, not a traceback
+            self.stdout.write(
+                "GPU: مقدرتش أقرا /api/ps (مش Ollama؟). شغّل `ollama ps` وبص على عمود PROCESSOR."
+            )

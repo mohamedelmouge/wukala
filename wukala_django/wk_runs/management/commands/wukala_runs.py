@@ -53,9 +53,22 @@ class Command(BaseCommand):
             qs = qs.filter(archived=False)
         if opts["status"]:
             qs = qs.filter(status=opts["status"])
+        rows = list(qs)
         if opts["q"]:
-            qs = qs.filter(idea__icontains=opts["q"])
-        rows = list(qs[: opts["limit"]])
+            # the original searched the idea and the note together; the note
+            # lives in the run folder (note.txt), not in a column
+            q = opts["q"].lower()
+
+            def matches(run) -> bool:
+                note = ""
+                try:
+                    note = (run.dir / "note.txt").read_text(encoding="utf-8").lower()
+                except OSError:
+                    pass
+                return q in str(run.idea or "").lower() or q in note
+
+            rows = [r for r in rows if matches(r)]
+        rows = rows[: opts["limit"]]
         if not rows:
             self.stdout.write("مفيش تشغيلات.")
             return

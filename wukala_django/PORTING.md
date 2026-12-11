@@ -995,8 +995,56 @@ and the ported tests found all three.
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
-Next up: the remaining original test files have no counterpart yet - web,
-search, stats, doctor, onboarding, packaging, pipeline, cli, direct, remote,
-speed, setupenv, init, memory page, competitors. The memory page and
+### Batch 34 - the entry point, stats, and the doctor's missing GPU advice
+
+Five more original files, and the port closed two gaps that were written down
+here as "not ported yet": the GPU advice and `stats`.
+
+- [x] `wk_core/speed.py` (ported verbatim from `wukala/speed.py`): `classify`
+      (gpu / partial / cpu from `size` vs `size_vram`), `advice_ar` in the
+      original's Arabic, `fetch_ps` against Ollama's `/api/ps`, and
+      `normalize_base`, which used to live in the setup wizard
+- [x] `wukala_doctor` now prints the GPU lines after the model list, exactly as
+      `python3 -m wukala doctor` did: `GPU: <advice>` per loaded model, and the
+      original's Arabic fallback line when `/api/ps` cannot be read (a server
+      that is not Ollama gets an answer, not a traceback)
+- [x] `wukala_stats` (new command): the original's four lines -
+      `total runs: N (done a, failed b, running c, canceled d)`,
+      `success rate: P%`, `total tokens: T`, `avg run duration: Ss` - counted
+      from the Run and Stage rows, archived runs included, `--archived` for
+      just those. It is wired into the `wukala` dispatcher and removed from the
+      NOT_YET table, so `manage.py wukala stats` now reaches it
+- [x] `wukala_runs --q` searched only the idea. The original searched the idea
+      and the note together, so a note-only match listed nothing. The filter
+      now reads `note.txt` the same way (this is the bug the ported test caught)
+- [x] `wukala_serve` takes the original's two flags: `--django` is accepted as
+      the default it already is, and `--legacy` names the stdlib server as the
+      reference that is not shipped instead of failing with an argparse error
+- [x] `README.md` gained the fast-profile block: every key in `smoke.FAST_FLAGS`
+      with what it saves, so the budget doc and the code cannot drift apart
+- [x] `tests/test_cli_commands.py` (15): `test_cli.py` (list with `--status`
+      and `--q` including the note, the stats lines, the entry point reaching
+      stats, bench against a dead server giving the Arabic message and the
+      doctor hint, doctor's GPU lines, doctor surviving a failed speed probe),
+      `test_serve_default.py` (3, see the translation below), `test_speed.py`
+      (2, verbatim), `test_packaging.py` (2, see below), `test_budget_doc.py`
+      (2, on README.md)
+- [x] translations, each marked in the file: `serve` had two servers to pick
+      between and this build ships one, so `--legacy` is named as missing;
+      packaging tested pyproject's console script and this build's entry point
+      is `manage.py` (the test runs `manage.py wukala help` as a subprocess);
+      the blocked-llama.dll test had no direct-GGUF branch to block here, so
+      the same rule - a probe that fails says so in Arabic and does not crash
+      doctor - is asserted on `/api/ps`
+- [x] patch discipline: with the GPU block removed the two doctor tests fail,
+      with `wukala_stats` moved away the two stats tests fail, with the old
+      `--q` filter back the list test fails; each file was restored and
+      compared byte for byte afterwards
+- [x] counting note: 548 passed in one run (was 533)
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
+Next up: web, search, doctor's remaining branches, onboarding, pipeline, direct,
+remote, setupenv, init, memory page, competitors. The memory page and
 competitors are features rather than tests. The real-model path stays untouched
 until the NVIDIA key comes back.
