@@ -1071,7 +1071,46 @@ here as "not ported yet": the GPU advice and `stats`.
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
-Next up: web, doctor's remaining branches, onboarding, pipeline, direct, remote,
-setupenv, init, memory page, competitors. The memory page and competitors are
-features rather than tests. The real-model path stays untouched until the
-NVIDIA key comes back.
+### Batch 36 - first-run setup: init and setup are real commands now
+
+`init` and `setup` were both in the dispatcher's NOT_YET table. They are ported,
+so `manage.py wukala init` and `manage.py wukala setup` now do the work.
+
+- [x] `wk_core/initwiz.py` (ported verbatim): `probe_ollama` against `/api/tags`,
+      `build_config` with the same safe defaults (`run_tests` false,
+      `test_runner` none, `allow_host_execution` false), `write_config` through
+      a temp file and a rename so a failed `--force` cannot truncate a working
+      config, and `run_init` with the single-model autopick, the menu, the
+      "not a number" answer instead of a traceback, and the `--force` refusal
+- [x] `normalize_base` moved to `initwiz` and `speed` imports it, which is where
+      the original kept it; the copy batch 34 left in `speed` is gone
+- [x] `wk_core/setupenv.py` (ported): `pip_command`, `configured_models`
+      (default + per-role + fallbacks, `remote:` names skipped), and `run_setup`
+      with the Arabic status per step, the failure tail, and the ask before a
+      multi-GB pull
+- [x] `wukala_init` and `wukala_setup` management commands, wired into the
+      dispatcher; `digest` is now the NOT_YET example the old test used, and
+      that test was updated to name it
+- [x] one deliberate difference, stated in `setupenv.py` and in the batch notes:
+      the direct-GGUF backend (llama-cpp-python) is not ported, so `setup` does
+      not install it. The step says so and Ollama carries on. Installing a
+      package nothing uses would be worse than the gap
+- [x] `tests/test_setup_wizard.py` (23): `test_init.py` (11 - normalize, probe
+      with a stub Ollama, the unreachable probe, the safe defaults, the
+      overwrite refusal and `--force`, the written config loading, the end to
+      end run, the single-model autopick, a non-number menu answer, the menu
+      pick, and the temp-file guard), `test_setupenv.py` (8 - requirements,
+      configured models, pip then pull, Ollama missing, a failed pull reported
+      not raised, and the three confirm paths), plus the unported-direct step
+      and both commands reached through the entry point
+- [x] the original's `test_run_setup_reports_failure_without_raising` asserts
+      the warning marker in the line; this build prints ❌ for a failed pull and
+      ⚠️ only for the summary, so the test asserts the ❌ line. The behaviour
+      (never raise, report in Arabic) is unchanged
+- [x] counting note: 583 passed in one run (was 560), 95 seconds
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
+Next up: onboarding, web, pipeline, direct, remote, webhooks, memory page,
+competitors. The memory page and competitors are features rather than tests. The
+real-model path stays untouched until the NVIDIA key comes back.

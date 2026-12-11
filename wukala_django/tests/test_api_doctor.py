@@ -158,9 +158,10 @@ def test_wukala_unknown_and_not_yet_commands():
     with pytest.raises(CommandError) as unknown:
         call_command("wukala", "nonsense", stdout=StringIO())
     assert "مش معروف" in str(unknown.value)
+    # `setup` and `init` are real commands now; digest is still parked
     with pytest.raises(CommandError) as not_yet:
-        call_command("wukala", "setup", stdout=StringIO())
-    assert "setup" in str(not_yet.value)
+        call_command("wukala", "digest", stdout=StringIO())
+    assert "digest" in str(not_yet.value)
 
 
 def test_wukala_without_a_command_lists_them():

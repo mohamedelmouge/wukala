@@ -36,14 +36,14 @@ COMMANDS = {
     "archive": "wukala_archive",
     "export": "wukala_export",
     "stats": "wukala_stats",
+    "init": "wukala_init",
+    "setup": "wukala_setup",
 }
 
 # what the original CLI had and this build does not carry yet
 NOT_YET = {
     "search": "البحث شغال في الـ API (GET /api/search) — أمر الترمينال لسه",
     "digest": "الملخص شغال من الـ API (GET /api/digest) — أمر الترمينال لسه",
-    "init": "الكونفيج بيتكتب بأيدينا دلوقتي — معالج الإعداد لسه ما اتنقلش",
-    "setup": "تنزيل المكتبات والموديلات لسه ما اتنقلش",
     "roles": "شوف الموديلات بالأمر: python3 manage.py wukala provider list",
     "remote-enable": "موافقة الـ API البعيد لسه ما اتنقلتش",
 }

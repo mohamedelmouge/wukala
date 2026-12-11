@@ -13,16 +13,7 @@ import urllib.request
 from typing import Dict, List
 
 
-def normalize_base(url: str) -> str:
-    """Root URL of the Ollama server, without a trailing /v1 or slash.
-
-    Lives here because the setup wizard it came from (initwiz) is not ported
-    yet; doctor needs it to reach /api/ps from the OpenAI-style base URL.
-    """
-    url = (url or "").strip().rstrip("/")
-    if url.endswith("/v1"):
-        url = url[:-3]
-    return url
+from .initwiz import normalize_base  # same helper the original imported
 
 
 def fetch_ps(base_url: str, timeout: float = 3.0) -> List[dict]:
