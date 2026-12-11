@@ -128,6 +128,17 @@ def main(argv=None) -> int:
     p_rules.add_argument("--for", dest="idea", metavar="IDEA", help="show the block the pipeline would inject for this idea")
     p_rules.add_argument("--stack", default="", help="django | flask | fastapi | node | ... (adds stack notes)")
     p_rules.add_argument("--stage", default="build", choices=["design", "build", "review", "qa"])
+    p_rules.add_argument(
+        "--vendored",
+        action="store_true",
+        help="the vendored front-end skills and the tools that are not rules (M164)",
+    )
+    p_rules.add_argument(
+        "--budget",
+        type=int,
+        default=None,
+        help="max characters of vendored text in the block (default 6000)",
+    )
     sub.add_parser("remote-enable", help="show the third-party/cost warning and record explicit consent for the remote API")
     p_smoke = sub.add_parser(
         "smoke", help="real end-to-end check on YOUR model server: one tiny idea, full pipeline, per-stage timings"
@@ -453,8 +464,22 @@ def main(argv=None) -> int:
         if args.map:
             print(rules.map_text())
             return 0
+        if args.vendored:
+            from .rules import vendored
+
+            print(vendored.index_text())
+            problems = vendored.verify()
+            if problems:
+                print(
+                    "\nمشاكل في المحتوى المستعار:\n- " + "\n- ".join(problems),
+                    file=sys.stderr,
+                )
+                return 1
+            return 0
         if args.idea:
-            block = rules.block_for(args.stack, args.idea, args.stage)
+            block = rules.block_for(
+                args.stack, args.idea, args.stage, vendor_budget=args.budget
+            )
             if not block:
                 print("الفكرة دي مفيهاش أجزاء متغطية بالقواعد، فمفيش قواعد بتتحمّل.", file=sys.stderr)
                 return 0

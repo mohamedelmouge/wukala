@@ -17,7 +17,9 @@ from __future__ import annotations
 import functools
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
+
+from .vendored import COPY_TRIGGERS, EXTRACT_TRIGGERS, UI_TRIGGERS
 
 
 @dataclass(frozen=True)
@@ -470,6 +472,77 @@ RULES: Tuple[Rule, ...] = (
         "exporting a large dataset streams or pages while memory stays flat",
         ("build", "review"),
     ),
+    Rule(
+        "motion.pattern.reference", "Motion",
+        "An interaction that needs motion (tap, drag, typing, loading, a "
+        "transition) follows a known-good live example, and the build says "
+        "which pattern it follows.",
+        "an invented interaction hides what it does and what it is waiting for, "
+        "so people use it wrong and read a slow screen as a stuck app",
+        "the build log names the pattern behind each animated interaction, and "
+        "the interaction behaves like that pattern",
+        ("design", "build", "review"),
+    ),
+    Rule(
+        "license.example.own", "Licensing",
+        "Code, a component, an example or an asset taken from a third party "
+        "keeps its own license: a project-wide license (MIT and the like) "
+        "covers that project's own code only, never what it copied in.",
+        "shipping a copied component under a license it was never released "
+        "under is a claim the project cannot make",
+        "the credits name each third-party source with its license, and every "
+        "one of them is compatible with the project's license",
+        ("build", "review"),
+    ),
+    Rule(
+        "license.check_before_copy", "Licensing",
+        "Before copying a snippet, a component, an icon, a font, an image or "
+        "an example, read the source's license and its credits; if the license "
+        "does not allow the use, do not copy it.",
+        "a gallery or a library whose own code is permissive often ships "
+        "examples and assets that are not, and the license gets read after the "
+        "code is already in the build",
+        "each copied item has its license recorded next to it, and anything "
+        "not permitted was written for this project instead",
+        ("build", "review"),
+    ),
+    Rule(
+        "license.attribution.kept", "Licensing",
+        "When a license asks for attribution (MIT, Apache NOTICE, CC-BY), the "
+        "deliverable keeps the notice and the credit.",
+        "dropping the notice breaks the license the project relies on, and the "
+        "notice is the one part of a license that is meant to be visible",
+        "the README or a CREDITS file names each source, its license and its link",
+        ("build", "review"),
+    ),
+    Rule(
+        "delivery.protection.opt_in", "Delivery protection",
+        "Protecting a delivered build against automated reverse engineering "
+        "(BLA: decoy code, opaque predicates, honey source maps) changes what "
+        "the client receives: decoys make the delivered app harder for the "
+        "client's own team to read, maintain and debug, and hardened code runs "
+        "extra work on every call. So it is offered and never assumed: it runs "
+        "on one named delivery only after the client's owner says yes for that "
+        "delivery, and never on wukala's own repository.",
+        "the delivered app gets harder for the client's own team to read, "
+        "maintain and debug, and they never asked for that",
+        "the delivery notes say who approved it and for which delivery, and no "
+        "other delivery or repository was touched",
+        ("review", "qa"),
+    ),
+    Rule(
+        "delivery.protection.verify_before_ship", "Delivery protection",
+        "Before a protected build is delivered, run `bla verify <protected> "
+        "<original>` and the project's own test suite against the promoted "
+        "build, and record the artifact size, the intensity and the startup "
+        "cost before and after.",
+        "hardened functions run extra code on every call and the artifact can "
+        "grow many times over, so an unverified build ships slower, bigger, or "
+        "broken",
+        "the delivery notes carry the verify result, the test run and the "
+        "size/time delta, and `bla harden . --restore` puts the originals back",
+        ("qa",),
+    ),
 )
 
 AUTH_RE = re.compile(
@@ -545,6 +618,42 @@ PARTS: Tuple[Part, ...] = (
         "reports.exports", "Reports", "reports and exports", "التقارير",
         r"(?i)report|analytics|export|تقرير|تقارير|إحصائ|احصائ",
     ),
+    Part(
+        "ui.motion", "Motion", "UI motion and interactions", "حركات الواجهة والتفاعل",
+        r"(?i)animat|motion|transition|micro.?interaction|\btap\b|swipe|\bdrag\b|"
+        r"skeleton|loading state|حرك|أنيميشن|انيميشن|انتقال|تفاعل|سحب",
+        also=("Licensing",),
+    ),
+    Part(
+        "ui.frontend", "Frontend", "the front end", "الواجهة الأمامية",
+        UI_TRIGGERS,
+    ),
+    Part(
+        "marketing.copy", "Marketing copy", "the landing copy", "نصوص صفحة الهبوط",
+        COPY_TRIGGERS,
+    ),
+    Part(
+        "design.extract", "Design extraction", "extracting a live site's design",
+        "استخراج تصميم موقع موجود",
+        EXTRACT_TRIGGERS,
+    ),
+    Part(
+        "delivery.protection", "Delivery protection", "protecting a build",
+        "حماية البيلد المسلّم",
+        r"(?i)obfuscat|anti.?reverse|reverse.?engineer|code protection|"
+        r"protect (?:the|my|our) (?:code|build|app|binary)|tamper.?proof|"
+        r"activation key|product key|hardening|"
+        r"حماية (?:ال)?كود|تشفير الكود|منع (?:ال)?نسخ|محمي(?:ة)? من النسخ|"
+        r"مفتاح تنشيط|إخفاء الكود|"
+        r"هندسة عكسية",
+    ),
+    Part(
+        "assets.third_party", "Licensing", "third-party code and assets",
+        "كود وأصول خارجية",
+        r"(?i)copy|copied|snippet|template|boilerplate|ui kit|\blibrary\b|\bicon|\bfont|"
+        r"stock (?:photo|image)|open.?source|licen[cs]e|credits|"
+        r"نسخ|كوبي|قالب|مكتبة|أيقون|خطوط|مفتوح المصدر|رخصة|ترخيص",
+    ),
 )
 
 PART_INDEX: Dict[str, Part] = {p.id: p for p in PARTS}
@@ -585,8 +694,18 @@ def map_text() -> str:
     for part in PARTS:
         ids = [r.id for r in RULES if r.area == part.area]
         how = "always" if part.always else part.triggers
-        lines.append(f"- {part.id} ({part.title_ar}): {', '.join(ids)}")
+        lines.append(
+            f"- {part.id} [{part.area}] ({part.title_ar}): {', '.join(ids) or '-'}"
+        )
         lines.append(f"  when: {how}")
+    from .vendored import REGISTRY
+
+    if REGISTRY:
+        lines.append("")
+        lines.append("vendored skills: area -> skills (verbatim, upstream text)")
+        for area in dict.fromkeys(v.area for v in REGISTRY):
+            ids = [v.id for v in REGISTRY if v.area == area]
+            lines.append(f"- {area}: {', '.join(ids)}")
     return "\n".join(lines)
 
 _HEADER = {
@@ -640,26 +759,51 @@ def _line(rule: Rule, stack: str, with_why: bool) -> str:
     return out
 
 
+def _vendored_block(stage: str, parts: List[Part], budget: Optional[int]) -> str:
+    """The vendored front-end skills for this stage, or "" when none apply.
+
+    A broken SOURCES.json or a missing file is reported in the prompt, never
+    dropped: a rule that vanishes silently is worse than a loud one (M164)."""
+    from .vendored import DEFAULT_BUDGET, block_for as vendor_block
+
+    areas = [p.area for p in parts]
+    try:
+        return vendor_block(
+            stage, areas, budget=DEFAULT_BUDGET if budget is None else budget
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        return f"VENDORED SKILLS: المحتوى المستعار مش متحمّل ({exc})"
+
+
 @functools.lru_cache(maxsize=256)
 def block_for(
-    stack: str, idea: str, stage: str, with_why: bool = False, extra: str = ""
+    stack: str,
+    idea: str,
+    stage: str,
+    with_why: bool = False,
+    extra: str = "",
+    vendor_budget: Optional[int] = None,
 ) -> str:
     """The rules message for a pipeline stage, or "" when the idea has no
-    accounts. Only the parts the idea names are loaded (see PARTS), so a
-    login-only project does not pay for the reset and roles rules."""
+    parts at all. Only the parts the idea names are loaded (see PARTS), so a
+    login-only project does not pay for the reset and roles rules. The
+    front-end parts also load the vendored skills for their area (M164)."""
     if stage not in _HEADER:
         return ""
     parts = parts_for((idea or "") + "\n" + (extra or ""))
     if not parts:
         return ""
     rules = rules_for(parts, stage)
-    if not rules:
+    vendored = _vendored_block(stage, parts, vendor_budget)
+    if not rules and not vendored:
         return ""
     lines: List[str] = [_HEADER[stage]]
     lines.append(
         "Loaded for: " + ", ".join(p.title for p in parts) + "."
     )
-    if stack and stack not in ("", "python") and not any(stack in r.notes for r in RULES):
+    if rules and stack and stack not in ("", "python") and not any(
+        stack in r.notes for r in RULES
+    ):
         lines.append(
             f"(No stack-specific notes for {stack} yet: follow the rules with that "
             "framework's own auth primitives, and say in the design which primitive "
@@ -672,6 +816,9 @@ def block_for(
             lines.append("")
             lines.append(current + ":")
         lines.append(_line(rule, stack, with_why))
+    if vendored:
+        lines.append("")
+        lines.append(vendored)
     return "\n".join(lines).strip()
 
 

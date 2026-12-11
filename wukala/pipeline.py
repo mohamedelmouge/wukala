@@ -3652,7 +3652,14 @@ class Pipeline:
             # the stage the team is in - requirements, never code to copy
             from .rules import block_for as _rules_block
 
-            block = _rules_block(state.stack or "", state.idea, stage)
+            # M164: how much vendored front-end skill text one stage may
+            # carry. Default 6000 chars; "rules": {"vendor_budget": N} in the
+            # config raises it for a bigger model (0 = none).
+            rules_cfg = self.config.raw.get("rules")
+            budget = rules_cfg.get("vendor_budget") if isinstance(rules_cfg, dict) else None
+            block = _rules_block(
+                state.stack or "", state.idea, stage, vendor_budget=budget
+            )
             if block:
                 messages.append({"role": "user", "content": block})
                 self._activity(

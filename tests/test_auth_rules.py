@@ -26,15 +26,21 @@ def test_every_rule_is_complete_and_unique():
 
 def test_map_covers_every_area_and_every_rule():
     mapped = {p.area for p in rules.PARTS}
-    assert mapped == set(rules.AREAS)
+    # every area with rules has a part; a part may also carry only vendored
+    # skills (M164: Frontend, Marketing copy, Design extraction)
+    assert set(rules.AREAS) <= mapped
     for rule in rules.RULES:
         assert any(p.area == rule.area for p in rules.PARTS), rule.id
 
 
-def test_idea_without_accounts_loads_nothing():
+def test_idea_without_accounts_loads_no_auth_rules():
     assert rules.block_for("django", "تطبيق لتتبع المصاريف اليومية", "build") == ""
-    assert rules.block_for("node", "a landing page for a bakery", "design") == ""
-    assert rules.parts_for("a landing page") == []
+    # M164: a landing page is a front-end part now, so it loads the vendored
+    # design skills - but never an auth rule.
+    bakery = rules.block_for("node", "a landing page for a bakery", "design")
+    assert "VENDORED SKILLS" in bakery
+    assert not any(p.id.startswith("accounts.") for p in rules.parts_for("a landing page"))
+    assert "Password:" not in bakery and "Session:" not in bakery
 
 
 def test_map_loads_only_the_parts_the_idea_names():
