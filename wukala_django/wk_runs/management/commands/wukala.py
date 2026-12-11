@@ -38,15 +38,14 @@ COMMANDS = {
     "stats": "wukala_stats",
     "init": "wukala_init",
     "setup": "wukala_setup",
+    "search": "wukala_search",
+    "digest": "wukala_digest",
+    "remote-enable": "wukala_provider",
+    "roles": "wukala_roles",
 }
 
 # what the original CLI had and this build does not carry yet
-NOT_YET = {
-    "search": "البحث شغال في الـ API (GET /api/search) — أمر الترمينال لسه",
-    "digest": "الملخص شغال من الـ API (GET /api/digest) — أمر الترمينال لسه",
-    "roles": "شوف الموديلات بالأمر: python3 manage.py wukala provider list",
-    "remote-enable": "موافقة الـ API البعيد لسه ما اتنقلتش",
-}
+NOT_YET: dict = {}
 
 
 class Command(BaseCommand):
@@ -73,6 +72,10 @@ class Command(BaseCommand):
         if sub == "show":
             # the original's `show <id>` is the list command's --show
             rest = ["--show"] + rest
+        elif sub == "remote-enable":
+            # the original's consent prompt for the third-party API; here the
+            # same warning and consent live behind `wukala provider enable`
+            rest = ["enable"] + rest
         # hand the inner command our own streams, so output and errors land
         # where the caller pointed them
         call_command(target, *rest, stdout=self.stdout, stderr=self.stderr)

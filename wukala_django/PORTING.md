@@ -1229,6 +1229,34 @@ the original's validation, and a log entry naming who pointed the webhook where.
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
+### Batch 40 - the last two terminal words: search and digest
+
+The parent's call: a feature with no command in front of it is not parity for a
+user who works from the CLI, so these came before the remaining test files.
+
+- [x] `wukala_search` - the original's `wukala search`: `query` positional,
+      `--limit` (50), `--archived`; one line per match
+      `<run_id>  <file>:<line>  <snippet>`, `no matches` when nothing hits, and
+      exit 1 with the message on stderr for an empty query or a bad limit
+- [x] `wukala_digest` - the original's `wukala digest`: `--days` (7),
+      `--client`, `--out`; the markdown on stdout, or `wrote <path>` when
+      `--out` is given, and exit 1 for a bad window
+- [x] `roles` and `remote-enable` are real words too: `wukala roles` prints the
+      roster line for line (`<key> <title_ar> <title> model=<model>`), and
+      `remote-enable` forwards to `wukala provider enable`, which is where the
+      third-party warning and consent live. With those two, the dispatcher's
+      NOT_YET table is empty - every word the original CLI had reaches work
+- [x] `tests/test_cli_search_digest.py` (10): the search line format, no
+      matches, the empty-query exit, the limit and archived behaviour, the
+      digest markdown, `--out` writing the file, the client filter, the bad
+      window exit, both commands through `manage.py wukala`, and the roster
+- [x] the one test that asserted a NOT_YET word (`digest` was the example) now
+      asserts the unknown-word path, which names what does exist
+- [x] counting note: 620 passed across the two slices (was 610); slice 1 284 in
+      33s, slice 2 336 in 53s
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
 ## What is still not ported - the countable end
 
 Asked for so parity has an end rather than a moving target. Counted against the
@@ -1242,10 +1270,9 @@ Modules in `wukala/` with no counterpart here (0 of 31 as of batch 38):
   setupenv, smoke, speed, stacks, staticgate, validate, verifq, web and state
   all have one (state became the Run/Stage rows).
 
-CLI words still in the dispatcher's NOT_YET table (2):
-- `search` and `digest`. Both features exist (`wk_runs/search.py`,
-  `wk_runs/digest.py`, and the `/api/search` and `/api/digest` routes); what is
-  missing is the terminal command in front of them.
+CLI words still in the dispatcher's NOT_YET table (0 as of batch 40):
+- nothing. `search` and `digest` are real commands now, and `roles` and
+  `remote-enable` forward to the commands that do their work.
 
 Original test files with no counterpart (9 files, 101 tests):
 - `test_onboarding.py` (3), `test_web.py` (19), `test_pipeline.py` (37),
@@ -1268,7 +1295,6 @@ Features rather than tests:
   React app (`wukala/static/app.js`) with no separate routes; the artifacts
   behind its screens - memory card, market/competitors, digest - are ported.
 
-So: 0 modules, 2 terminal commands, and 9 test files (101 tests) stand between
+So: 0 modules, 0 terminal commands, and 9 test files (101 tests) stand between
 here and parity, and the real-model path is unproven until the NVIDIA key comes
-back. The two commands go first, as the parent asked: a feature with no command
-in front of it is not parity for a user who works from the CLI.
+back.

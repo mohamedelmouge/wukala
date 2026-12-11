@@ -162,7 +162,7 @@ def test_wukala_show_forwards_to_show(db):
         call_command("wukala", "show", "missing", stdout=StringIO())
 
 
-def test_wukala_unknown_and_not_yet_commands():
+def test_wukala_unknown_command():
     from io import StringIO
 
     from django.core.management import call_command
@@ -171,10 +171,12 @@ def test_wukala_unknown_and_not_yet_commands():
     with pytest.raises(CommandError) as unknown:
         call_command("wukala", "nonsense", stdout=StringIO())
     assert "مش معروف" in str(unknown.value)
-    # `setup` and `init` are real commands now; digest is still parked
-    with pytest.raises(CommandError) as not_yet:
-        call_command("wukala", "digest", stdout=StringIO())
-    assert "digest" in str(not_yet.value)
+    # every word the original CLI had is a real command now, so the NOT_YET
+    # table is empty; what is left is the unknown-word path, which names what
+    # does exist
+    with pytest.raises(CommandError) as unknown_too:
+        call_command("wukala", "not-a-command", stdout=StringIO())
+    assert "المتاح" in str(unknown_too.value)
 
 
 def test_wukala_without_a_command_lists_them():
