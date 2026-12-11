@@ -114,8 +114,13 @@ def artifact(request, run_id, name):
         return render(
             request, "wk_web/artifact.html", {"run": run, "name": name, "text": row.content}
         )
-    path = (run.dir / name).resolve()
-    if not path.is_file() or not path.is_relative_to(run.dir.resolve()):
+    try:
+        path = (run.dir / name).resolve()
+        inside = path.is_relative_to(run.dir.resolve())
+    except (ValueError, OSError):
+        # an embedded null byte or an unreadable path is a bad request
+        raise Http404("bad path")
+    if not path.is_file() or not inside:
         raise Http404("artifact not found")
     return FileResponse(open(path, "rb"), as_attachment=False, filename=name)
 

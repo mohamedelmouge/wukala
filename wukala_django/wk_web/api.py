@@ -228,8 +228,14 @@ def run_file(request, run_id):
     rel_path = request.GET.get("p", "")
     if run is None or not rel_path:
         return _not_found()
-    target = (run.dir / rel_path).resolve()
-    if not target.is_relative_to(run.dir.resolve()) or not target.is_file():
+    try:
+        target = (run.dir / rel_path).resolve()
+        inside = target.is_relative_to(run.dir.resolve())
+    except (ValueError, OSError):
+        # a null byte or a path the OS refuses raises here; it is a bad
+        # request, not a server error (found by the ported security test)
+        return _not_found()
+    if not inside or not target.is_file():
         return _not_found()
     try:
         content = target.read_text(encoding="utf-8")

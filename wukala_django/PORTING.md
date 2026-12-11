@@ -1331,6 +1331,35 @@ batch is the port itself and the proof that the behaviour held.
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
 
+### Batch 43 - framework maps and the web layer's own security
+
+Two more original files, and the security one found a live bug.
+
+- [x] `tests/test_framework_maps.py` (8, ported as-is): Django models and
+      routes, FastAPI and Flask endpoints, React components and Express routes,
+      Laravel routes and models, Flutter widgets (and a plain class staying a
+      plain class), Kotlin activities and composables (no duplicated generic
+      lines), the Android team's detection and `#أندرويد` tag with nine stacks,
+      and a map that stays under 5000 characters and says `truncated`
+- [x] `tests/test_security_review.py` (7, ported): a cross-site write refused
+      before it reaches the view (Origin, `Origin: null`, cross-site and
+      same-site fetch metadata) with the config file untouched, same-origin and
+      header-less clients still working, the pages carrying `frame-ancestors
+      'none'`, `script-src 'self'` and `X-Frame-Options: DENY`, a real
+      per-install secret key, the run-file route refusing a sibling folder and a
+      traversal, and the reset-flow checks flagging the video's mistakes (a
+      `random` code, a token from `random`, an MD5 password hash, a plaintext
+      token with no expiry) while passing good code
+- [x] the bug it found: `/api/runs/<id>/file?p=a%00b` raised ValueError inside
+      `Path.resolve()` and answered 500. A null byte, or any path the OS
+      refuses, is a bad request, not a server error - it now answers 404, and
+      the artifact view in `wk_web/views.py` has the same guard. Proven by
+      reverting the guard: the ported test fails without it
+- [x] counting note: 669 passed across the two slices (was 654); slice 1 303 in
+      33s, slice 2 366 in 43s
+- [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
+      ten core artifacts byte-identical, nothing original-only
+
 ## What is still not ported - the countable end
 
 Asked for so parity has an end rather than a moving target. Counted against the
@@ -1348,9 +1377,8 @@ CLI words still in the dispatcher's NOT_YET table (0 as of batch 40):
 - nothing. `search` and `digest` are real commands now, and `roles` and
   `remote-enable` forward to the commands that do their work.
 
-Original test files with no counterpart (6 files, 83 tests):
+Original test files with no counterpart (4 files, 68 tests):
 - `test_web.py` (19), `test_pipeline.py` (37), `test_testrunner.py` (10),
-  `test_security_review.py` (7), `test_framework_maps.py` (8),
   `test_subscribe.py` (2).
   `test_pipeline.py` is the soft one: 16 of its 37 test names appear verbatim
   in the engine and gate tests, and the rest are behaviour its own gates cover,
@@ -1368,6 +1396,6 @@ Features rather than tests:
   React app (`wukala/static/app.js`) with no separate routes; the artifacts
   behind its screens - memory card, market/competitors, digest - are ported.
 
-So: 0 modules, 0 terminal commands, and 6 test files (83 tests) stand between
+So: 0 modules, 0 terminal commands, and 4 test files (68 tests) stand between
 here and parity, and the real-model path is unproven until the NVIDIA key comes
 back.
