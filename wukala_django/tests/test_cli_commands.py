@@ -105,6 +105,33 @@ def _ollama_config(tmp_path, monkeypatch):
     return str(path)
 
 
+def test_doctor_states_the_python_it_runs_on(monkeypatch, db, tmp_path):
+    """He is on 3.15 on Windows, where Django's own metadata stops at 3.14.
+    doctor says which Python is running and which range was actually tested,
+    so nobody has to guess from a traceback."""
+    monkeypatch.setattr(
+        "wk_runs.management.commands.wukala_doctor.OpenAICompatibleClient", _FakeClient
+    )
+    out = _out("wukala_doctor", "--config", _ollama_config(tmp_path, monkeypatch))
+    assert "بايثون:" in out
+    assert "3.10 - 3.15" in out
+
+
+def test_python_line_warns_only_above_the_tested_range():
+    from wk_runs.management.commands.wukala_doctor import (
+        MAX_PYTHON,
+        MIN_PYTHON,
+        python_line,
+    )
+
+    inside = python_line((MAX_PYTHON[0], MAX_PYTHON[1], 0))
+    assert "بايثون: 3.15.0" in inside and "أحدث" not in inside
+    above = python_line((MAX_PYTHON[0], MAX_PYTHON[1] + 1, 0))
+    assert "أحدث" in above and "pytest" in above
+    older = python_line((MIN_PYTHON[0], MIN_PYTHON[1] - 1, 0))
+    assert "أحدث" not in older
+
+
 def test_doctor_prints_gpu_advice(monkeypatch, db, tmp_path):
     monkeypatch.setattr(
         "wk_runs.management.commands.wukala_doctor.OpenAICompatibleClient", _FakeClient

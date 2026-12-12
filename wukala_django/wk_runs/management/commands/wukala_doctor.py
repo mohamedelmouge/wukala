@@ -8,6 +8,8 @@ modules, which are not ported yet; PORTING.md tracks them.
 """
 from __future__ import annotations
 
+import sys
+
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
@@ -16,6 +18,26 @@ from wk_core.llm import LLMError, OpenAICompatibleClient
 from wk_core.providers import provider_lines, provider_table, split_model
 from wk_core.remote import doctor_lines
 from wk_teams.roles import ROLES
+
+# The range the suite is actually run on. Django 5.2 lists 3.10-3.14 in its
+# own metadata, but it installs and the whole suite passes on 3.15 too, so the
+# range here is the tested one, not the metadata one.
+MIN_PYTHON = (3, 10)
+MAX_PYTHON = (3, 15)
+SUPPORTED_PYTHON_TEXT = f"{MIN_PYTHON[0]}.{MIN_PYTHON[1]} - {MAX_PYTHON[0]}.{MAX_PYTHON[1]}"
+
+
+def python_line(version: tuple[int, int, int] | None = None) -> str:
+    """One line: which Python is running and which range is tested."""
+    major, minor, micro = version or (
+        sys.version_info.major,
+        sys.version_info.minor,
+        sys.version_info.micro,
+    )
+    line = f"بايثون: {major}.{minor}.{micro} (المجرب: {SUPPORTED_PYTHON_TEXT})"
+    if (major, minor) > MAX_PYTHON:
+        line += " - نسختك أحدث من المجرب: شغّل `python -m pytest tests` الأول، لو عدّى يبقى تمام"
+    return line
 
 
 class Command(BaseCommand):
@@ -26,6 +48,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **opts):
         config = load_config(opts["config_path"] or settings.WUKALA_CONFIG or None)
+        self.stdout.write(python_line())
         for line in doctor_lines(config, ROLES):
             self.stdout.write(line)
         for line in provider_lines(config, ROLES):
