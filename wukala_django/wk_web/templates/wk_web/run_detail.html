@@ -33,6 +33,41 @@
   {% endif %}
 </div>
 
+{% if suggestions %}
+<div class="card">
+  <h3 style="margin-top:0">تعديلات مقترحة من المراجع</h3>
+  <p class="muted">مفيش حاجة بتتطبق لوحدها - وافق أو ارفض كل واحد، والموافق عليه بيتسجل في <span class="fname">09-approved-changes.md</span>.</p>
+  <table>
+    <tr><th>#</th><th>الأولوية</th><th>التعديل</th><th>الحالة</th><th></th></tr>
+    {% for s in suggestions %}
+    <tr>
+      <td class="muted">{{ s.id }}</td>
+      <td>{{ s.priority }}</td>
+      <td>{{ s.title }}{% if s.reason %}<br><span class="muted">{{ s.reason }}</span>{% endif %}</td>
+      <td>{{ s.status }}</td>
+      <td>
+        {% if s.status != "approved" %}
+        <form method="post" action="{% url 'wk_web:suggestion_decide' run.run_id s.id %}">{% csrf_token %}
+          <input type="hidden" name="action" value="approve"><button type="submit">موافقة</button>
+        </form>
+        {% endif %}
+        {% if s.status != "rejected" %}
+        <form method="post" action="{% url 'wk_web:suggestion_decide' run.run_id s.id %}">{% csrf_token %}
+          <input type="hidden" name="action" value="reject"><button type="submit">رفض</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% if approved_count %}
+  <form method="post" action="{% url 'wk_web:followup_run' run.run_id %}">{% csrf_token %}
+    <button class="primary" type="submit">ابدأ جولة تعديلات ({{ approved_count }})</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
 <div class="card">
   <h3 style="margin-top:0">ملاحظة</h3>
   <form method="post" action="{% url 'wk_web:run_note' run.run_id %}">{% csrf_token %}

@@ -349,6 +349,81 @@ def run_resume(request, run_id):
     return _json({"ok": True, "id": run.run_id}, code=202)
 
 
+@require_GET
+def run_suggestions(request, run_id):
+    """The reviewer's proposals for this run and where each one stands."""
+    if not request.user.is_authenticated:
+        return _denied()
+    run = _get_run(request, run_id)
+    if run is None:
+        return _not_found()
+    from wk_runs import suggestions as sugg
+
+    items = sugg.load(run)
+    return _json(
+        {
+            "suggestions": items,
+            "approved": len(sugg.approved(items)),
+            "approved_file": (Path(run.dir) / sugg.APPROVED_FILE).exists(),
+        }
+    )
+
+
+@csrf_exempt
+@require_POST
+def run_suggestion_decide(request, run_id, suggestion_id):
+    """Approve, reject or reset one proposal. Nothing is applied here."""
+    if not request.user.is_authenticated:
+        return _denied()
+    run = _get_run(request, run_id)
+    if run is None:
+        return _not_found()
+    data, error = _body(request)
+    if error:
+        return error
+    action = str(data.get("action", "")).strip().lower()
+    from wk_runs import suggestions as sugg
+
+    if action not in sugg.ACTIONS:
+        return _json(
+            {"error": "action لازم تكون واحدة من: " + ", ".join(sorted(sugg.ACTIONS))},
+            code=400,
+        )
+    try:
+        items = sugg.decide(run, suggestion_id, action)
+    except ValueError as exc:
+        return _json({"error": str(exc)}, code=400)
+    if items is None:
+        return _json({"error": "مفيش اقتراح بالرقم ده"}, code=404)
+    return _json(
+        {"ok": True, "suggestions": items, "approved": len(sugg.approved(items))}
+    )
+
+
+@csrf_exempt
+@require_POST
+def run_followup(request, run_id):
+    """Start a follow-up run from the approved changes."""
+    if not request.user.is_authenticated:
+        return _denied()
+    run = _get_run(request, run_id)
+    if run is None:
+        return _not_found()
+    from wk_runs import suggestions as sugg
+
+    idea = sugg.followup_idea(run)
+    if not idea:
+        return _json({"error": "مفيش تعديلات موافق عليها تعمل منها جولة جديدة"}, code=409)
+    new_run = start_run_background(
+        idea,
+        client_name=run.client_name or "",
+        client=run.client or "",
+        stack=run.stack or "",
+        owner=run.owner,
+    )
+    return _json({"ok": True, "id": new_run.run_id, "from": run.run_id}, code=201)
+
+
 @csrf_exempt
 @require_POST
 def run_delete(request, run_id):

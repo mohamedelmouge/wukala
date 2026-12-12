@@ -91,10 +91,16 @@ def run_detail(request, run_id):
             if path.is_file():
                 deliverable.append(str(path.relative_to(deliv)))
     run.status_ar = STATUS_AR.get(run.status, run.status)
+    from wk_runs import suggestions as sugg
+
+    items = sugg.load(run)
     return render(
         request,
         "wk_web/run_detail.html",
         {
+            "suggestions": items,
+            "approved_count": len(sugg.approved(items)),
+            "has_approved_file": (run.dir / sugg.APPROVED_FILE).exists(),
             "run": run,
             "stages": stages,
             "artifacts": artifacts,
@@ -170,6 +176,49 @@ def delete_run(request, run_id):
     run.delete()
     messages.info(request, "التشغيلة اتحذفت.")
     return redirect("wk_web:run_list")
+
+
+@require_POST
+def suggestion_decide(request, run_id, sid):
+    """Approve or reject one of the reviewer's proposals on the run page."""
+    from wk_runs import suggestions as sugg
+
+    run = _get_run(request, run_id)
+    action = (request.POST.get("action") or "").strip().lower()
+    if action not in sugg.ACTIONS:
+        messages.error(request, "طلب غير معروف.")
+        return redirect("wk_web:run_detail", run_id=run_id)
+    items = sugg.decide(run, sid, action)
+    if items is None:
+        messages.error(request, "مفيش اقتراح بالرقم ده.")
+    elif action == "approve":
+        messages.info(request, "التعديل اتسجل في 09-approved-changes.md.")
+    elif action == "reject":
+        messages.info(request, "التعديل اترفض.")
+    else:
+        messages.info(request, "التعديل رجع في الانتظار.")
+    return redirect("wk_web:run_detail", run_id=run_id)
+
+
+@require_POST
+def followup_run(request, run_id):
+    """Start a follow-up run from the approved changes."""
+    from wk_runs import suggestions as sugg
+
+    run = _get_run(request, run_id)
+    idea = sugg.followup_idea(run)
+    if not idea:
+        messages.error(request, "مفيش تعديلات موافق عليها تعمل منها جولة جديدة.")
+        return redirect("wk_web:run_detail", run_id=run_id)
+    new_run = start_run_background(
+        idea,
+        client_name=run.client_name or "",
+        client=run.client or "",
+        stack=run.stack or "",
+        owner=run.owner,
+    )
+    messages.info(request, "جولة التعديلات بدأت.")
+    return redirect("wk_web:run_detail", run_id=new_run.run_id)
 
 
 # -- the company's own pages ------------------------------------------------

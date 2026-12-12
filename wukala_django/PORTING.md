@@ -232,13 +232,17 @@ yet):
 - [x] report grounding (`09a`) - batch 3: phantom-file check on the client
       report, one bounded reporter repair, never blocks; the pure check is
       `wk_runs/gates/report_grounding.py:phantom_report_paths`
-- [~] suggestions: the engine half is ported (batch 48) -
-      `wk_runs/gates/suggestions.py` makes the reviewer propose 3-5
-      modifications after delivery, parses them tolerantly and writes
-      `suggestions.json` (pending, capped, nothing applied, decisions never
-      fed back into prompts). Still open: the approval gate that turns
-      approved items into `09-approved-changes.md` and the follow-up run
-      built from them
+- [x] suggestions and the follow-up run - batch 48 for the engine half
+      (`wk_runs/gates/suggestions.py`: the reviewer proposes 3-5 modifications
+      after delivery, parsed tolerantly into `suggestions.json`, capped,
+      nothing applied, decisions never fed back into prompts), batch 49 for
+      the gate: `wk_runs/suggestions.py` (load/decide/reset, tolerant of a
+      junk file), `09-approved-changes.md` written from the approved items and
+      removed again when none are left, the follow-up brief built from them
+      only, `GET /api/runs/<id>/suggestions`, `POST
+      /api/runs/<id>/suggestions/<sid>`, `POST /api/runs/<id>/followup`, and
+      the approve/reject card on the run page (ReqEvolve, arXiv:2609.10590;
+      HULA, arXiv:2411.12924)
 - [x] test execution: docker + host (with the pinned flags and the double opt-in) -
       batch 45, `wk_runs/testrunner.py` plus the runner tests
 - [x] parallel dev team (`dev_count`) and candidate competition - batches
@@ -1481,6 +1485,13 @@ with a note saying the runner was not ported; now it runs.
 - [x] features that port needed: `spec_align` (04c), `metamorphic`,
       `suggestions` (engine half) and the `known_gaps` switch
 - [x] counting note: 734 passed across the two slices (was 713)
+- [x] `tests/test_suggestions_gate.py` (9, written fresh - the original's
+      approval screen was in its experimental Django app, out of scope): a
+      tolerant load, approve writing 09-approved-changes.md, reject-all
+      removing it again, unknown item and action, a follow-up brief carrying
+      only approved items, the three API endpoints with their 400/404/409, the
+      page card and its buttons, and no card when there is nothing to decide
+- [x] counting note: 743 passed across the two slices (was 734)
 
 ## What is still not ported - the countable end
 
@@ -1527,7 +1538,7 @@ Features rather than tests:
   React app (`wukala/static/app.js`) with no separate routes; the artifacts
   behind its screens - memory card, market/competitors, digest - are ported.
 
-So: 0 modules, 0 terminal commands and 0 original test files stand between
-here and parity. What is left is not a missing file but a missing half of one
-feature - the suggestions approval gate and the follow-up run - and the
-real-model path, which is unproven until the NVIDIA key comes back.
+So: 0 modules, 0 terminal commands, 0 original test files and 0 half-ported
+features stand between here and parity. What is left is not a missing piece of
+the rebuild but the real-model path, which is unproven until the NVIDIA key
+comes back.
