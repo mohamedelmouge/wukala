@@ -12,6 +12,11 @@ import sys
 
 def main() -> None:
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    # before anything can print: a legacy Windows code page must not turn an
+    # Arabic or emoji line into a UnicodeEncodeError (wk_core.console)
+    from wk_core.console import harden_streams
+
+    harden_streams()
     from django.core.management import execute_from_command_line
 
     execute_from_command_line(sys.argv)

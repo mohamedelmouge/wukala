@@ -1292,7 +1292,8 @@ def optional_security_scanners(files) -> List[str]:
                     proc = subprocess.run(
                         ["semgrep", "scan", "--config", str(rules),
                          "--json", "--quiet", "--metrics", "off", tmp],
-                        capture_output=True, text=True, timeout=90,
+                        capture_output=True, text=True, encoding="utf-8",
+                        errors="replace", timeout=90,
                     )
                     data = json.loads(proc.stdout or "{}")
                     results = data.get("results", [])
@@ -1330,7 +1331,8 @@ def optional_security_scanners(files) -> List[str]:
                 proc = subprocess.run(
                     ["pip-audit", "-r", str(req_path),
                      "--progress-spinner", "off"],
-                    capture_output=True, text=True, timeout=120,
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=120,
                 )
                 tail = (proc.stdout + proc.stderr).strip().splitlines()
                 summary = tail[-1] if tail else "no output"

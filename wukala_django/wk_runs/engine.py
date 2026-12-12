@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shlex
 import shutil
@@ -85,6 +86,20 @@ FIX_LOOP_FILE = "05l-fix-loop.md"
 # Build gates that only make sense for a single dev, exactly as the
 # original skipped them for dev teams (each one repairs or traces one
 # whole build output; a team writes one file each).
+def _utf8_child_env() -> dict:
+    """Environment for a child process whose output we decode as UTF-8.
+
+    On Windows the default is the console code page (cp1256 in Egypt,
+    cp437 elsewhere), so a test run that prints Arabic either comes back
+    mangled or blows up the decode. PYTHONIOENCODING/PYTHONUTF8 make the
+    child speak UTF-8, which is what we read it as.
+    """
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    return env
+
+
 SINGLE_DEV_BUILD_GATES = {
     "wk_runs.gates.static_gate",
     "wk_runs.gates.file_expansion",
@@ -1488,7 +1503,14 @@ class Pipeline:
             *container_cmd,               # in-container command only
         ]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
         except FileNotFoundError as exc:
             return "skipped", f"SKIPPED: could not start the docker runner ({exc}).\n"
         except subprocess.TimeoutExpired:
@@ -1518,6 +1540,9 @@ class Pipeline:
                 cwd=deliv,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=_utf8_child_env(),
                 timeout=timeout,
             )
             log = proc.stdout + proc.stderr
@@ -1534,6 +1559,9 @@ class Pipeline:
                 cwd=deliv,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=_utf8_child_env(),
                 timeout=timeout,
             )
             log = proc.stdout + proc.stderr

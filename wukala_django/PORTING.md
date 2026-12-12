@@ -1517,6 +1517,20 @@ with a note saying the runner was not ported; now it runs.
       `pipeline` keys, the on/off switches, the safety keys), so the tool can
       be tuned without reading the source
 - [x] counting note: 748 passed across the two slices (was 743)
+- [x] Windows text safety - batch 51: `wk_core/console.py` sets
+      `errors="replace"` on stdout/stderr when the stream is on a legacy code
+      page (called from `manage.py` before anything prints and from
+      `CoreConfig.ready`), so the Arabic lines with ✅/🎉 that commands print
+      cannot end a finished command with a UnicodeEncodeError. The child
+      processes we read back (host test runner, docker runner, semgrep,
+      pip-audit) are decoded as UTF-8 with replacement and the host runner
+      passes `PYTHONIOENCODING`/`PYTHONUTF8` so the child writes UTF-8 too
+- [x] `tests/test_windows_encoding.py` (5): the cp1256 write really does raise
+      before hardening, survives after it with the Arabic intact, hardening is
+      idempotent and leaves UTF-8 and plain streams alone, both streams are
+      covered, and the host runner's call carries the UTF-8 kwargs without
+      mutating the parent's environment
+- [x] counting note: 753 passed across the two slices (was 748)
 
 ## What is still not ported - the countable end
 
