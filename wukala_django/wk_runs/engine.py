@@ -1402,8 +1402,24 @@ class Pipeline:
         deliv = run.dir / "deliverable"
         deliv.mkdir(parents=True, exist_ok=True)
         root = deliv.resolve()
+        from wk_core.fsutil import safe_rel_path
+
+        written: set[str] = set()
         for rel, content in files:
-            target = deliv / rel
+            # Windows refuses "aux.py", "app:main.py" and a trailing dot, and
+            # its filesystem ignores case: a model that emits two of those
+            # would otherwise lose one file with nothing in the log. The
+            # sanitizer leaves ordinary paths exactly as they are.
+            safe = safe_rel_path(rel)
+            if not safe:
+                continue
+            key = safe.lower()  # Windows is case-insensitive
+            if key in written:
+                self._activity(
+                    run, f"ملف مكرر بنفس الاسم (حروف كبيرة/صغيرة): {safe} - سيبنا الأول"
+                )
+                continue
+            target = deliv / safe
             try:
                 # a file "a" followed by "a/b" (or a symlink) must not crash
                 # the run or write outside the deliverable
@@ -1411,7 +1427,14 @@ class Pipeline:
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(content, encoding="utf-8")
-            except OSError:
+                written.add(key)
+                if safe != str(rel):
+                    self._activity(
+                        run, f"اسم ملف مش مسموح على ويندوز اتغيّر: {rel} → {safe}"
+                    )
+            except OSError as exc:
+                # a lost file must be visible, never silent
+                self._activity(run, f"ملف ما اتكتبش ({safe}): {exc.__class__.__name__}")
                 continue
 
     def _write_delivery_readme(self, run: Run, output: str) -> None:

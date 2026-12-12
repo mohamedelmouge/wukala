@@ -1531,6 +1531,23 @@ with a note saying the runner was not ported; now it runs.
       covered, and the host runner's call carries the UTF-8 kwargs without
       mutating the parent's environment
 - [x] counting note: 753 passed across the two slices (was 748)
+- [x] Windows path safety - batch 52: `wk_core/fsutil.py` gained
+      `safe_rel_path` (drops the characters Windows forbids, strips trailing
+      dots and spaces, suffixes the reserved device names before the
+      extension - `aux.py` -> `aux_.py`) and `rmtree_retry` (clears the
+      read-only attribute and retries briefly, so a run folder holding one
+      locked file can still be deleted). `_write_code_files` now sanitizes
+      every generated path, skips a second file that differs only by case
+      (Windows ignores case), and writes an activity line for a renamed,
+      duplicated or unwritable file instead of swallowing the error. The three
+      delete paths (run page, API, cleanup) and the build snapshot use the
+      retrying delete
+- [x] `tests/test_windows_paths.py` (9): ordinary paths untouched, reserved
+      names, forbidden characters, trailing dots and empty segments, a real
+      run writing `aux_.py`, the case collision keeping the first file and
+      saying so, a write failure that reaches the log, and a read-only file
+      that still gets deleted
+- [x] counting note: 762 passed across the two slices (was 753)
 
 ## What is still not ported - the countable end
 

@@ -438,8 +438,10 @@ def run_delete(request, run_id):
         return _json({"error": "التشغيلة شغالة - استناها تخلص أو الغيها الأول."}, code=409)
     run_dir = run.dir
     if run_dir.exists():
+        from wk_core.fsutil import rmtree_retry
+
         try:
-            shutil.rmtree(run_dir)
+            rmtree_retry(run_dir)
         except OSError:
             return _json(
                 {"error": "مش قادر أحذف فولدر التشغيلة - يمكن ملف مفتوح فيه."}, code=409

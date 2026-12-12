@@ -168,8 +168,10 @@ def delete_run(request, run_id):
         return redirect("wk_web:run_detail", run_id=run_id)
     run_dir = run.dir
     if run_dir.exists():
+        from wk_core.fsutil import rmtree_retry
+
         try:
-            shutil.rmtree(run_dir)
+            rmtree_retry(run_dir)
         except OSError:
             messages.error(request, "مش قادر أحذف فولدر التشغيلة - يمكن ملف مفتوح فيه.")
             return redirect("wk_web:run_detail", run_id=run_id)

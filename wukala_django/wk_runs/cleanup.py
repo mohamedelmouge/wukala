@@ -50,8 +50,10 @@ def delete_runs(run_ids) -> int:
             continue  # never delete running/done through cleanup
         run_dir = run.dir
         if run_dir.exists():
+            from wk_core.fsutil import rmtree_retry
+
             try:
-                shutil.rmtree(run_dir)
+                rmtree_retry(run_dir)
             except OSError:
                 # one locked folder (a file open in an editor on Windows) must
                 # not abort the whole cleanup, and a row whose folder is still

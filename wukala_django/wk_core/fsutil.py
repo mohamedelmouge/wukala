@@ -15,6 +15,7 @@ exactly as before: a real permission problem must not be papered over.
 from __future__ import annotations
 
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -47,3 +48,78 @@ def replace_with_retry(src, dst, attempts: int = 6, delay: float = 0.05) -> None
             if not _is_windows_lock(exc) or attempt == attempts - 1:
                 raise
             time.sleep(delay * (attempt + 1))
+
+
+def rmtree_retry(path, attempts: int = 6, delay: float = 0.05, ignore_errors: bool = False) -> bool:
+    """`shutil.rmtree` that survives Windows' read-only files and held handles.
+
+    A folder can hold a file with the read-only attribute (something unzipped,
+    a git checkout, an editor's backup) or a handle that closes a moment
+    later. On Windows both come back as PermissionError and the whole delete
+    fails - a run that cannot be removed is a run that stays in the list
+    forever. Clearing the attribute and retrying briefly fixes the common
+    case; anything else raises exactly as before unless ignore_errors is set.
+    """
+    target = Path(path)
+    for attempt in range(attempts):
+        try:
+            shutil.rmtree(target)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            if attempt == attempts - 1:
+                if ignore_errors:
+                    return False
+                raise
+            _clear_readonly(target)
+            time.sleep(delay * (attempt + 1))
+    return False
+
+
+def _clear_readonly(root: Path) -> None:
+    """Make a tree writable so it can be deleted. Best effort, never raises."""
+    candidates = [root]
+    try:
+        candidates.extend(root.rglob("*"))
+    except OSError:
+        pass
+    for item in candidates:
+        try:
+            mode = 0o700 if item.is_dir() else 0o600
+            item.chmod(mode)
+        except OSError:
+            pass
+
+
+# Names Windows refuses whatever the extension: a model that writes "aux.py"
+# would otherwise lose that file silently on his machine.
+WINDOWS_RESERVED = {
+    "con", "prn", "aux", "nul",
+    *(f"com{i}" for i in range(1, 10)),
+    *(f"lpt{i}" for i in range(1, 10)),
+}
+_ILLEGAL = '<>:"|?*'
+
+
+def safe_rel_path(rel: str) -> str:
+    """A generated relative path that Windows will actually accept.
+
+    Drops control characters and the characters Windows forbids, strips the
+    trailing dots and spaces Windows silently removes, and gives a reserved
+    device name a suffix. Normal paths come back unchanged, so a Linux run
+    writes exactly what it wrote before.
+    """
+    parts: list[str] = []
+    for raw in str(rel).replace("\\", "/").split("/"):
+        if raw in ("", ".", ".."):
+            continue
+        cleaned = "".join(ch for ch in raw if ch not in _ILLEGAL and ord(ch) >= 32)
+        cleaned = cleaned.rstrip(" .")
+        if not cleaned:
+            continue
+        stem, dot, ext = cleaned.partition(".")
+        if stem.lower() in WINDOWS_RESERVED:
+            cleaned = f"{stem}_{dot}{ext}"
+        parts.append(cleaned)
+    return "/".join(parts)
