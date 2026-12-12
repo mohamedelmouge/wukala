@@ -1432,6 +1432,21 @@ with a note saying the runner was not ported; now it runs.
       35s, slice 2 370 in 46s
 - [x] `manage.py parity "تطبيق عادات بسيط"` still exits 0: nine stages equal,
       ten core artifacts byte-identical, nothing original-only
+- [x] `tests/test_web_parity.py` (24, ported from `test_web.py`'s 19): the run
+      list and detail shapes, the file route with three traversal attempts and
+      a null byte, an unknown run, POST starting a run and POST without an idea,
+      health in mock mode, the activity log and a log with non-UTF-8 bytes,
+      tokens and durations, the config view with the stricter write rule, the
+      resume and delete guards, the deliverable zip, four unusable bodies,
+      a corrupt leftover state.json, an unknown stack at enqueue, half-filled
+      rows across list/search/stats/digest, and the page's own delete form
+- [x] the two endpoints that port needed: `POST /api/runs/<id>/resume` (409
+      unless the run failed, 409 when it is already executing) and
+      `POST /api/runs/<id>/delete` (409 while running, removes row and folder)
+- [x] Python range checked on real interpreters: 3.14.10 and 3.15.2 both run
+      the whole suite; `wukala_doctor` prints the running version and the
+      tested range, and the README says what to do above 3.15
+- [x] counting note: 713 passed across the two slices (was 689)
 
 ## What is still not ported - the countable end
 
@@ -1450,9 +1465,16 @@ CLI words still in the dispatcher's NOT_YET table (0 as of batch 40):
 - nothing. `search` and `digest` are real commands now, and `roles` and
   `remote-enable` forward to the commands that do their work.
 
-Original test files with no counterpart (2 files, 56 tests):
-- `test_web.py` (19), `test_pipeline.py` (37). `test_testrunner.py` is done as
-  of batch 45, and its runner is now a real feature rather than a skip.
+Original test files with no counterpart (1 file, 37 tests):
+- `test_pipeline.py` (37). `test_web.py` (19) is ported as of batch 46:
+  `tests/test_web_parity.py` keeps its URLs and payload shapes, with three
+  translations marked in the file - no SPA bundle to fetch, the config API is
+  read-only except the webhook, and the rows (not state.json) are the truth.
+  That batch also added what the original had and this build did not:
+  `POST /api/runs/<id>/resume` and `POST /api/runs/<id>/delete`, plus the
+  delete button on the run page.
+  `test_testrunner.py` is done as of batch 45, and its runner is now a real
+  feature rather than a skip.
   `test_pipeline.py` is the soft one: 16 of its 37 test names appear verbatim
   in the engine and gate tests, and the rest are behaviour its own gates cover,
   so it needs a pass rather than a port.
@@ -1469,6 +1491,6 @@ Features rather than tests:
   React app (`wukala/static/app.js`) with no separate routes; the artifacts
   behind its screens - memory card, market/competitors, digest - are ported.
 
-So: 0 modules, 0 terminal commands, and 2 test files (56 tests) stand between
+So: 0 modules, 0 terminal commands, and 1 test file (37 tests) stand between
 here and parity, and the real-model path is unproven until the NVIDIA key comes
 back.

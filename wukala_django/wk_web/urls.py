@@ -12,6 +12,7 @@ urlpatterns = [
     path("app/runs/<str:run_id>/files/<path:name>", views.artifact, name="artifact"),
     path("app/runs/<str:run_id>/cancel/", views.cancel_run, name="cancel_run"),
     path("app/runs/<str:run_id>/resume/", views.resume_run, name="resume_run"),
+    path("app/runs/<str:run_id>/delete/", views.delete_run, name="delete_run"),
     path("app/runs/<str:run_id>/note/", views.run_note, name="run_note"),
     # the company's own pages
     path("app/queue/", views.queue_page, name="queue"),
@@ -40,6 +41,8 @@ urlpatterns = [
     path("api/runs/<str:run_id>/export", api.run_export, name="api_run_export"),
     path("api/runs/<str:run_id>/download", api.run_download, name="api_run_download"),
     path("api/runs/<str:run_id>/cancel", api.run_cancel, name="api_run_cancel"),
+    path("api/runs/<str:run_id>/resume", api.run_resume, name="api_run_resume"),
+    path("api/runs/<str:run_id>/delete", api.run_delete, name="api_run_delete"),
     path("api/runs/<str:run_id>/note", api.run_note, name="api_run_note"),
     path("api/digest", api.digest, name="api_digest"),
     path("api/doctor", api.doctor, name="api_doctor"),

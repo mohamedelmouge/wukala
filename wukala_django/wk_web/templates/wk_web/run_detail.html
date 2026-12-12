@@ -17,6 +17,11 @@
     <button type="submit">استكمال التشغيلة</button>
   </form>
   {% endif %}
+  {% if run.status != "running" %}
+  <form method="post" action="{% url 'wk_web:delete_run' run.run_id %}" onsubmit="return confirm('تحذف التشغيلة دي نهائي؟');">{% csrf_token %}
+    <button type="submit" class="danger">حذف التشغيلة</button>
+  </form>
+  {% endif %}
   <p>
     <a class="btn" href="/api/runs/{{ run.run_id }}/export">تصدير كل التشغيلة (zip)</a>
     {% if deliverable %}

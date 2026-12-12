@@ -13,6 +13,7 @@ from __future__ import annotations
 import difflib
 import io
 import json
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -325,6 +326,51 @@ def run_cancel(request, run_id):
     run.dir.mkdir(parents=True, exist_ok=True)
     (run.dir / "CANCEL").touch()
     return _json({"canceled": True})
+
+
+@csrf_exempt
+@require_POST
+def run_resume(request, run_id):
+    """Pick a failed run back up. The original answered 409 for anything that
+    is not failed, and that is still the rule."""
+    if not request.user.is_authenticated:
+        return _denied()
+    run = _get_run(request, run_id)
+    if run is None:
+        return _not_found()
+    if run.status != "failed":
+        return _json({"error": "الاستكمال متاح للتشغيلات اللي فشلت بس."}, code=409)
+    from wk_runs.services import RunBusy
+
+    try:
+        start_run_background(resume_run_id=run.run_id)
+    except RunBusy:
+        return _json({"error": "التشغيلة دي شغالة بالفعل"}, code=409)
+    return _json({"ok": True, "id": run.run_id}, code=202)
+
+
+@csrf_exempt
+@require_POST
+def run_delete(request, run_id):
+    """Delete a finished run: its row and its folder, as the original's
+    /api/runs/<id>/delete did. A run that is still executing is refused."""
+    if not request.user.is_authenticated:
+        return _denied()
+    run = _get_run(request, run_id)
+    if run is None:
+        return _not_found()
+    if run.status == "running":
+        return _json({"error": "التشغيلة شغالة - استناها تخلص أو الغيها الأول."}, code=409)
+    run_dir = run.dir
+    if run_dir.exists():
+        try:
+            shutil.rmtree(run_dir)
+        except OSError:
+            return _json(
+                {"error": "مش قادر أحذف فولدر التشغيلة - يمكن ملف مفتوح فيه."}, code=409
+            )
+    run.delete()
+    return _json({"ok": True, "deleted": True})
 
 
 @require_GET

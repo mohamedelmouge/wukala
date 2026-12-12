@@ -151,6 +151,27 @@ def resume_run(request, run_id):
     return redirect("wk_web:run_detail", run_id=run_id)
 
 
+@require_POST
+def delete_run(request, run_id):
+    """Delete one finished run from its page, with its folder."""
+    import shutil
+
+    run = _get_run(request, run_id)
+    if run.status == "running":
+        messages.error(request, "التشغيلة شغالة - استناها تخلص أو الغيها الأول.")
+        return redirect("wk_web:run_detail", run_id=run_id)
+    run_dir = run.dir
+    if run_dir.exists():
+        try:
+            shutil.rmtree(run_dir)
+        except OSError:
+            messages.error(request, "مش قادر أحذف فولدر التشغيلة - يمكن ملف مفتوح فيه.")
+            return redirect("wk_web:run_detail", run_id=run_id)
+    run.delete()
+    messages.info(request, "التشغيلة اتحذفت.")
+    return redirect("wk_web:run_list")
+
+
 # -- the company's own pages ------------------------------------------------
 
 
