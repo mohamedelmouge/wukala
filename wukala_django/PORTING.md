@@ -132,7 +132,9 @@ yet):
       note, as before; `business_canvas`/`moscow`/`investor_view`/
       `number_grounding` config switches all honoured
 - [x] research sources note + live literature/web search (`scholar`, `market`)
-- [x] open questions and assumptions (`01b`) - clarify
+- [x] open questions and assumptions (`01b`) - clarify, writing
+      `01b-assumptions.md` (renamed from `01b-open-questions.md` in batch 48
+      so the artifact name matches the original)
 - [x] memory: cards, retrieval, build-stage retrieval (`09-memory-card.md`) -
       batch 11: `wk_runs/runmem.py` moved unchanged (tf-idf cosine over past
       runs' artifacts, cards before raw passages, bounded block), a pre-hook
@@ -196,8 +198,14 @@ yet):
       not, zero calls when it is; Yang et al., arXiv:2505.02015) and
       `wk_runs/gates/qa_test_presence.py` (a verdict with no test file at all
       gets one bounded repair; Petrovic et al., arXiv:2102.11378). Both
-      registered before the test-depth gate, as in the original. Still open:
-      the metamorphic check
+      registered before the test-depth gate, as in the original
+- [x] QA metamorphic tests (`07`) - batch 48: `wk_runs/gates/metamorphic.py`.
+      The QA is told to write relation tests (idempotence, inverse,
+      permutation, monotonicity) and to mark each with `# METAMORPHIC`; a
+      deterministic audit counts the markers into the activity log and
+      records their absence honestly. Zero extra calls,
+      `pipeline.metamorphic_tests: false` turns both halves off (Wang & Zhu,
+      arXiv:2406.06864)
 - [x] review: chain-of-verification, verdict votes (`06a`, `06b`) -
       batch 9: `wk_runs/gates/{cove,verdict,verdict_votes}.py`. The reviewer
       drafts, plans verification questions, answers them from the code, and
@@ -206,6 +214,13 @@ yet):
       the majority verdict gates the build, with early stopping once the
       remaining samples cannot change it. `pipeline.review_verification:
       false` opts out of both (the original tied the vote to the CoVE path)
+- [x] specification alignment (`04c`) - batch 48:
+      `wk_runs/gates/spec_align.py`. The dev restates its PERCEIVED SPEC
+      before coding, the restatement is saved as `04c-perceived-spec.md`, and
+      the reviewer gets it as its own message and is told to call out any
+      misalignment with the original stories/design. Tolerant when the model
+      skips the section, `pipeline.spec_align: false` turns both halves off
+      (Specine, arXiv:2509.01313)
 - [x] README link check (`08a`) - feeds the report's known gaps
 - [x] product fit, docstring audit, a11y audit (`05p`, `08b`, `08c`) -
       batch 4: `wk_runs/gates/{product_fit,docstring_audit,a11y_audit}.py`
@@ -217,8 +232,15 @@ yet):
 - [x] report grounding (`09a`) - batch 3: phantom-file check on the client
       report, one bounded reporter repair, never blocks; the pure check is
       `wk_runs/gates/report_grounding.py:phantom_report_paths`
-- [ ] suggestions / follow-up runs
-- [ ] test execution: docker + host (with the pinned flags and the double opt-in)
+- [~] suggestions: the engine half is ported (batch 48) -
+      `wk_runs/gates/suggestions.py` makes the reviewer propose 3-5
+      modifications after delivery, parses them tolerantly and writes
+      `suggestions.json` (pending, capped, nothing applied, decisions never
+      fed back into prompts). Still open: the approval gate that turns
+      approved items into `09-approved-changes.md` and the follow-up run
+      built from them
+- [x] test execution: docker + host (with the pinned flags and the double opt-in) -
+      batch 45, `wk_runs/testrunner.py` plus the runner tests
 - [x] parallel dev team (`dev_count`) and candidate competition - batches
       20/22: `dev_count > 1` plans the files with a lead dev, routes them over
       the stack roster (backend members first), builds them one member at a
@@ -1447,6 +1469,18 @@ with a note saying the runner was not ported; now it runs.
       the whole suite; `wukala_doctor` prints the running version and the
       tested range, and the README says what to do above 3.15
 - [x] counting note: 713 passed across the two slices (was 689)
+- [x] `tests/test_pipeline_parity.py` (21, ported from `test_pipeline.py`'s
+      37: the other 16 names already live in `test_delivery_gates.py`): a full
+      run's tested deliverable, per-stage model routing, the review rejection
+      loop, the round cap at zero/custom/default, a model timeout failing
+      cleanly and resuming, resume skipping finished stages, the manifest, the
+      01b assumptions lift and its toggle, the 04c perceived spec reaching the
+      reviewer and its toggle, the metamorphic instruction and audit and its
+      toggle, `parse_suggestions`, the suggestions file and its toggle, and the
+      known-gaps toggle
+- [x] features that port needed: `spec_align` (04c), `metamorphic`,
+      `suggestions` (engine half) and the `known_gaps` switch
+- [x] counting note: 734 passed across the two slices (was 713)
 
 ## What is still not ported - the countable end
 
@@ -1465,8 +1499,10 @@ CLI words still in the dispatcher's NOT_YET table (0 as of batch 40):
 - nothing. `search` and `digest` are real commands now, and `roles` and
   `remote-enable` forward to the commands that do their work.
 
-Original test files with no counterpart (1 file, 37 tests):
-- `test_pipeline.py` (37). `test_web.py` (19) is ported as of batch 46:
+Original test files with no counterpart (0 as of batch 48):
+- `test_pipeline.py` (37) is ported as of batch 48 as
+  `tests/test_pipeline_parity.py` (21 tests); its other 16 names already
+  existed in `test_delivery_gates.py`. `test_web.py` (19) is ported as of batch 46:
   `tests/test_web_parity.py` keeps its URLs and payload shapes, with three
   translations marked in the file - no SPA bundle to fetch, the config API is
   read-only except the webhook, and the rows (not state.json) are the truth.
@@ -1491,6 +1527,7 @@ Features rather than tests:
   React app (`wukala/static/app.js`) with no separate routes; the artifacts
   behind its screens - memory card, market/competitors, digest - are ported.
 
-So: 0 modules, 0 terminal commands, and 1 test file (37 tests) stand between
-here and parity, and the real-model path is unproven until the NVIDIA key comes
-back.
+So: 0 modules, 0 terminal commands and 0 original test files stand between
+here and parity. What is left is not a missing file but a missing half of one
+feature - the suggestions approval gate and the follow-up run - and the
+real-model path, which is unproven until the NVIDIA key comes back.

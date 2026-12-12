@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 
-ASSUMPTIONS_FILE = "01b-open-questions.md"
+ASSUMPTIONS_FILE = "01b-assumptions.md"
 
 
 def clarify_on(config) -> bool:

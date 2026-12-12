@@ -19,6 +19,11 @@ import re
 KNOWN_GAPS_HEADING = "## حدود معروفة (من سجلات الجولة نفسها، مش من كلام الموديل)"
 
 
+def known_gaps_on(config) -> bool:
+    """`pipeline.known_gaps: false` drops the section (the original's toggle)."""
+    return bool(config.raw.get("pipeline", {}).get("known_gaps", True))
+
+
 def known_gaps(run) -> list:
     """Unfinished or unverified things this run's own files record."""
     gaps: list = []
@@ -55,6 +60,8 @@ def known_gaps(run) -> list:
 
 
 def gate(engine, run, stage, output, messages, model, temperature, ctx=None):
+    if not known_gaps_on(engine.config):
+        return output, model
     gaps = known_gaps(run)
     if not gaps or KNOWN_GAPS_HEADING in output:
         return output, model
