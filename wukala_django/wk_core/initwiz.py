@@ -37,20 +37,31 @@ def probe_ollama(base_url: str, timeout: float = 3.0) -> list[str]:
 
 
 def build_config(base_url: str, model: str) -> dict:
-    """The config dict init writes: picked model as default for every role."""
+    """The config dict init writes: picked model as default for every role.
+
+    The `pipeline` block is the full set of switches with their defaults, not
+    a short list: a config file is the only place a person can see what can be
+    turned off, so it has to list everything that can be.
+    """
+    from .config import DEFAULTS
+
     root = normalize_base(base_url)
-    return {
-        "endpoint": {"base_url": f"{root}/v1", "api_key": "ollama"},
-        "models": {"default": model},
-        "roles": {},
-        "pipeline": {
+    pipeline = json.loads(json.dumps(DEFAULTS["pipeline"]))
+    pipeline.update(
+        {
             "max_retries": 2,
             "request_timeout": None,
             "run_tests": False,
             "test_runner": "none",
             "allow_host_execution": False,
             "test_timeout": 300,
-        },
+        }
+    )
+    return {
+        "endpoint": {"base_url": f"{root}/v1", "api_key": "ollama"},
+        "models": {"default": model},
+        "roles": {},
+        "pipeline": pipeline,
     }
 
 

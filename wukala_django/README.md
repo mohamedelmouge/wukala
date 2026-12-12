@@ -42,11 +42,92 @@ python3 run_tests.py
 
 ## الوضع الحالي
 
-المشروع بيغطي لحد دلوقتي: البحث، الكانفس، قصص المستخدم، السبرينت، التصميم،
-البناء (بمراجعة ذاتية وخريطة كود)، المراجعة، QA (البوابة الساكنة، عمق
-الاختبارات، فحص الأمان)، التسليم (README، ملاءمة المنتج، فحص التوثيق،
-الإتاحة)، التقرير (فجوات معروفة، تحقق من أسماء الملفات)، وأوامر audit/bench/
-smoke/doctor. المتبقي مكتوب بالتفصيل في `PORTING.md`.
+كل مراحل النسخة الأصلية موجودة هنا: البحث (بمصادر حية وكانفس بيزنس وقصص
+مستخدم وسبرينت)، التصميم (بمناظرة وبتوافق)، البناء (خريطة كود، مراجعة ذاتية،
+تجزئة مهام، فريق مطورين أو منافسة لو ظبطت الإعدادات)، المراجعة (تحقق من
+الادعاءات وأصوات على الحكم)، QA (بوابة ساكنة، عمق اختبارات، اختبارات علاقات،
+فحص أمان)، التسليم (README، ملاءمة المنتج، فحص توثيق، إتاحة)، التقرير (فجوات
+معروفة، تحقق من أسماء الملفات)، اقتراحات تعديلات بعد التسليم يوافق عليها
+العميل وجولة تعديلات مبنية عليها، وأوامر audit/bench/smoke/doctor/parity.
+الحالة سطر بسطر في `PORTING.md`.
+
+## الـ API
+
+كل المسارات دي محتاجة تسجيل دخول. التشغيلات بتتقسّم على صاحبها، والسوبر
+يوزر بيشوف الكل. الأخطاء كلها JSON فيه `error` بالعربي.
+
+| المسار | الطريقة | بيعمل إيه |
+|---|---|---|
+| `/api/runs` | GET | قايمة التشغيلات (`?q=` بحث، `?status=`، `?archived=only`) |
+| `/api/runs` | POST | يبدأ تشغيلة: `{"idea": "..."}` → 201 `{"id": ...}` |
+| `/api/runs/<id>` | GET | تفاصيل تشغيلة: المراحل، التسليم، التوكنز، الزمن |
+| `/api/runs/<id>/log` | GET | سجل النشاط (`00-activity.log`) |
+| `/api/runs/<id>/live` | GET | اللي الموديل بيكتبه دلوقتي (`10-live.json`) |
+| `/api/runs/<id>/file?p=` | GET | محتوى ملف من مجلد التشغيلة (المسارات برّه المجلد 404) |
+| `/api/runs/<id>/diff` | GET | فرق بين محاولتين في البناء |
+| `/api/runs/<id>/export` | GET | zip للتشغيلة كلها |
+| `/api/runs/<id>/download` | GET | zip للتسليم بس |
+| `/api/runs/<id>/cancel` | POST | يوقف عند نهاية المرحلة الحالية |
+| `/api/runs/<id>/resume` | POST | يكمّل تشغيلة فشلت (409 لو مش فاشلة أو شغالة) |
+| `/api/runs/<id>/delete` | POST | يحذف تشغيلة خلصت بمجلدها (409 لو شغالة) |
+| `/api/runs/<id>/note` | POST | ملاحظة على التشغيلة |
+| `/api/runs/<id>/pin` | POST | تثبيت في أول القايمة |
+| `/api/runs/<id>/archive` | POST | أرشفة (بتختفي من القايمة الافتراضية) |
+| `/api/runs/<id>/suggestions` | GET | اقتراحات المراجع وحالة كل واحد |
+| `/api/runs/<id>/suggestions/<sid>` | POST | `{"action": "approve"\|"reject"\|"reset"}` |
+| `/api/runs/<id>/followup` | POST | جولة جديدة من التعديلات الموافق عليها (409 لو مفيش) |
+| `/api/stats` · `/api/digest` · `/api/search?q=` | GET | إحصاءات، ملخص فترة، بحث في المخرجات |
+| `/api/health` · `/api/doctor` | GET | سيرفر الموديل والموديلات |
+| `/api/config` | GET | الإعدادات كما هي (`pipeline_readonly` مش قابل للتعديل) |
+| `/api/config` | POST | الحقل الوحيد القابل للتعديل: `{"notifications": {...}}` (سوبر يوزر) |
+| `/api/queue` · `/api/schedules` | GET/POST | طابور الأفكار والجدولة |
+| `/api/ideas` · `/api/clients` | GET/POST | صندوق الأفكار والعملاء |
+| `/api/onboarding` | GET | قايمة أول تشغيل |
+
+## الإعدادات (`wukala.config.json`)
+
+الملف بيتقري من `--config`، وبعده `WUKALA_CONFIG`، وبعده أول
+`wukala.config.json` في مسار المشروع. لو مش موجود، بيشتغل على القيم
+الافتراضية. `manage.py wukala init` بيكتب ملف فيه كل المفاتيح بتعليقات.
+
+| المفتاح | الافتراضي | معناه |
+|---|---|---|
+| `endpoint.base_url` | `http://localhost:11434/v1` | سيرفر Ollama (أو أي حاجة بتتكلم OpenAI-compatible) |
+| `endpoint.api_key` | `ollama` | مفتاح السيرفر المحلي (مش سر) |
+| `models.default` | `qwen2.5-coder:1.5b` | الموديل اللي كل الأدوار بتستخدمه |
+| `models.<name>` | - | أسماء إضافية تستخدمها `roles` |
+| `roles.<role>.model` | `default` | موديل الدور (`researcher`, `po`, `scrum_master`, `architect`, `dev`, `reviewer`, `qa`, `devops`, `reporter`) |
+| `roles.<role>.fallbacks` | - | موديلات بديلة بالترتيب لو الموديل وقع |
+| `fallbacks` | `[]` | نفس الحاجة لكل الأدوار |
+| `providers` | `{}` | مزوّدين خارجيين؛ المفتاح باسم متغير بيئة مش مكتوب هنا |
+| `notifications.webhook_url` | `""` | POST بتقرير JSON لما التشغيلة تخلص أو تفشل |
+| `notifications.webhook_events` | `["done", "failed"]` | إمتى يتبعت |
+| `notifications.webhook_timeout` | `5` | ثواني مهلة الويب هوك |
+
+مفاتيح `pipeline` الرقمية:
+
+| المفتاح | الافتراضي | معناه |
+|---|---|---|
+| `max_retries` | `2` | محاولات إعادة النداء عند فشل الشبكة |
+| `max_review_rounds` | `2` | جولات «مطور ← مراجع» قبل ما التشغيلة تفشل (٠–١٠) |
+| `validate_retries` | `2` | محاولات تصحيح لما مخرجة مرحلة تطلع ناقصة |
+| `request_timeout` | `null` | مهلة النداء بالثواني (null = مفيش سقف) |
+| `dev_count` | `1` | عدد المطورين (فريق بيقسّم الملفات) |
+| `candidates` | `1` | عدد نسخ البناء المتنافسة (لحد ٨) |
+| `verdict_votes` | `3` | أصوات على حكم المراجع (١–٥، فردي) |
+| `test_timeout` | `300` | مهلة تشغيل الاختبارات |
+
+مفاتيح `pipeline` اللي بتتشال (كلها `true` افتراضيًا): `design_debate`،
+`review_verification`، `run_memory`، `memory_cards`، `base_rules`،
+`interface_grounding`، `file_expansion`، `validate_outputs`، `clarify`،
+`spec_align`، `metamorphic_tests`، `suggestions`، `known_gaps`، `product_fit`،
+`docstring_audit`، `readme_check`، `report_grounding`، `static_gate`،
+`test_depth`، `code_map`، `dependency_check`، `task_decomposition`،
+`self_refine`، `security_audit`، `security_checklist`، `security_steering`.
+
+مفاتيح الأمان (سيبها زي ما هي إلا لو فاهم النتيجة): `run_tests: false`،
+`test_runner: "none"`، `allow_host_execution: false` — تشغيل كود متولّد من
+موديل بيتفعّل بإيدك، مش تلقائيًا.
 
 ## مزوّد خارجي (NVIDIA NIM) جنب Ollama
 

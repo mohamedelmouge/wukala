@@ -103,6 +103,31 @@ DEFAULTS: Dict[str, Any] = {
         "test_runner": "none",
         "allow_host_execution": False,
         "test_timeout": 300,
+        # -- the gates and stages that were on by default but were not in
+        # this file, so a generated config now lists everything that can be
+        # switched. Every one of these is True unless noted, and each is read
+        # by its own module: turn one off to skip that check, never to make a
+        # run safer than it already is.
+        "clarify": True,  # 01b open questions + assumptions
+        "spec_align": True,  # 04c perceived spec, checked by the reviewer
+        "metamorphic_tests": True,  # QA relation tests + the audit
+        "suggestions": True,  # proposals after delivery, approved by the client
+        "known_gaps": True,  # the report's known-gaps section
+        "product_fit": True,  # 05p product fit against the canvas
+        "docstring_audit": True,  # 08b
+        "readme_check": True,  # 08a
+        "report_grounding": True,  # 09a
+        "static_gate": True,  # 07b
+        "test_depth": True,  # 07c
+        "code_map": True,  # 05b
+        "dependency_check": True,  # 05i
+        "task_decomposition": True,  # 05d
+        "self_refine": True,  # 05e
+        "security_audit": True,  # 11
+        "security_checklist": True,  # 05o
+        "security_steering": True,  # 05k
+        "validate_retries": 2,  # corrective attempts per stage
+        "max_review_rounds": 2,  # dev<-review rounds before the run fails
     },
 }
 

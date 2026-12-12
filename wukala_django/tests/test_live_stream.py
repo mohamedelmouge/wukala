@@ -165,3 +165,59 @@ def test_live_endpoint_serves_partial_output(client_logged, built_run):
     data = client_logged.get(f"/api/runs/{built_run.run_id}/live").json()
     assert data["stage"] == "build"
     assert data["text"] == "partial..."
+
+
+def test_the_live_file_has_the_original_shape(tmp_path, config):
+    """The original wrote exactly {stage, role_ar, text} on every chunk, and
+    removed the file when the stage ended (a stale one would show "writing
+    now" on a finished run forever). Both halves are checked here by reading
+    the file from inside the chunk callback."""
+    runs_root = tmp_path / "runs"
+    seen = []
+
+    class Probe:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def chat(self, model, messages, temperature=0.2, max_tokens=None, on_chunk=None,
+                 response_format=None):
+            if on_chunk is None:  # a gate's own sub-call never streams
+                return self.inner.chat(
+                    model, messages, temperature, max_tokens, None, response_format
+                )
+
+            def wrapped(text):
+                on_chunk(text)
+                live = next(runs_root.iterdir()) / "10-live.json"
+                seen.append((json.loads(live.read_text(encoding="utf-8")), text))
+
+            return self.inner.chat(
+                model, messages, temperature, max_tokens, wrapped, response_format
+            )
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    pipe = Pipeline(config, Probe(MockLLM()), runs_root=runs_root)
+    run = pipe.start("idea")
+    assert seen, "no chunks were streamed"
+    payload, text = seen[-1]
+    assert set(payload) == {"stage", "role_ar", "text"}
+    assert payload["text"] == text
+    assert payload["role_ar"]
+    assert not (run.dir / "10-live.json").exists()
+
+
+def test_stage_timing_matches_the_original(client_logged, built_run):
+    """Epoch floats for the stamps and a one-decimal duration per stage, and
+    the run's duration is the last finish minus the creation time - the same
+    arithmetic the original's API did."""
+    data = client_logged.get(f"/api/runs/{built_run.run_id}").json()
+    timed = [s for s in data["stages"] if s["started_at"] and s["finished_at"]]
+    assert timed
+    for stage in timed:
+        assert isinstance(stage["started_at"], float)
+        assert isinstance(stage["finished_at"], float)
+        assert stage["duration"] == round(stage["finished_at"] - stage["started_at"], 1)
+    finishes = [s["finished_at"] for s in data["stages"] if s["finished_at"]]
+    assert data["duration"] == pytest.approx(max(finishes) - data["created_at"], abs=0.5)

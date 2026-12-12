@@ -250,7 +250,13 @@ yet):
       the stack roster (backend members first), builds them one member at a
       time with a growing code map, and reassembles; `candidates > 1` runs the
       judged competition. Role rosters came with the stack profiles
-- [ ] resume/state details: `10-live.json` parity, stage timing parity
+- [x] resume/state details - batch 50: `10-live.json` is the original's
+      payload exactly (`{stage, role_ar, text}`, rewritten on every chunk and
+      removed when the stage ends, which the new test reads from inside the
+      chunk callback), and stage timing is the original's arithmetic (epoch
+      floats for the stamps, `round(finished - started, 1)` per stage, run
+      duration = last finish - created_at), asserted in
+      `tests/test_live_stream.py`
 
 ### Batch 8 (M164) - hosted providers (NVIDIA NIM)
 
@@ -273,15 +279,18 @@ yet):
       per-role selection, key handling, limiter, 429/Retry-After, 401, 404,
       timeout, a real loopback round trip, doctor lines, `build_llm` wiring,
       and the engine still logging a fallback when the provider fails
-- [ ] the original 645 tests: still ported file by file (see the list below)
+- [x] the original 645 tests: all 645 accounted for - every original test
+      file has a counterpart except the five that test the old repo's own
+      experimental Django app (out of scope, listed at the end)
 
 Subsystems:
 
 - [x] `audit` (M161) as a management command + its tests
 - [x] `bench` and `smoke` as management commands + their tests
-- [ ] `doctor`: server/remote lines are ported; the direct-GGUF branch and
-      the GPU advice need `direct.py`/`speed.py` (not ported yet), and
-      `test_doctor.py` needs the old web server, so it is not ported yet
+- [x] `doctor`: server/remote lines, the direct-GGUF branch and the GPU
+      advice are all ported (`wk_core/direct.py`, `wk_core/speed.py`,
+      `wukala_doctor` prints `بايثون:` and `GPU:` lines), and `test_doctor.py`'s
+      two `/api/doctor` assertions live in `tests/test_api_doctor.py`
 - [x] rules maps (`wukala/rules/`) as a wk_teams module - batch 16:
       `wk_teams/rules/` carries all 27 files byte-for-byte (the two M163 areas
       Motion and Licensing included, with the ui.motion part's
@@ -290,25 +299,29 @@ Subsystems:
       review/qa, and `manage.py wukala_rules` reproduces the old
       `python3 -m wukala rules` output (`--map`, `--for`, `--stack`, `--stage`,
       or an area name)
-- [ ] ops: ideas inbox, clients, queue, schedules, pins, archives - in
+- [x] ops: ideas inbox, clients, queue, schedules, pins, archives - in
       (batch 26) as models + `wk_runs/ops.py` + `manage.py wukala_tick`, and
-      on screen (batch 28) as Arabic pages.
-      Cleanup is in too (batch 29). Still missing: memory page, competitors
-- [ ] the JSON API (`/api/...`) with the same shapes as before - two slices in
+      on screen (batch 28) as Arabic pages. Cleanup is in too (batch 29).
+      The memory card and the competitor grounding are artifacts
+      (`09-memory-card.md`, the canvas's المنافسون section); the old build had
+      no separate page for either, so nothing is missing here
+- [x] the JSON API (`/api/...`) with the same shapes as before - two slices in
       (batch 24: runs list, run detail, log, file, export, download, cancel,
       digest; batch 25: POST /api/runs, live, diff, stats, health, search;
       batch 26: queue, schedules, ideas, clients, pin, archive;
       batch 27: doctor, onboarding, config). The API surface is complete:
       every endpoint in the original's docstring now answers
-- [ ] client reports/digest exports
-- [ ] `python3 -m wukala ...` as a thin entry point onto the management
+- [x] client reports/digest exports - `09-client-report-ar.md`, `/api/digest`,
+      `/api/runs/<id>/export` (the whole run) and `/api/runs/<id>/download`
+      (the deliverable alone)
+- [x] `python3 -m wukala ...` as a thin entry point onto the management
       commands - in (batch 27) as `manage.py wukala <command>`, which forwards
       to the management command behind each name and names the ones it does
       not carry yet instead of ignoring them. The `python3 -m` spelling itself
       would collide with the old package on sys.path, so the Django side keeps
       `manage.py`
-- [ ] the original 645 tests: ported file by file, with a written reason for
-      any that cannot be ported
+- [x] the original 645 tests: ported file by file, with a written reason for
+      any that cannot be ported (five files, the old experimental Django app)
 
 ### Batch 9 - review: chain-of-verification + verdict votes (06a, 06b)
 
@@ -336,7 +349,7 @@ Subsystems:
       samples / still takes the third on a split / scales to five votes
 - [x] `tests/test_decomp.py`: the rejection in the plan-reuse test is now
       unanimous (3 samples), because a single sample no longer decides
-- [ ] still open from the review stage: nothing - the two artifacts are now
+- [x] still open from the review stage: nothing - the two artifacts are now
       byte-identical between the engines
 
 ### Batch 10 - design debate (04a) and the API contract (04b)
@@ -1492,6 +1505,18 @@ with a note saying the runner was not ported; now it runs.
       only approved items, the three API endpoints with their 400/404/409, the
       page card and its buttons, and no card when there is nothing to decide
 - [x] counting note: 743 passed across the two slices (was 734)
+- [x] config surface: 20 `pipeline` switches were read by the code but were
+      missing from `DEFAULTS`, so a generated config never listed them.
+      Added with the values the code already assumed, and `wukala init` now
+      writes the full `pipeline` block instead of six keys
+- [x] `tests/test_config_surface.py` (3): every switch the code reads exists in
+      `DEFAULTS`, every default agrees with the code's own fallback, and a
+      generated config lists them
+- [x] README: an API table (every route, method and purpose) and a config
+      reference (endpoint/models/roles/providers/notifications, the numeric
+      `pipeline` keys, the on/off switches, the safety keys), so the tool can
+      be tuned without reading the source
+- [x] counting note: 748 passed across the two slices (was 743)
 
 ## What is still not ported - the countable end
 
