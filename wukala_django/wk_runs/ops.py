@@ -19,6 +19,10 @@ from .models import Client, Idea, QueueItem, Run, Schedule
 from .services import start_run_background
 
 MAX_IDEA_CHARS = 2000
+# A run's idea goes into every stage's prompt, so it has a ceiling of its own -
+# generous enough for a real brief, small enough that a pasted document cannot
+# fill the model's context on every call.
+MAX_RUN_IDEA_CHARS = 20000
 # one company, one process: the same single lock the original held around its
 # pump. Two callers (a finishing run's callback and the tick) must never pick
 # the same queued item and start two runs for it.
@@ -117,6 +121,20 @@ def save_client(data: dict) -> Client:
             client.templates = []
     client.save()
     return client
+
+
+def clean_run_idea(text) -> tuple[str, str]:
+    """(idea, error). Empty idea is an error; an over-long one is refused
+    rather than silently cut, so the client sees what happened."""
+    idea = str(text or "").strip()
+    if not idea:
+        return "", "idea is required"
+    if len(idea) > MAX_RUN_IDEA_CHARS:
+        return "", (
+            f"الفكرة طويلة أكتر من {MAX_RUN_IDEA_CHARS} حرف - اختصرها لفقرة، "
+            "وحط التفاصيل في ملف العميل."
+        )
+    return idea, ""
 
 
 def delete_client(cid: str) -> bool:

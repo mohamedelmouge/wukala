@@ -1592,6 +1592,21 @@ with a note saying the runner was not ported; now it runs.
       instant runs do not deadlock the pump (guarded by a 10-second wait, so a
       regression fails instead of hanging), and finished threads are dropped
 - [x] counting note: 773 passed across the two slices (was 770)
+- [x] probing the API with hostile input, two real bugs found and fixed -
+      batch 56:
+      (a) a body over Django's upload limit came back as an HTML 400 page while
+      every other refusal is JSON, so a JSON client crashed on it; `_raw_body`
+      catches `RequestDataTooBig` and the API answers 400 with `{"error": ...}`,
+      (b) an idea had no ceiling: 200,000 characters were accepted, stored and
+      put into every stage's prompt. `ops.clean_run_idea` refuses one over
+      `MAX_RUN_IDEA_CHARS` (20,000) with a clear Arabic message instead of
+      cutting it silently, the start form and `POST /api/runs` both use it, and
+      `start_run_background` truncates as a backstop for any other caller
+- [x] `tests/test_api_limits.py` (5): the oversized body is JSON, an over-long
+      idea is refused and nothing is created, a 20,000-character idea still
+      starts, the form refuses the same way, and the service truncates a direct
+      caller's idea
+- [x] counting note: 778 passed across the two slices (was 773)
 
 ## What is still not ported - the countable end
 

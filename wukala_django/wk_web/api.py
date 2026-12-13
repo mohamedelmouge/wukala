@@ -477,15 +477,18 @@ def runs_start(request):
     """Start a run: 201 {"id": ...} on success."""
     if not request.user.is_authenticated:
         return _denied()
+    raw = _raw_body(request)
+    if raw is None:
+        return _json({"error": "الجسم أكبر من الحد المسموح"}, code=400)
     try:
-        data = json.loads(request.body or b"{}")
+        data = json.loads(raw or b"{}")
     except ValueError:
         return _json({"error": "invalid JSON"}, code=400)
     if not isinstance(data, dict):
         return _json({"error": "invalid JSON"}, code=400)
-    idea = str(data.get("idea", "")).strip()
-    if not idea:
-        return _json({"error": "idea is required"}, code=400)
+    idea, idea_error = ops.clean_run_idea(data.get("idea", ""))
+    if idea_error:
+        return _json({"error": idea_error}, code=400)
     client_name = str(data.get("client_name", "")).strip()
     client_brief = ""
     client_id = str(data.get("client_id", "")).strip()
@@ -742,10 +745,29 @@ def run_archive(request, run_id):
 # -- clients ----------------------------------------------------------------
 
 
+def _raw_body(request):
+    """request.body, or None when it is over Django's upload limit.
+
+    Django raises RequestDataTooBig when the body passes
+    DATA_UPLOAD_MAX_MEMORY_SIZE, and left alone that comes back as an HTML 400
+    page - which a JSON client cannot parse. The API answers JSON for every
+    other refusal, so it answers JSON for this one too.
+    """
+    from django.core.exceptions import RequestDataTooBig
+
+    try:
+        return request.body
+    except RequestDataTooBig:
+        return None
+
+
 def _body(request):
     """(data, error_response). A JSON object is required, as before."""
+    raw = _raw_body(request)
+    if raw is None:
+        return None, _json({"error": "الجسم أكبر من الحد المسموح"}, code=400)
     try:
-        data = json.loads(request.body or b"{}")
+        data = json.loads(raw or b"{}")
     except ValueError:
         return None, _json({"error": "invalid JSON"}, code=400)
     if not isinstance(data, dict):
