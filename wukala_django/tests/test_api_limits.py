@@ -1,10 +1,19 @@
-"""Hostile sizes: the API answers JSON, and an idea has a ceiling.
+"""Hostile sizes: the API answers JSON even when Django refuses the body.
 
-Two things found by probing the API with bad input:
-- a body over Django's upload limit came back as an HTML 400 page, which a
-  JSON client cannot parse, while every other refusal is JSON;
-- an idea had no ceiling at all: 200,000 characters were accepted, stored and
-  then put into every stage's prompt.
+Found by probing the API with bad input: a body over Django's upload limit
+came back as an HTML 400 page, while every other refusal is JSON, so a JSON
+client crashed on it. Django's limit itself is unchanged and still does the
+refusing - only the shape of the answer changed.
+
+The run start is stubbed here on purpose: these tests are about what the API
+accepts, and a real background run would keep executing after the test ends
+and leak process-wide state into whatever runs next.
+
+Note on what is deliberately NOT here: the idea has no length limit of its
+own, because the original build had none and this rebuild keeps the same
+features. A very long idea does fill the model's context on every stage, and
+that is recorded in PORTING.md as a possible opt-in safeguard for Mohamed to
+approve, not something added on the rebuild's own authority.
 """
 import json
 
@@ -12,7 +21,6 @@ import pytest
 from django.conf import settings as dj
 from django.contrib.auth import get_user_model
 
-from wk_runs import ops
 from wk_runs.models import Run
 
 
@@ -30,8 +38,19 @@ def client_logged(client, user):
 
 
 @pytest.fixture
-def mock_provider(monkeypatch):
-    monkeypatch.setattr(dj, "WUKALA_PROVIDER", "mock")
+def started(monkeypatch):
+    """Record what the API handed to the run starter, without running it."""
+    calls = []
+
+    def fake_start(idea="", client_name="", client="", stack="", owner=None,
+                   resume_run_id="", provider="", on_done=None):
+        run = Run.objects.create(idea=idea, status="running", owner=owner, run_dir="")
+        calls.append(idea)
+        return run
+
+    monkeypatch.setattr("wk_web.api.start_run_background", fake_start)
+    monkeypatch.setattr("wk_web.views.start_run_background", fake_start)
+    return calls
 
 
 def test_a_body_over_the_upload_limit_is_json_not_an_html_page(client_logged, monkeypatch):
@@ -44,53 +63,36 @@ def test_a_body_over_the_upload_limit_is_json_not_an_html_page(client_logged, mo
     assert resp.json()["error"]
 
 
-def test_an_over_long_idea_is_refused_not_silently_cut(client_logged, mock_provider):
-    too_long = "ف" * (ops.MAX_RUN_IDEA_CHARS + 1)
-    resp = client_logged.post(
-        "/api/runs", data=json.dumps({"idea": too_long}), content_type="application/json"
+def test_the_limit_is_still_djangos_and_it_still_refuses(client_logged, started, monkeypatch):
+    """A body just under the limit is parsed normally, one over is refused."""
+    monkeypatch.setattr(dj, "DATA_UPLOAD_MAX_MEMORY_SIZE", 4096)
+    ok = client_logged.post(
+        "/api/runs",
+        data=json.dumps({"idea": "فكرة"}),
+        content_type="application/json",
     )
-    assert resp.status_code == 400
-    assert str(ops.MAX_RUN_IDEA_CHARS) in resp.json()["error"]
-    assert Run.objects.count() == 0
+    assert ok.status_code == 201  # under the limit, a normal start
+    assert started == ["فكرة"]
+    over = client_logged.post(
+        "/api/runs", data=b"x" * 8192, content_type="application/json"
+    )
+    assert over.status_code == 400
+    assert over["Content-Type"].startswith("application/json")
 
 
-def test_a_long_but_allowed_idea_still_starts(client_logged, mock_provider):
-    idea = "ف" * ops.MAX_RUN_IDEA_CHARS
+def test_a_long_idea_is_still_accepted_as_the_original_did(client_logged, started):
+    """No new ceiling: the rebuild keeps the original's behaviour."""
+    idea = "ف" * 200000
     resp = client_logged.post(
         "/api/runs", data=json.dumps({"idea": idea}), content_type="application/json"
     )
     assert resp.status_code == 201
+    assert started == [idea]  # passed through whole, not cut
     assert Run.objects.get(run_id=resp.json()["id"]).idea == idea
 
 
-def test_the_start_form_refuses_the_same_way(client_logged, user):
-    too_long = "ف" * (ops.MAX_RUN_IDEA_CHARS + 1)
-    resp = client_logged.post("/app/start/", {"idea": too_long})
-    assert resp.status_code == 302  # back to the list with a message
-    assert Run.objects.count() == 0
-
-
-def test_the_service_truncates_as_a_backstop(monkeypatch, tmp_path):
-    """Whatever calls it, the idea that reaches the model is bounded."""
-    import wk_runs.services as services
-
-    monkeypatch.setattr(dj, "WUKALA_RUNS_DIR", str(tmp_path / "runs"))
-    monkeypatch.setattr(services, "make_pipeline", lambda provider: _StubPipeline(tmp_path))
-    run = services.start_run_background("ف" * (ops.MAX_RUN_IDEA_CHARS + 500), provider="mock")
-    assert len(run.idea) == ops.MAX_RUN_IDEA_CHARS
-
-
-class _StubPipeline:
-    def __init__(self, tmp_path):
-        self.tmp_path = tmp_path
-
-    def create_run(self, idea, client_name="", client="", stack="", owner=None):
-        return Run.objects.create(
-            idea=idea,  # stored verbatim: the truncation must come from services
-            status="running",
-            owner=owner,
-            run_dir=str(self.tmp_path / "runs" / "stub"),
-        )
-
-    def execute(self, run):
-        return run
+def test_the_start_form_accepts_the_same_long_idea(client_logged, started):
+    idea = "ف" * 200000
+    resp = client_logged.post("/app/start/", {"idea": idea})
+    assert resp.status_code == 302
+    assert started == [idea]

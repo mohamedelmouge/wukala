@@ -91,12 +91,6 @@ def start_run_background(
 
     provider = provider or getattr(settings, "WUKALA_PROVIDER", "openai")
     pipe = make_pipeline(provider)
-    if not resume_run_id:
-        # backstop: whatever called us, the idea that reaches the model is
-        # bounded (the API and the form refuse an over-long one first)
-        from .ops import MAX_RUN_IDEA_CHARS
-
-        idea = str(idea or "").strip()[:MAX_RUN_IDEA_CHARS]
 
     if resume_run_id:
         run = Run.objects.get(run_id=resume_run_id)

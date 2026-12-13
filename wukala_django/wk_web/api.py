@@ -486,9 +486,9 @@ def runs_start(request):
         return _json({"error": "invalid JSON"}, code=400)
     if not isinstance(data, dict):
         return _json({"error": "invalid JSON"}, code=400)
-    idea, idea_error = ops.clean_run_idea(data.get("idea", ""))
-    if idea_error:
-        return _json({"error": idea_error}, code=400)
+    idea = str(data.get("idea", "")).strip()
+    if not idea:
+        return _json({"error": "idea is required"}, code=400)
     client_name = str(data.get("client_name", "")).strip()
     client_brief = ""
     client_id = str(data.get("client_id", "")).strip()

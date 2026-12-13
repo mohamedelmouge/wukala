@@ -51,12 +51,9 @@ def run_list(request):
 
 @require_POST
 def start_run(request):
-    idea, idea_error = ops.clean_run_idea(request.POST.get("idea", ""))
-    if idea_error:
-        messages.error(
-            request,
-            "اكتب فكرة العميل الأول." if not idea and not idea_error else idea_error,
-        )
+    idea = request.POST.get("idea", "").strip()
+    if not idea:
+        messages.error(request, "اكتب فكرة العميل الأول.")
         return redirect("wk_web:run_list")
     client_name = request.POST.get("client_name", "").strip()
     stack = request.POST.get("stack", "").strip()
