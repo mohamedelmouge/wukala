@@ -68,6 +68,22 @@ def parse_suggestions(text: str, limit: int = 6) -> list[dict]:
 def gate(engine, run, stage, output, messages, model, temperature, ctx=None):
     if stage != "delivery" or not suggestions_on(engine.config):
         return output, model
+    existing = run.dir / SUGGESTIONS_FILE
+    if existing.exists():
+        # a resumed run re-runs delivery; the client's approvals are decisions,
+        # not model output, so they are never overwritten
+        try:
+            previous = json.loads(existing.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            previous = []
+        if any(
+            isinstance(row, dict) and row.get("status") in ("approved", "rejected")
+            for row in previous
+        ):
+            engine._activity(
+                run, "اقتراحات التعديل: فيه قرارات من العميل - مش هتتكتب تاني"
+            )
+            return output, model
     readme_path = run.dir / "deliverable" / "README.md"
     readme = readme_path.read_text(encoding="utf-8")[:3000] if readme_path.exists() else ""
     role = ROLE_BY_KEY["reviewer"]

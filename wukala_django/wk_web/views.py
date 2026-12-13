@@ -212,13 +212,17 @@ def followup_run(request, run_id):
     if not idea:
         messages.error(request, "مفيش تعديلات موافق عليها تعمل منها جولة جديدة.")
         return redirect("wk_web:run_detail", run_id=run_id)
-    new_run = start_run_background(
-        idea,
-        client_name=run.client_name or "",
-        client=run.client or "",
-        stack=run.stack or "",
-        owner=run.owner,
-    )
+    try:
+        new_run = start_run_background(
+            idea,
+            client_name=run.client_name or "",
+            client=run.client or "",
+            stack=run.stack or "",
+            owner=run.owner,
+        )
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("wk_web:run_detail", run_id=run_id)
     messages.info(request, "جولة التعديلات بدأت.")
     return redirect("wk_web:run_detail", run_id=new_run.run_id)
 

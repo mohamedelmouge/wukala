@@ -110,7 +110,13 @@ def write_approved_changes(run, items: list[dict] | None = None) -> Path | None:
         lines.append(f"- [{item['priority']}] {item['title']}{reason}")
     lines.append("")
     lines.append("التعديلات دي موافق عليها من العميل ومحدش طبقها لوحده - الجولة الجديدة هي اللي تنفذها.")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except OSError:
+        # a run folder that was deleted by hand must not 500 the page; the
+        # decisions are still in suggestions.json
+        return None
     return path
 
 

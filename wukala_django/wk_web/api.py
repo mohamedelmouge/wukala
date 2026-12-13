@@ -414,13 +414,16 @@ def run_followup(request, run_id):
     idea = sugg.followup_idea(run)
     if not idea:
         return _json({"error": "مفيش تعديلات موافق عليها تعمل منها جولة جديدة"}, code=409)
-    new_run = start_run_background(
-        idea,
-        client_name=run.client_name or "",
-        client=run.client or "",
-        stack=run.stack or "",
-        owner=run.owner,
-    )
+    try:
+        new_run = start_run_background(
+            idea,
+            client_name=run.client_name or "",
+            client=run.client or "",
+            stack=run.stack or "",
+            owner=run.owner,
+        )
+    except ValueError as exc:
+        return _json({"error": str(exc)}, code=400)
     return _json({"ok": True, "id": new_run.run_id, "from": run.run_id}, code=201)
 
 

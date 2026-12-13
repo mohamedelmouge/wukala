@@ -183,3 +183,37 @@ def test_no_suggestions_means_no_card(client_logged, tmp_path, user):
     run = _run(tmp_path, user, items=None)
     page = client_logged.get(f"/app/runs/{run.run_id}/").content.decode()
     assert "تعديلات مقترحة" not in page
+
+
+def test_a_resumed_delivery_does_not_wipe_the_client_decisions(tmp_path, user, monkeypatch):
+    """Delivery can run twice (a resume after a later stage failed). The
+    reviewer's new proposals must not overwrite an approval."""
+    from wk_runs.gates import suggestions as gate_mod
+
+    run = _run(tmp_path, user, items=_items())
+    sugg.decide(run, "s1", "approve")
+    assert (run.dir / "09-approved-changes.md").exists()
+
+    class _Engine:
+        config = type("C", (), {"raw": {"pipeline": {}}})()
+        config.raw = {"pipeline": {}}
+
+        def _activity(self, run, line):
+            self.last = line
+
+    engine = _Engine()
+    out, model = gate_mod.gate(engine, run, "delivery", "readme text", [], "m", 0.2)
+    assert out == "readme text"
+    assert sugg.load(run)[0]["status"] == "approved"
+    assert "مش هتتكتب تاني" in engine.last
+
+
+def test_a_run_whose_folder_vanished_does_not_crash_anything(tmp_path, user):
+    """The folder gone means no suggestions to decide - an answer, not a 500."""
+    run = _run(tmp_path, user, items=_items())
+    import shutil
+
+    shutil.rmtree(run.dir)
+    assert sugg.load(run) == []
+    assert sugg.decide(run, "s1", "approve") is None
+    assert sugg.followup_idea(run) == ""

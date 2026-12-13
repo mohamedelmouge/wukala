@@ -1404,7 +1404,8 @@ class Pipeline:
         root = deliv.resolve()
         from wk_core.fsutil import fit_windows_path, safe_rel_path
 
-        written: set[str] = set()
+        written: set[str] = set()  # exact paths already written
+        seen_lower: set[str] = set()  # the same, case-folded for Windows
         for rel, content in files:
             # Windows refuses "aux.py", "app:main.py" and a trailing dot, and
             # its filesystem ignores case: a model that emits two of those
@@ -1422,7 +1423,9 @@ class Pipeline:
                 )
                 safe = fitted
             key = safe.lower()  # Windows is case-insensitive
-            if key in written:
+            if safe not in written and key in seen_lower:
+                # a different file that Windows would treat as the same one:
+                # keep the first and say so rather than lose it silently
                 self._activity(
                     run, f"ملف مكرر بنفس الاسم (حروف كبيرة/صغيرة): {safe} - سيبنا الأول"
                 )
@@ -1435,7 +1438,10 @@ class Pipeline:
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(content, encoding="utf-8")
-                written.add(key)
+                # the same path twice in one answer is the model showing a
+                # file and then its fixed version: the last one wins, as before
+                written.add(safe)
+                seen_lower.add(key)
                 if safe != str(rel):
                     self._activity(
                         run, f"اسم ملف مش مسموح على ويندوز اتغيّر: {rel} → {safe}"

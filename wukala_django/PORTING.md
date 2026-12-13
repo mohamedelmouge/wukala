@@ -1561,6 +1561,22 @@ with a note saying the runner was not ported; now it runs.
       and the engine integration writes the shortened name and says so in the
       log
 - [x] counting note: 767 passed across the two slices (was 762)
+- [x] self-review of the batch 46-53 modules, four real bugs found and fixed -
+      batch 54:
+      (a) the Windows case-collision rule also skipped an *identical* path
+      repeated in one answer, so a dev that showed `main.py` and then its fixed
+      version lost the fix; identical paths overwrite again (last wins, as
+      before) and only genuinely different names are kept-first,
+      (b) a resumed run re-ran delivery and overwrote `suggestions.json`,
+      wiping the client's approvals; the gate now refuses to touch a file that
+      already holds a decision,
+      (c) a run folder deleted by hand made the approval write raise - it is
+      now a quiet None, and a vanished folder means "no suggestions", not a 500,
+      (d) a `ValueError` from the pipeline on the follow-up endpoint was a 500;
+      it is a 400 (API) or a message (page), as `POST /api/runs` already did
+- [x] four tests for those (one per bug) in `test_windows_paths.py` and
+      `test_suggestions_gate.py`
+- [x] counting note: 770 passed across the two slices (was 767)
 
 ## What is still not ported - the countable end
 

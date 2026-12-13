@@ -183,3 +183,21 @@ def test_the_engine_shortens_and_says_so(tmp_path, monkeypatch):
     assert not any(f.endswith("src/app/deep/module.py") for f in files)
     log = (run.dir / "00-activity.log").read_text(encoding="utf-8")
     assert "مسار طويل على ويندوز اتقصّر" in log
+
+
+def test_the_same_path_twice_in_one_answer_keeps_the_last_version(tmp_path):
+    """A model that shows main.py and then its fixed version must not lose the
+    fix - the case-collision rule only applies to different names."""
+    def responder(system, messages):
+        if "Role key: dev" in system:
+            return (
+                "```path:main.py\ndef main():\n    return 1\n```\n"
+                "```path:main.py\ndef main():\n    return 2  # fixed\n```\n"
+            )
+        return MockLLM._default_response(system, messages)
+
+    pipe, run = _run(tmp_path, responder)
+    text = (run.dir / "deliverable" / "main.py").read_text(encoding="utf-8")
+    assert "fixed" in text
+    log = (run.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "ملف مكرر بنفس الاسم" not in log
