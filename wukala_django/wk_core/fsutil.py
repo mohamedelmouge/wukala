@@ -14,6 +14,7 @@ exactly as before: a real permission problem must not be papered over.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import time
@@ -122,4 +123,48 @@ def safe_rel_path(rel: str) -> str:
         if stem.lower() in WINDOWS_RESERVED:
             cleaned = f"{stem}_{dot}{ext}"
         parts.append(cleaned)
+    return "/".join(parts)
+
+
+# Windows refuses a path longer than 260 characters unless long-path support
+# is switched on machine-wide, which is not something a tool may assume. The
+# runs folder already sits deep inside his home directory, so a model that
+# emits "src/features/auth/components/login_form.py" can pass the limit.
+WINDOWS_MAX_PATH = 240  # room left for the drive, separators and the folder
+
+
+def _shorten(segment: str, keep: int = 24) -> str:
+    """`name` -> `name-ab12cd34.ext`: recognisable, unique, still a file."""
+    stem, dot, ext = segment.rpartition(".")
+    if not dot:
+        stem, ext = segment, ""
+    digest = hashlib.sha1(segment.encode("utf-8")).hexdigest()[:8]
+    head = stem[:keep].rstrip(" .") or "file"
+    return f"{head}-{digest}" + (f".{ext}" if ext else "")
+
+
+def fit_windows_path(base, rel: str, limit: int = WINDOWS_MAX_PATH, windows: bool | None = None) -> str:
+    """`rel`, shortened only if `base/rel` would be too long for Windows.
+
+    Shortening walks from the deepest segment upwards, once each, keeping a
+    short hash so two long names never collide. On POSIX, and for any path
+    that fits, the input comes back untouched.
+    """
+    if windows is None:
+        windows = os.name == "nt"
+    if not windows:
+        return rel
+    root = str(base).rstrip("/\\")
+    parts = [p for p in str(rel).split("/") if p]
+    if not parts:
+        return rel
+    too_long = lambda: len(root + os.sep + os.sep.join(parts)) > limit
+    index = len(parts) - 1
+    while too_long() and index >= 0:
+        keep = 24 if index == len(parts) - 1 else 16
+        parts[index] = _shorten(parts[index], keep=keep)
+        index -= 1
+    if too_long():
+        # even every segment shortened: keep only the file name and its hash
+        parts = [_shorten(parts[-1], keep=8)]
     return "/".join(parts)

@@ -1402,7 +1402,7 @@ class Pipeline:
         deliv = run.dir / "deliverable"
         deliv.mkdir(parents=True, exist_ok=True)
         root = deliv.resolve()
-        from wk_core.fsutil import safe_rel_path
+        from wk_core.fsutil import fit_windows_path, safe_rel_path
 
         written: set[str] = set()
         for rel, content in files:
@@ -1413,6 +1413,14 @@ class Pipeline:
             safe = safe_rel_path(rel)
             if not safe:
                 continue
+            # a deep path is refused by Windows past 260 characters; shorten
+            # the file name (keeping a hash) instead of losing the file
+            fitted = fit_windows_path(deliv, safe)
+            if fitted != safe:
+                self._activity(
+                    run, f"مسار طويل على ويندوز اتقصّر: {safe} → {fitted}"
+                )
+                safe = fitted
             key = safe.lower()  # Windows is case-insensitive
             if key in written:
                 self._activity(

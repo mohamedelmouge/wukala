@@ -123,3 +123,63 @@ def test_rmtree_retry_removes_a_tree_with_a_read_only_file(tmp_path):
 def test_rmtree_retry_is_quiet_about_a_missing_path_and_can_ignore_errors(tmp_path):
     assert rmtree_retry(tmp_path / "not-there") is True
     assert rmtree_retry(tmp_path / "not-there", ignore_errors=True) is True
+
+
+def test_a_path_that_fits_is_never_touched():
+    from wk_core.fsutil import fit_windows_path
+
+    base = "C:\\Users\\Mohammed Elmouge\\wukala_django\\runs\\20261213-000000-abc123\\deliverable"
+    assert fit_windows_path(base, "main.py", windows=True) == "main.py"
+    assert fit_windows_path(base, "tests/test_main.py", windows=True) == "tests/test_main.py"
+
+
+def test_posix_paths_are_never_shortened():
+    from wk_core.fsutil import fit_windows_path
+
+    long_rel = "/".join(["dir" * 30] * 6) + "/main.py"
+    assert fit_windows_path("/tmp/runs/x", long_rel, windows=False) == long_rel
+
+
+def test_a_too_long_path_is_shortened_under_the_limit_and_keeps_its_extension():
+    from wk_core.fsutil import WINDOWS_MAX_PATH, fit_windows_path
+
+    base = "C:\\Users\\Mohammed Elmouge\\wukala-main\\wukala_django\\runs\\20261213-000000-abc123\\deliverable"
+    rel = "src/features/authentication/components/forms/inputs/" + "login_form_component_" * 8 + ".py"
+    assert len(base) + 1 + len(rel) > WINDOWS_MAX_PATH
+    short = fit_windows_path(base, rel, windows=True)
+    assert len(base) + 1 + len(short) <= WINDOWS_MAX_PATH
+    assert short.endswith(".py")
+    assert "src/features/authentication" in short  # the shape is still readable
+    assert fit_windows_path(base, rel, windows=True) == short  # deterministic
+
+
+def test_two_long_names_do_not_collide_when_shortened():
+    from wk_core.fsutil import fit_windows_path
+
+    base = "C:\\Users\\x\\" + "deep/" * 30
+    one = "a" * 200 + ".py"
+    two = "a" * 199 + "b.py"
+    assert fit_windows_path(base, one, windows=True) != fit_windows_path(base, two, windows=True)
+
+
+def test_the_engine_shortens_and_says_so(tmp_path, monkeypatch):
+    """Wired into the writer: a shortened name is used and the log says which."""
+    from wk_core import fsutil
+
+    real = fsutil.fit_windows_path
+    monkeypatch.setattr(
+        fsutil,
+        "fit_windows_path",
+        lambda base, rel, **kw: real(base, rel, windows=True, limit=10),
+    )
+
+    def responder(system, messages):
+        if "Role key: dev" in system:
+            return "```path:src/app/deep/module.py\nX = 1\n```\n"
+        return MockLLM._default_response(system, messages)
+
+    pipe, run = _run(tmp_path, responder)
+    files = [p.relative_to(run.dir / "deliverable").as_posix() for p in (run.dir / "deliverable").rglob("*.py")]
+    assert not any(f.endswith("src/app/deep/module.py") for f in files)
+    log = (run.dir / "00-activity.log").read_text(encoding="utf-8")
+    assert "مسار طويل على ويندوز اتقصّر" in log

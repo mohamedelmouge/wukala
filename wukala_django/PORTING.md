@@ -1548,6 +1548,19 @@ with a note saying the runner was not ported; now it runs.
       saying so, a write failure that reaches the log, and a read-only file
       that still gets deleted
 - [x] counting note: 762 passed across the two slices (was 753)
+- [x] long paths on Windows - batch 53: `wk_core/fsutil.py:fit_windows_path`
+      shortens a generated path only when `base/rel` would pass 240 characters,
+      walking from the deepest segment upwards once each and keeping a short
+      hash so two long names never collide (and the extension survives). The
+      writer calls it after `safe_rel_path` and logs the change. POSIX and any
+      path that fits come back untouched, so the parity comparison is
+      unaffected
+- [x] `tests/test_windows_paths.py` (5 more, 14 total): a path that fits is
+      untouched, POSIX is never shortened, a too-long path lands under the
+      limit with its extension and shape intact, two long names stay distinct,
+      and the engine integration writes the shortened name and says so in the
+      log
+- [x] counting note: 767 passed across the two slices (was 762)
 
 ## What is still not ported - the countable end
 
