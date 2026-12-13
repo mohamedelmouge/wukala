@@ -86,6 +86,12 @@ FIX_LOOP_FILE = "05l-fix-loop.md"
 # Build gates that only make sense for a single dev, exactly as the
 # original skipped them for dev teams (each one repairs or traces one
 # whole build output; a team writes one file each).
+def _check_name(check) -> str:
+    """`wk_runs.gates.spec_align.gate` -> `spec_align`, for the activity log."""
+    module = getattr(check, "__module__", "") or ""
+    return module.rsplit(".", 1)[-1] or getattr(check, "__name__", "فحص")
+
+
 def _utf8_child_env() -> dict:
     """Environment for a child process whose output we decode as UTF-8.
 
@@ -612,7 +618,16 @@ class Pipeline:
 
         ctx: dict = {}
         for hook in PRE_HOOKS.get(stage, []):
-            hook(self, run, stage, messages, ctx)
+            # a check that breaks is a check that is skipped, never a run that
+            # dies: the original's inline checks were wrapped the same way
+            try:
+                hook(self, run, stage, messages, ctx)
+            except Exception as exc:  # noqa: BLE001 - see the line above
+                self._activity(
+                    run,
+                    f"فحص {_check_name(hook)} وقع قبل الموديل "
+                    f"({exc.__class__.__name__}) - الجولة مكملة من غيره",
+                )
         competition = stage == "build" and self._candidate_count() > 1
         dev_team = stage == "build" and not competition and self._dev_count() > 1
         try:
@@ -640,18 +655,32 @@ class Pipeline:
             for gate in GATES.get(stage, []):
                 if dev_team and getattr(gate, "__module__", "") in SINGLE_DEV_BUILD_GATES:
                     continue
-                output, model = gate(
-                    self, run, stage, output, messages, model, temperature, ctx
-                )
+                try:
+                    output, model = gate(
+                        self, run, stage, output, messages, model, temperature, ctx
+                    )
+                except Exception as exc:  # noqa: BLE001 - a broken gate is skipped
+                    self._activity(
+                        run,
+                        f"فحص {_check_name(gate)} وقع ({exc.__class__.__name__}) - "
+                        "الجولة مكملة من غيره",
+                    )
         output, model = self._validate_and_retry(
             run, stage, role_key, output, model, messages, temperature, rec,
             competition=competition,
         )
         if not competition:
             for gate in POST_GATES.get(stage, []):
-                output, model = gate(
-                    self, run, stage, output, messages, model, temperature, ctx
-                )
+                try:
+                    output, model = gate(
+                        self, run, stage, output, messages, model, temperature, ctx
+                    )
+                except Exception as exc:  # noqa: BLE001 - a broken gate is skipped
+                    self._activity(
+                        run,
+                        f"فحص {_check_name(gate)} وقع ({exc.__class__.__name__}) - "
+                        "الجولة مكملة من غيره",
+                    )
         rec.model = model
         rec.finished_at = _now()
         for entry in getattr(self.llm, "usage_log", [])[usage_mark:]:

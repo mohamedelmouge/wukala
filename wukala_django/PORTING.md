@@ -1631,6 +1631,18 @@ with a note saying the runner was not ported; now it runs.
       marker), the artifact route serves binary and refuses traversal, and
       digest/export/download behave on odd data
 - [x] counting note: 784 passed across the two slices (was 777)
+- [x] a broken check no longer loses the run - batch 58: injecting a gate that
+      raises showed the exception walking out of `Pipeline.start`, so one bug in
+      one gate (or an unexpected shape in a model's output) threw away a run
+      whose stage output was already in hand. Gates, post gates and hooks are
+      now each wrapped: a check that breaks is skipped, named in the activity
+      log (`فحص <module> وقع (<Error>) - الجولة مكملة من غيره`) and the run
+      continues - the same guard the original's inline checks had
+- [x] `tests/test_gate_failures.py` (4): a raising gate, post gate and hook each
+      leave the run done with its artifact, and the log names the module
+- [x] counting note: 788 passed across the two slices (was 784). Slice timings
+      drifted up (47s + 61s); if one slice ever passes ~90s the split needs a
+      third slice, not a longer timeout
 
 ## What is still not ported - the countable end
 
