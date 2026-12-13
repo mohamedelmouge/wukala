@@ -86,6 +86,26 @@ FIX_LOOP_FILE = "05l-fix-loop.md"
 # Build gates that only make sense for a single dev, exactly as the
 # original skipped them for dev teams (each one repairs or traces one
 # whole build output; a team writes one file each).
+# Checks whose answer is required for the run to mean anything. A verdict that
+# decides whether a build is accepted, or a check that a build has tests at all,
+# cannot "fail open": if one of these crashes, the run stops as failed and says
+# so, instead of continuing as though the check had passed. Advisory checks
+# (product fit, docstrings, accessibility, the static and security reports)
+# may be skipped with a line in the log, and their absence is written into the
+# client report's known gaps.
+REQUIRED_CHECK_MODULES = {
+    "cove",
+    "verdict",
+    "verdict_votes",
+    "qa_traceability",
+    "qa_test_presence",
+}
+
+
+def _required(check) -> bool:
+    return _check_name(check) in REQUIRED_CHECK_MODULES
+
+
 def _check_name(check) -> str:
     """`wk_runs.gates.spec_align.gate` -> `spec_align`, for the activity log."""
     module = getattr(check, "__module__", "") or ""
@@ -331,6 +351,28 @@ class Pipeline:
     # -- the loop ----------------------------------------------------------
 
     def _execute(self, run: Run) -> Run:
+        """Run the stages, and never leave a row stuck at "running".
+
+        An unexpected exception (a required check that crashed, a bug in a
+        gate) used to walk out of here with the row still marked running, so
+        the dashboard showed a live run forever and a resume was refused. The
+        row is marked failed with the reason, then the error is re-raised so a
+        CLI caller still exits non-zero.
+        """
+        try:
+            return self._execute_stages(run)
+        except Exception as exc:  # noqa: BLE001 - see the docstring
+            try:
+                run.status = "failed"
+                self._save_run(run)
+                self._activity(
+                    run, f"التشغيلة اتوقفت بخطأ غير متوقع: {exc.__class__.__name__}: {str(exc)[:200]}"
+                )
+            except Exception:  # noqa: BLE001 - the original error matters more
+                pass
+            raise
+
+    def _execute_stages(self, run: Run) -> Run:
         review_round = 0
         fix_round = 0
         build_hashes: List[str] = []
@@ -659,7 +701,17 @@ class Pipeline:
                     output, model = gate(
                         self, run, stage, output, messages, model, temperature, ctx
                     )
-                except Exception as exc:  # noqa: BLE001 - a broken gate is skipped
+                except Exception as exc:  # noqa: BLE001 - see REQUIRED_CHECK_MODULES
+                    if _required(gate):
+                        # fail closed: this check decides whether the work is
+                        # acceptable, so a crash must not read as a pass
+                        self._activity(
+                            run,
+                            f"فحص مطلوب وقع ({_check_name(gate)}, "
+                            f"{exc.__class__.__name__}) - التشغيلة اتوقفت بدل ما "
+                            "تعدّيه من غير فحص",
+                        )
+                        raise
                     self._activity(
                         run,
                         f"فحص {_check_name(gate)} وقع ({exc.__class__.__name__}) - "
@@ -675,7 +727,17 @@ class Pipeline:
                     output, model = gate(
                         self, run, stage, output, messages, model, temperature, ctx
                     )
-                except Exception as exc:  # noqa: BLE001 - a broken gate is skipped
+                except Exception as exc:  # noqa: BLE001 - see REQUIRED_CHECK_MODULES
+                    if _required(gate):
+                        # fail closed: this check decides whether the work is
+                        # acceptable, so a crash must not read as a pass
+                        self._activity(
+                            run,
+                            f"فحص مطلوب وقع ({_check_name(gate)}, "
+                            f"{exc.__class__.__name__}) - التشغيلة اتوقفت بدل ما "
+                            "تعدّيه من غير فحص",
+                        )
+                        raise
                     self._activity(
                         run,
                         f"فحص {_check_name(gate)} وقع ({exc.__class__.__name__}) - "

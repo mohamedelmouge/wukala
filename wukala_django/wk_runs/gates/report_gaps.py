@@ -50,6 +50,22 @@ def known_gaps(run) -> list:
                 )
     except OSError:
         pass
+    # a check that crashed and was skipped is not a check that passed: the
+    # client report says so, so a missing artifact is never silent
+    try:
+        log = (run_dir / "00-activity.log").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        log = ""
+    crashed = sorted(
+        {
+            line.split("فحص ", 1)[1].split(" وقع", 1)[0].strip()
+            for line in log.splitlines()
+            if "وقع (" in line and "فحص" in line
+        }
+    )
+    for name in crashed:
+        if name:
+            gaps.append(f"فحص {name} وقع واتخطى - محتاج مراجعة يدوية")
     for rec in run.stages.all():
         if rec.key != "report" and rec.validation_failures:
             gaps.append(

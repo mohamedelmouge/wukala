@@ -1643,6 +1643,31 @@ with a note saying the runner was not ported; now it runs.
 - [x] counting note: 788 passed across the two slices (was 784). Slice timings
       drifted up (47s + 61s); if one slice ever passes ~90s the split needs a
       third slice, not a longer timeout
+- [x] fail-open review of batch 58's guards - batch 59. The blanket guard was
+      wrong for the checks that decide whether the work is acceptable, so they
+      are now split:
+      REQUIRED (a crash fails the run, never a pass): `cove`, `verdict`,
+      `verdict_votes`, `qa_traceability`, `qa_test_presence` - the review
+      verdict and the checks that a build has tests at all. The activity log
+      says `فحص مطلوب وقع (<name>, <Error>) - التشغيلة اتوقفت بدل ما تعدّيه من
+      غير فحص`
+      ADVISORY (skipped, run continues): everything else, and a skipped check is
+      now written into the client report's known gaps
+      (`فحص <name> وقع واتخطى - محتاج مراجعة يدوية`), so a missing artifact can
+      never look like a clean result
+- [x] a second fail-closed hole found while reviewing: an exception leaving the
+      engine left the Run row at "running" forever - the dashboard showed a live
+      run and a resume was refused. `_execute` now marks the row failed with the
+      reason before re-raising
+- [x] verified, not assumed: an unparseable reviewer answer is not a pass -
+      `verdict_passed` needs the text to start with APPROVED, so a mumbling
+      review loops back to the dev and the run fails at the round cap. A test
+      holds it
+- [x] `tests/test_gate_failures.py` (8, was 4): a required check crashing stops
+      the run with the explicit line, the required set is pinned and excludes
+      the advisory checks, an advisory crash reaches the client report, and an
+      unparseable verdict is never an approval
+- [x] counting note: 792 passed across the two slices (was 788)
 
 ## What is still not ported - the countable end
 
