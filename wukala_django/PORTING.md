@@ -1577,6 +1577,21 @@ with a note saying the runner was not ported; now it runs.
 - [x] four tests for those (one per bug) in `test_windows_paths.py` and
       `test_suggestions_gate.py`
 - [x] counting note: 770 passed across the two slices (was 767)
+- [x] self-review of the run plumbing, three real bugs found and fixed -
+      batch 55:
+      (a) a run that finished instantly could deadlock the queue pump: the
+      finish callback re-enters `pump_queue` while the pump holds its lock, and
+      a plain `threading.Lock` there stops the queue for the life of the
+      process. It is an `RLock` now,
+      (b) `pump_queue` marked its item "running" after starting the run, so a
+      fast run's "done" was overwritten and the item looked stuck until the
+      next reconcile; the item is marked before the start,
+      (c) `services._threads` kept one dead `Thread` object per run forever;
+      finished workers are pruned on each start
+- [x] `tests/test_queue_race.py` (3): an instant run leaves its item done, two
+      instant runs do not deadlock the pump (guarded by a 10-second wait, so a
+      regression fails instead of hanging), and finished threads are dropped
+- [x] counting note: 773 passed across the two slices (was 770)
 
 ## What is still not ported - the countable end
 

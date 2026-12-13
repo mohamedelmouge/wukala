@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 from .engine import Pipeline
 from .models import Run
 
-_threads: list = []
+_threads: list = []  # live workers only (see _remember)
 
 # One execution per run at a time, process-wide. The original had no such
 # guard: two resumes of the same run could enter state.save() together, both
@@ -147,5 +147,18 @@ def start_run_background(
     except Exception:  # noqa: BLE001 - a thread that never started must not
         _release(run_id)  # leave the run claimed forever
         raise
-    _threads.append(thread)
+    _remember(thread)
     return run
+
+
+def _remember(thread) -> None:
+    """Keep a reference to a live worker and drop the finished ones.
+
+    A daemon thread needs no reference to keep running; the list exists so a
+    caller can see what is executing. Appending without pruning grew it by one
+    object per run for the life of the process - a slow leak on a machine that
+    runs this for weeks.
+    """
+    global _threads
+    _threads = [t for t in _threads if t.is_alive()]
+    _threads.append(thread)

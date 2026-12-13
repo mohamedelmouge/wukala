@@ -22,7 +22,10 @@ MAX_IDEA_CHARS = 2000
 # one company, one process: the same single lock the original held around its
 # pump. Two callers (a finishing run's callback and the tick) must never pick
 # the same queued item and start two runs for it.
-_pump_lock = threading.Lock()
+# Reentrant on purpose: a run that finishes instantly calls back into
+# _settle_item -> pump_queue from inside the pump, and a plain Lock deadlocks
+# there (the queue then stops for the life of the process).
+_pump_lock = threading.RLock()
 MAX_EVERY_MINUTES = 10080
 
 
@@ -254,6 +257,11 @@ def _pump_queue_locked():
         return None
     client_name, brief = client_brief(item.client)
     item_pk = item.pk
+    # mark it running BEFORE the run starts: a fast run can finish (and tell
+    # its item) before this function gets its row back, and the old order then
+    # wrote "running" over the "done" the callback had just set
+    item.status = "running"
+    item.save(update_fields=["status"])
     run = start_run_background(
         item.idea,
         client_name=client_name,
@@ -262,9 +270,8 @@ def _pump_queue_locked():
         owner=item.owner,
         on_done=lambda finished: _settle_item(item_pk, finished),
     )
-    item.status = "running"
     item.run = run
-    item.save(update_fields=["status", "run"])
+    item.save(update_fields=["run"])
     return item
 
 
