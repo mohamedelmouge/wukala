@@ -80,8 +80,12 @@ python3 run_tests.py
 | `/api/health` · `/api/doctor` | GET | سيرفر الموديل والموديلات |
 | `/api/config` | GET | الإعدادات كما هي (`pipeline_readonly` مش قابل للتعديل) |
 | `/api/config` | POST | الحقل الوحيد القابل للتعديل: `{"notifications": {...}}` (سوبر يوزر) |
+| `/api/runs/start` | POST | نفس `/api/runs` POST (اسم تاني لنفس البداية) |
 | `/api/queue` · `/api/schedules` | GET/POST | طابور الأفكار والجدولة |
+| `/api/queue/<qid>/delete` · `/api/schedules/<sid>/delete` | POST | شيل عنصر من الطابور أو جدولة |
 | `/api/ideas` · `/api/clients` | GET/POST | صندوق الأفكار والعملاء |
+| `/api/ideas/<idea_id>/delete` · `/api/ideas/<idea_id>/start` | POST | امسح فكرة أو ابدأها |
+| `/api/clients/<client_id>/delete` | POST | امسح عميل |
 | `/api/onboarding` | GET | قايمة أول تشغيل |
 
 ## الإعدادات (`wukala.config.json`)

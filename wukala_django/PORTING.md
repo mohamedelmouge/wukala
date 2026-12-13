@@ -1612,6 +1612,25 @@ with a note saying the runner was not ported; now it runs.
       200,000-character idea is still accepted through the API exactly as the
       original accepted it, and the start form accepts it too
 - [x] counting note: 777 passed across the two slices (was 773)
+- [x] docs accuracy, and the contracts around the endpoints I probed - batch 57:
+      the README's API table I wrote in batch 50 was missing six routes
+      (`/api/runs/start` and the delete/start sub-routes of the queue,
+      schedules, ideas and clients). Added, and
+      `tests/test_readme_api_table.py` now compares the table against
+      `wk_web/urls.py` in both directions, so a route cannot ship undocumented
+      or a row survive a deleted route
+- [x] `tests/test_ops_tolerance.py` (5): the original's asymmetry kept on
+      purpose - a non-numeric schedule interval is a one-shot, a negative one is
+      refused, a schedule accepts a stack the queue would refuse (the original
+      validated at enqueue only), an empty idea is refused on both, and search
+      refuses an empty query but accepts an odd one. Pinned so nobody "fixes"
+      these into a divergence later
+- [x] probed and found already correct, now recorded: `/api/runs/<id>/diff`
+      matches the original line for line (400 for an out-of-range attempt, 404
+      when a snapshot is missing, a 40,000-character cap with the Arabic
+      marker), the artifact route serves binary and refuses traversal, and
+      digest/export/download behave on odd data
+- [x] counting note: 784 passed across the two slices (was 777)
 
 ## What is still not ported - the countable end
 
