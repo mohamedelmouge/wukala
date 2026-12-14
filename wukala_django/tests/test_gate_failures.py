@@ -149,3 +149,26 @@ def test_a_review_with_no_parseable_verdict_is_not_a_pass(runs_dir):
     assert run.status == "failed"  # never "done" on an unreadable review
     log = (run.dir / "00-activity.log").read_text(encoding="utf-8")
     assert "المراجعة طلبت تعديلات" in log or "فشلت التشغيلة" in log
+
+
+def test_a_run_stopped_by_a_required_check_can_be_resumed(runs_dir):
+    """The failed row must be resumable: before batch 59 it stayed "running"
+    after an exception, and a resume was refused as already executing."""
+    from wk_core.config import load_config
+    from wk_core.llm import MockLLM
+    from wk_runs.models import Run
+
+    cfg = load_config(Path(runs_dir).parent / "missing.json")
+    check = _boom_in("verdict")
+    engine_mod.GATES.setdefault("review", []).append(check)
+    try:
+        with pytest.raises(RuntimeError):
+            engine_mod.Pipeline(cfg, MockLLM(), runs_root=runs_dir).start("فكرة")
+    finally:
+        engine_mod.GATES["review"].remove(check)
+    run = Run.objects.latest("id")
+    assert run.status == "failed"
+
+    # the same run, with the broken check gone, finishes on resume
+    resumed = engine_mod.Pipeline(cfg, MockLLM(), runs_root=runs_dir).resume(run.run_id)
+    assert resumed.status == "done"

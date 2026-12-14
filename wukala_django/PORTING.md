@@ -1668,6 +1668,27 @@ with a note saying the runner was not ported; now it runs.
       the advisory checks, an advisory crash reaches the client report, and an
       unparseable verdict is never an approval
 - [x] counting note: 792 passed across the two slices (was 788)
+- [x] review of the advisory checks for fail-open visibility - batch 60. Two
+      places where an unverified thing is recorded in the run folder and the
+      activity log but never reaches the client report. Both are the original's
+      behaviour too, so they are written down as open questions rather than
+      changed:
+      (1) untraced backlog items: `qa_traceability` writes MISSING lines into
+      `07a-qa-traceability.md` and logs them, but `known_gaps` does not read
+      07a, so a report can go out without mentioning that a story has no test.
+      The original's `known_gaps` does not read 07a either,
+      (2) a security audit that crashed: `security_audit` catches its own error
+      and logs "الفحص الأمني اتخطى", and `11-security-audit.json` is simply
+      absent - nothing tells the report that the audit did not run. Same in the
+      original
+- [x] checked and already fail-closed, no change needed: the static gate says
+      "not installed - skipped (optional tool)" rather than clean; an
+      unparseable review verdict is not an approval (tested in batch 59); a
+      required check that crashes stops the run
+- [x] `tests/test_gate_failures.py` (9): a run stopped by a required check is
+      resumable - before batch 59 the row stayed "running" and a resume was
+      refused, which the test now pins
+- [x] counting note: 793 passed across the two slices (was 792)
 
 ## What is still not ported - the countable end
 
