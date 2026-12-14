@@ -58,11 +58,20 @@ def _on(config) -> bool:
     return bool(raw.get("design_review", True))
 
 
-def count_findings(text: str) -> int:
-    """Numbered findings in the reviewer's answer; NO FINDINGS counts as zero."""
+def count_findings(text: str) -> int | None:
+    """Numbered findings; 0 for NO FINDINGS, None when the answer is not
+    numbered at all.
+
+    A small local model often answers in prose. Reporting that as "no gaps"
+    would turn a rambling review into a clean bill of health, so the count is
+    None and the artifact keeps the text for the reader to judge.
+    """
     if re.search(r"NO FINDINGS", text or "", re.I):
         return 0
-    return len(re.findall(r"^\s*\d+[.)]\s", text or "", re.MULTILINE))
+    numbered = re.findall(r"^\s*\d+[.)]\s", text or "", re.MULTILINE)
+    if numbered:
+        return len(numbered)
+    return None if (text or "").strip() else 0
 
 
 def gate(engine, run, stage, output, messages, model, temperature, ctx=None):
@@ -82,19 +91,24 @@ def gate(engine, run, stage, output, messages, model, temperature, ctx=None):
         run, "reviewer", model, msgs, temperature
     )
     n = count_findings(findings)
+    count_line = "unnumbered answer (see below)" if n is None else str(n)
     doc = (
         "# Fresh-context design review (04d)\n\n"
         "The reviewer saw the design document only: no brief, no sprint "
         "backlog, no design debate, no earlier conversation. Model: "
         f"{used}. Design characters: {len(design)}"
         + (" (reviewed truncated)" if truncated else "")
-        + f". Findings: {n}.\n\n"
+        + f". Findings: {count_line}.\n\n"
         "## Findings\n\n"
         + (findings or "").strip()
         + "\n"
     )
     engine._save_artifact(run, "design", REVIEW_FILE, doc)
-    if n:
+    if n is None:
+        engine._activity(
+            run, "مراجعة التصميم بعيون جديدة: الإجابة من غير ترقيم - النص كامل في 04d"
+        )
+    elif n:
         engine._activity(
             run, f"مراجعة التصميم بعيون جديدة: {n} ملاحظات مسجلة في 04d"
         )

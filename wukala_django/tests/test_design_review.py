@@ -164,3 +164,26 @@ def test_other_stages_are_untouched():
         0.2,
     )
     assert out.startswith("x") and model == "m"
+
+
+def test_a_rambling_answer_is_not_reported_as_clean(tmp_path, db):
+    """A small model that answers in prose must not read as "no gaps"."""
+
+    def responder(system, messages):
+        if "FRESH-EYES REVIEWER" in system:
+            return "The design looks mostly fine, though persistence is vague."
+        return _responder(system, messages)
+
+    llm = MockLLM(responder)
+    run = make_pipeline(tmp_path, llm).start("تطبيق مصاريف")
+    assert run.status == "done"
+    text = _artifact(tmp_path)
+    assert "Findings: unnumbered answer" in text
+    assert "persistence is vague" in text
+
+
+def test_count_findings_units():
+    assert design_review.count_findings("NO FINDINGS") == 0
+    assert design_review.count_findings("1. a\n2. b\n") == 2
+    assert design_review.count_findings("") == 0
+    assert design_review.count_findings("just prose") is None
