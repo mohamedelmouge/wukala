@@ -1689,6 +1689,21 @@ with a note saying the runner was not ported; now it runs.
       resumable - before batch 59 the row stayed "running" and a resume was
       refused, which the test now pins
 - [x] counting note: 793 passed across the two slices (was 792)
+- [x] the suite outgrew two slices - batch 61: the second slice reached 68s,
+      close enough to the 120-second command limit to fail for the wrong reason.
+      `run_tests.py` now splits into three slices (`--slices N` keeps the old
+      behaviour), 244 + 240 + 313 tests in 29s + 42s + 50s. The three must be
+      run as three separate commands here; the wrapper in one command exceeds
+      the limit
+- [x] `tests/test_pages_smoke.py` (4): every page renders on an empty database,
+      every page renders with half-filled rows (the original's M158 bug - null
+      idea, timestamps, token counts), a run page renders for a half-filled run,
+      and an unknown run is 404 rather than 500. Probed first, then kept
+- [x] probed and found sound, no change: the schedule tick (a one-shot disables
+      itself, a recurring one moves forward, both inside one transaction), the
+      digest's date window (epoch arithmetic, so timezone-independent), and
+      every page under odd data
+- [x] counting note: 797 passed across the three slices (was 793)
 
 ## What is still not ported - the countable end
 
