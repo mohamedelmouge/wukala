@@ -122,7 +122,7 @@ python3 run_tests.py
 | `test_timeout` | `300` | مهلة تشغيل الاختبارات |
 
 مفاتيح `pipeline` اللي بتتشال (كلها `true` افتراضيًا): `design_debate`،
-`review_verification`، `run_memory`، `memory_cards`، `base_rules`،
+`design_review`، `review_verification`، `run_memory`، `memory_cards`، `base_rules`،
 `interface_grounding`، `file_expansion`، `validate_outputs`، `clarify`،
 `spec_align`، `metamorphic_tests`، `suggestions`، `known_gaps`، `product_fit`،
 `docstring_audit`، `readme_check`، `report_grounding`، `static_gate`،

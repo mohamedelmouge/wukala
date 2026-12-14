@@ -1806,3 +1806,55 @@ Recorded, not built: the two reels. The first (`7lol.online`, ten AI-team
 projects) is a content idea with no grounded capability attached; the second
 (Magnitude) is the offline/GPU story the direct backend already covers. Both
 are Mohamed's call, not an inference to act on.
+
+### Batch 63 - fresh-context design review (04d), from the third reel
+
+Third reel from Mohamed (Aerotix page, "الـ AI مش هيكتب كود غلط تاني"), asking
+to add it to the agency. Identified outside the reel: it promotes two open
+projects used together - **EGM / Elephant-Goldfish** (`google/elephant-goldfish-model`,
+egm.dev: an Elephant drafts the spec with full project context, then Goldfish
+reviewers read the *document only* in fresh zero-context sessions and report
+gaps before any code) and **Superpowers** (`obra/superpowers`: brainstorm,
+spec, plan with exact paths and verification steps, subagent-driven build,
+red/green TDD, code review, finish branch).
+
+What the agency already had: design before code (design stage), two
+architects debating the design (04a), requirement traceability in the design
+(04c), perceived-spec alignment at build (04c), review rounds with sampled
+verdicts, TDD/QA gates. What it did not have is EGM's actual mechanism: a
+reviewer with **no** drafting context. Both debating architects hold the
+brief, so a gap they filled from memory never becomes text.
+
+- [x] `wk_runs/gates/design_review.py`: one call on the finished design (after
+      the traceability revision), a system prompt that states it has no other
+      context, and a user message containing the design text and nothing
+      else - no brief, no backlog, no debate, no earlier turns. Asks for
+      numbered findings (severity, the place, the question the document must
+      answer), capped at 12, `NO FINDINGS` when it is clear enough to build
+      from. Designs over 12,000 characters are reviewed truncated and the
+      artifact says so.
+- [x] recorded as `04d-design-review.md` with the model used, the design size
+      and the finding count; activity line either way. Advisory: it never
+      blocks a run, and a crash is skipped through the existing advisory path
+      (not added to `REQUIRED_CHECK_MODULES`).
+- [x] `pipeline.design_review` (default true) in the config defaults and in
+      the config comments; `smoke --fast` style opt-out available.
+- [x] `tests/test_design_review.py` (7): the artifact and its count, the
+      isolation property (exactly two messages, and the backlog, the debate
+      and the brief text are absent), NO FINDINGS as a clean review, the flag
+      off, truncation, an empty design costing nothing, other stages
+      untouched. The three engine-level tests fail when the gate is
+      unregistered (stash flip) and pass with it.
+
+Not built, on purpose: EGM's resolve step, where findings are fed back into
+the design and each one is fixed, contested or escalated before the build.
+Wukala runs without a human in the middle, so the findings are recorded for
+the person reading the deliverable instead of silently rewriting the design.
+Superpowers' plan-with-exact-paths step is already covered by the lead dev's
+JSON file plan plus the traceability gate; its worktree/branch-per-task flow
+has no equivalent and is not wanted in a single-run tool.
+
+Idea record (all three reels, still Mohamed's call, nothing inferred from
+them): 1) `7lol.online`, ten AI-team projects; 2) Magnitude, offline GPU/RAM/
+SSD local models (batch 62 made any OpenAI-compatible server work); 3) this
+one, EGM + Superpowers (batch 63 built the part that was genuinely missing).
