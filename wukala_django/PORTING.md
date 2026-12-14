@@ -1705,6 +1705,26 @@ with a note saying the runner was not ported; now it runs.
       every page under odd data
 - [x] counting note: 797 passed across the three slices (was 793)
 
+## Ideas Mohamed sent in, not yet picked
+
+- 14 Dec: a Facebook reel (7lol.online) listing ten trending GitHub projects
+  that give a coding assistant a team - a designer, a video editor, a 3D
+  artist, a researcher of the last 30 days, a project manager that asks and
+  plans before delivering, a reviewer that annotates a plan line by line, an
+  accountant for subscriptions, "hands" that drive desktop programs, a Slack
+  supervisor, and a mobile dashboard for the whole thing. He said "add this to
+  the agency". Wukala already runs the same shape: researcher, product owner,
+  sprint, architect, dev, reviewer (with verification and voting), QA,
+  delivery, reporter, a memory card, a digest, approved-change suggestions and
+  an Arabic dashboard. What it does NOT have, in the order I would build it if
+  he picks one:
+  1. cost accounting next to the token counts (the video's "accountant")
+  2. a Slack supervisor (the webhook exists; Slack needs his app credentials)
+  3. a line-by-line annotation view for a plan, not just code findings
+  Out of scope for a code agency: the video editor and the 3D artist. "Hands"
+  that drive desktop programs already exist here as host test execution,
+  behind two explicit opt-ins, and stay off by default.
+
 ## What is still not ported - the countable end
 
 Asked for so parity has an end rather than a moving target. Counted against the
