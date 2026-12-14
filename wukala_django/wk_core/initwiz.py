@@ -36,7 +36,29 @@ def probe_ollama(base_url: str, timeout: float = 3.0) -> list[str]:
     return [m.get("name", "") for m in data.get("models", []) if m.get("name")]
 
 
-def build_config(base_url: str, model: str) -> dict:
+def probe_openai(base_url: str, timeout: float = 3.0) -> list[str]:
+    """Model names from an OpenAI-compatible `/v1/models`.
+
+    Ollama is not the only local server: Magnitude, LM Studio, vLLM, llama.cpp's
+    server and anything else that speaks the OpenAI API answer this instead of
+    Ollama's `/api/tags`. Raises when nothing answers or the answer is not a
+    model list.
+    """
+    root = normalize_base(base_url)
+    req = urllib.request.Request(f"{root}/v1/models")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    rows = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("no model list in the answer")
+    names = []
+    for row in rows:
+        if isinstance(row, dict) and row.get("id"):
+            names.append(str(row["id"]))
+    return names
+
+
+def build_config(base_url: str, model: str, backend: str | None = None) -> dict:
     """The config dict init writes: picked model as default for every role.
 
     The `pipeline` block is the full set of switches with their defaults, not
@@ -57,15 +79,26 @@ def build_config(base_url: str, model: str) -> dict:
             "test_timeout": 300,
         }
     )
+    endpoint = {"base_url": f"{root}/v1", "api_key": "ollama"}
+    if backend:
+        # a local server that is not Ollama must not be read as "load a GGUF
+        # myself": loopback means direct unless the backend is spelled out
+        endpoint["backend"] = backend
     return {
-        "endpoint": {"base_url": f"{root}/v1", "api_key": "ollama"},
+        "endpoint": endpoint,
         "models": {"default": model},
         "roles": {},
         "pipeline": pipeline,
     }
 
 
-def write_config(path: Path, base_url: str, model: str, force: bool = False) -> bool:
+def write_config(
+    path: Path,
+    base_url: str,
+    model: str,
+    force: bool = False,
+    backend: str | None = None,
+) -> bool:
     """Write the config file. Returns False (writes nothing) if it exists
     and force is off.
 
@@ -75,7 +108,7 @@ def write_config(path: Path, base_url: str, model: str, force: bool = False) -> 
     """
     if path.exists() and not force:
         return False
-    text = json.dumps(build_config(base_url, model), ensure_ascii=False, indent=2) + "\n"
+    text = json.dumps(build_config(base_url, model, backend=backend), ensure_ascii=False, indent=2) + "\n"
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     from .fsutil import replace_with_retry
@@ -103,19 +136,30 @@ def run_init(
     base_url = normalize_base(base_url or DEFAULT_OLLAMA)
 
     models: list[str] = []
+    server = "ollama"
     if not no_probe:
         p(f"بجرّب أكلم سيرفر Ollama على {base_url} ...")
         try:
             models = probe_ollama(base_url)
         except Exception:
-            p("مقدرتش أوصل لـ Ollama. اتأكد إنه شغال (شغّله بـ: ollama serve)")
-            p("ولو السيرفر على عنوان تاني مرّره بـ --base-url")
-            return 1
+            # not Ollama: try the OpenAI-compatible surface before giving up,
+            # so a local server like Magnitude, LM Studio or vLLM works too
+            p("مش Ollama - بجرّب أي سيرفر متوافق مع OpenAI على نفس العنوان ...")
+            try:
+                models = probe_openai(base_url)
+            except Exception:
+                p("مقدرتش أوصل لسيرفر موديلات على العنوان ده.")
+                p("لو Ollama: شغّله بـ: ollama serve")
+                p("لو سيرفر تاني (Magnitude مثلاً): مرّره بـ --base-url")
+                return 1
+            server = "openai"
+        if server == "openai":
+            p("السيرفر ده متوافق مع OpenAI (مش Ollama) - هنستخدمه زي ما هو.")
         if models:
-            p(f"لقيت {len(models)} موديل متسطبين:")
+            p(f"لقيت {len(models)} موديل متاحين:")
             for i, name in enumerate(models, 1):
                 p(f"  {i}. {name}")
-        else:
+        elif server == "ollama":
             p("Ollama شغال بس مفيش موديلات متسطبة. نزّل واحد مثلاً:")
             p("  ollama pull qwen2.5-coder:1.5b")
 
@@ -151,7 +195,8 @@ def run_init(
                 p("لازم تختار موديل.")
                 return 1
 
-    if not write_config(config_path, base_url, model, force=force):
+    backend = "openai" if server == "openai" else None
+    if not write_config(config_path, base_url, model, force=force, backend=backend):
         p(f"في ملف إعدادات موجود أصلاً: {config_path} (استخدم --force)")
         return 1
 

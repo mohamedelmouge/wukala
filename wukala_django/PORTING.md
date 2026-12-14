@@ -1774,3 +1774,35 @@ So: 0 modules, 0 terminal commands, 0 original test files and 0 half-ported
 features stand between here and parity. What is left is not a missing piece of
 the rebuild but the real-model path, which is unproven until the NVIDIA key
 comes back.
+
+### Batch 62 - any OpenAI-compatible local server, not just Ollama
+
+Mohamed sent a second reel (a page promoting Magnitude, `magnitudedev/magnitude`,
+Apache-2.0: a local inference engine that spreads a model across GPU, RAM and
+SSD and whose docs say anything else works through the OpenAI-compatible API)
+and said "ركب ده علي الوكاله". What was actually missing was not a new engine:
+the pipeline already talks `/v1/chat/completions`. Two things assumed Ollama.
+
+- [x] `wk_core/initwiz.py`: `probe_openai` reads `/v1/models` (tolerant of a
+      non-list `data`, of rows without an `id`, and of a non-JSON body), and
+      `run_init` tries it after Ollama instead of stopping at "run ollama serve".
+      The failure message now names both cases.
+- [x] the load-bearing part: a loopback `base_url` means the direct GGUF
+      backend, so a config written for a non-Ollama server would never have
+      reached it. `build_config`/`write_config` take a `backend`, and the
+      wizard writes `endpoint.backend: "openai"` only when the server is not
+      Ollama. An Ollama config keeps its exact old shape (asserted).
+- [x] `tests/test_any_openai_server.py` (7): the probe's URL and parsing, junk
+      answers, the fallback, Ollama still preferred, nothing listening still a
+      clear failure, the written config reaching the server (`wants_direct` is
+      false and `make_client` builds the HTTP client), and the unchanged
+      Ollama shape. All 6 new-behaviour tests fail on the pre-change file
+      (stash flip) and pass after.
+- [x] README: a section on pointing the agency at Magnitude / LM Studio / vLLM
+      / llama.cpp's server, why `endpoint.backend` matters there, and what
+      `doctor` can and cannot read on a non-Ollama server.
+
+Recorded, not built: the two reels. The first (`7lol.online`, ten AI-team
+projects) is a content idea with no grounded capability attached; the second
+(Magnitude) is the offline/GPU story the direct backend already covers. Both
+are Mohamed's call, not an inference to act on.
