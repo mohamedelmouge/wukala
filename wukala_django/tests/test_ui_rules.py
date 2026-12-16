@@ -114,6 +114,12 @@ def test_the_dashboard_rules_are_a_real_area():
         "ui.no_icon_tiles",
         "ui.period_label",
         "ui.tabular_numerals",
+        # the data-display rules from the dashboard reel (Dec 16)
+        "ui.date_month_name",
+        "ui.empty_state_first_run",
+        "ui.kpi_abbreviate",
+        "ui.delta_colour",
+        "ui.names_not_clipped",
     }
     for rule in rules:
         assert rule.text and rule.why and rule.verify

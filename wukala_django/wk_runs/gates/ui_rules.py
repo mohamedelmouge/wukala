@@ -32,6 +32,37 @@ TABULAR_RE = re.compile(r"(?i)tabular-nums|font-variant-numeric")
 PRIMARY_RE = re.compile(r"(?i)data-primary|class\s*=\s*[\"'][^\"']*\bprimary\b")
 ICON_TILES_RE = re.compile(r"(?i)icon-tile|icon-grid|tile-grid")
 CHART_HINT_RE = re.compile(r"(?i)<svg|chart|data-series|plot")
+# Data-display rules (the dashboard reel, Dec 16): what the page shows when the
+# real data arrives, not how it is styled.
+DATE_SLASH_RE = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?(?![\d/])")
+MONTH_NAME_RE = re.compile(
+    r"(?i)يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|"
+    r"أكتوبر|اكتوبر|نوفمبر|ديسمبر|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
+)
+NAN_RE = re.compile(r"(?<![A-Za-z_.])(?:NaN|-?Infinity|undefined%|null%)(?![A-Za-z_])")
+BIG_DECIMAL_RE = re.compile(r"\b\d{1,3}(?:,\d{3})+\.\d{2}\b")
+DOWN_RE = re.compile(r"[−\-]\s?\d|▼|↓|انخفض|نزل|هبوط")
+SUCCESS_RE = re.compile(r"(?i)success|positive|\bup\b|green|أخضر|زيادة|ارتفاع")
+NAME_ELLIPSIS_RE = re.compile(
+    r"(?i)([.#][\w-]*(?:name|person|customer|client|student|user|اسم|عميل|طالب)[\w-]*)"
+    r"\s*\{[^}]*text-overflow\s*:\s*ellipsis"
+)
+NAME_TRUNCATE_RE = re.compile(
+    r"(?i)<[^>]*class\s*=\s*[\"'][^\"']*(?:name|اسم)[^\"']*truncate[^\"']*[\"'][^>]*>"
+)
+TITLE_RE = re.compile(r"(?i)\btitle\s*=")
+
+
+def _markup_text(body: str) -> str:
+    """The page with script and style removed but tags kept: a colour lives in
+    a class attribute, which the visible text does not carry."""
+    return re.sub(r"(?is)<script.*?</script>|<style.*?</style>", " ", body)
+
+
+def _visible_text(body: str) -> str:
+    """The page as a reader sees it: scripts, styles and tags removed."""
+    body = re.sub(r"(?is)<script.*?</script>|<style.*?</style>", " ", body)
+    return re.sub(r"(?s)<[^>]+>", " ", body)
 
 
 def _is_frontend(name: str) -> bool:
@@ -134,7 +165,103 @@ def ui_findings(files: Iterable[tuple[str, str]]) -> List[dict]:
                 f"{primaries} مؤشر متعلم عليه primary - لازم مؤشر واحد بس هو "
                 "البطل والباقي ثانوي",
             )
+    _data_rules(pages, add)
     return findings
+
+
+def _data_rules(pages, add) -> None:
+    """The five data-display rules: dates, first-run, big figures, deltas, names.
+
+    Each is checked on what the page will actually show, so the finding names a
+    real defect in the output rather than a style preference.
+    """
+    for path, body in pages:
+        text = _visible_text(body)
+
+        # ui.date_month_name - 12/08 is August to one reader, December to another
+        for m in DATE_SLASH_RE.finditer(text):
+            line = text[: m.start()].count("\n")
+            around = text[max(0, m.start() - 40) : m.end() + 40]
+            if MONTH_NAME_RE.search(around):
+                continue
+            add(
+                "ui.date_month_name",
+                path,
+                line,
+                f"the date «{m.group(0)}» has no month name; write it as "
+                "8 ديسمبر or 2026-12-08 so it cannot be read two ways",
+                f"التاريخ «{m.group(0)}» من غير اسم الشهر - اكتبه 8 ديسمبر "
+                "أو 2026-12-08 عشان ما يتقريش غلط",
+            )
+            break
+
+        # ui.empty_state_first_run - a first run shows a next step, not NaN
+        m = NAN_RE.search(body)
+        if m:
+            add(
+                "ui.empty_state_first_run",
+                path,
+                _line_of(body, m.group(0)),
+                f"«{m.group(0)}» reaches the screen; a day with no data yet "
+                "must show a next-step line instead of NaN, Infinity or undefined",
+                f"«{m.group(0)}» بيظهر على الشاشة - اليوم اللي لسه مفيش فيه "
+                "بيانات لازم يقول الخطوة الجاية بدل NaN أو Infinity",
+            )
+
+        # ui.kpi_abbreviate - a card holds 1.28 مليون, not 1,284,950.75
+        for metric in METRIC_RE.finditer(body):
+            window = body[metric.start() : metric.start() + 400]
+            big = BIG_DECIMAL_RE.search(window)
+            if big:
+                add(
+                    "ui.kpi_abbreviate",
+                    path,
+                    _line_of(body, big.group(0)),
+                    f"the card shows {big.group(0)}; abbreviate it "
+                    "(1.28 مليون) with no decimals and keep the exact value in "
+                    "the table",
+                    f"الكارت بيوري {big.group(0)} - اختصره (1.28 مليون) من غير "
+                    "هللات، وسيب الرقم المضبوط في الجدول",
+                )
+                break
+
+        # ui.delta_colour - a fall is never the success colour. Checked on the
+        # markup, because the colour is a class, not visible text.
+        markup = _markup_text(body)
+        for down in DOWN_RE.finditer(markup):
+            window = markup[max(0, down.start() - 200) : down.end() + 200]
+            if SUCCESS_RE.search(window):
+                add(
+                    "ui.delta_colour",
+                    path,
+                    markup[: down.start()].count("\n"),
+                    "a falling figure is shown with a success/green style; the "
+                    "colour follows whether the change is good, and the sign "
+                    "belongs in the text too",
+                    "رقم نازل ومتلوّن بلون النجاح - اللون يتبع إذا التغيير كويس "
+                    "ولا لأ، والإشارة تتكتب في النص كمان",
+                )
+                break
+
+        # ui.names_not_clipped - a name is not cut mid-word
+        markup_hit = NAME_TRUNCATE_RE.search(body)
+        css_hit = NAME_ELLIPSIS_RE.search(body)
+        m = None
+        if markup_hit and not TITLE_RE.search(markup_hit.group(0)):
+            m = markup_hit
+        elif css_hit and not TITLE_RE.search(body):
+            # the fix the rule names is a title attribute on the clipped value
+            m = css_hit
+        if m:
+            add(
+                "ui.names_not_clipped",
+                path,
+                _line_of(body, m.group(0)),
+                "a name is clipped with an ellipsis; show the first and family "
+                "name and put the full value in a title attribute",
+                "الاسم بيتقص بنقط - اعرض الاسم الأول والعايلة، وحط الاسم كامل "
+                "في title",
+            )
 
 
 def format_report(findings: List[dict]) -> str:

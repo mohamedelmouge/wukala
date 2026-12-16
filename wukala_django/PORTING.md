@@ -1858,3 +1858,48 @@ Idea record (all three reels, still Mohamed's call, nothing inferred from
 them): 1) `7lol.online`, ten AI-team projects; 2) Magnitude, offline GPU/RAM/
 SSD local models (batch 62 made any OpenAI-compatible server work); 3) this
 one, EGM + Superpowers (batch 63 built the part that was genuinely missing).
+
+### Batch 64 - the five data-display rules, from the dashboard reel
+
+Fourth reel (Hamza Jilani, UI/UX), sent with "ضيف ده" and, when asked where,
+"الاتنين" - so it goes into wukala as well as warsha. The caption is the
+content: five things that break a dashboard once real data arrives, not styling
+taste.
+
+1. a long name clipped mid-word ("عبدالرحمن بن عبدالعزيز…") - show first and
+   family, full value on hover
+2. 1,284,950.75 overflowing a card - abbreviate to millions, drop the decimals
+3. sales falling while the badge is green - red for bad, green for good
+4. 12/08 - August or December? - write the month's name
+5. a first day of zeros and NaN% - say what the first step is
+
+wukala already had the dashboard rules area and the UI gate (`07c-ui-rules.md`,
+batch with the Dec 11 reel), so this extends both halves rather than adding a
+new mechanism.
+
+- [x] five rules in `wk_teams/rules` (area Dashboard), so design, build, review
+      and QA prompts carry them: `ui.date_month_name`,
+      `ui.empty_state_first_run`, `ui.kpi_abbreviate`, `ui.delta_colour`,
+      `ui.names_not_clipped`.
+- [x] five mechanical checks in `wk_runs/gates/ui_rules.py`, each on what the
+      page will actually show: a numeric-only slash date with no month name
+      near it; a literal NaN/Infinity/undefined% on the page (with `isNaN` and
+      `Number.NaN` in code excluded); a thousands-separated two-decimal figure
+      inside a metric element; a down arrow or negative delta within 200
+      characters of a success/green style (checked on the markup, because the
+      colour is a class, not visible text); an ellipsis rule or truncate class
+      on a name element with no title attribute anywhere.
+- [x] `tests/test_ui_data_rules.py` (12) and the Dashboard rule-set assertion
+      in `tests/test_ui_rules.py` updated. The bad-page fixture still yields
+      exactly the original six ids, so the new checks add no false positives on
+      the existing page. Seven of the new tests fail with the checks stashed
+      and pass with them.
+
+Limit worth knowing: the name check only proves that a title attribute exists
+somewhere on the page, not that it holds the full name, and the delta check
+reads the 200 characters around the arrow, so a page that puts its colour far
+from the figure slips through. Both are the reviewer's job; the gate catches
+the common shape.
+
+Idea record now four reels: 7lol.online (ten AI-team projects), Magnitude
+(batch 62), EGM + Superpowers (batch 63), this dashboard one (batch 64).

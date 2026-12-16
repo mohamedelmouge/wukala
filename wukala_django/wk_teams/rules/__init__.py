@@ -659,6 +659,50 @@ RULES: Tuple[Rule, ...] = (
         "the stylesheet sets font-variant-numeric: tabular-nums on metric and table figures",
         ("design", "build", "review", "qa"),
     ),
+    Rule(
+        "ui.date_month_name", "Dashboard",
+        "A date is written with the month's name (8 ديسمبر 2026, or 08 Dec) "
+        "or in ISO order. Never a bare numeric pair like 12/08.",
+        "12/08 is August to one reader and December to another, and the wrong "
+        "reading is silent",
+        "no numeric-only slash date appears in the rendered page",
+        ("design", "build", "review", "qa"),
+    ),
+    Rule(
+        "ui.empty_state_first_run", "Dashboard",
+        "A screen with no data yet says what to do next, in one line, where "
+        "the numbers would be. It never shows a wall of zeros, NaN%, Infinity "
+        "or undefined.",
+        "the first thing a new user sees decides whether they trust the numbers",
+        "a fresh install shows a next-step line; no NaN/Infinity/undefined in the output",
+        ("design", "build", "review", "qa"),
+    ),
+    Rule(
+        "ui.kpi_abbreviate", "Dashboard",
+        "A figure in a card is abbreviated with its unit (1.28 مليون) and "
+        "carries no decimals; the exact value lives in the table or the "
+        "detail view.",
+        "1,284,950.75 in a card overflows the box and hides the number that matters",
+        "metric markup carries no thousands-separated decimal literal",
+        ("design", "build", "review", "qa"),
+    ),
+    Rule(
+        "ui.delta_colour", "Dashboard",
+        "A change indicator's colour follows its direction and whether that "
+        "direction is good: a fall is never shown in the success colour, and "
+        "the sign is part of the text, not only the colour.",
+        "green on falling sales says the opposite of what happened",
+        "no negative delta or down arrow is paired with a success/green style",
+        ("design", "build", "review", "qa"),
+    ),
+    Rule(
+        "ui.names_not_clipped", "Dashboard",
+        "A person's or company's name is never cut mid-word with an ellipsis. "
+        "Show the first and family name, and the full value in a title tooltip.",
+        "«عبدالرحمن بن عبدالعزيز…» tells the reader nothing and looks careless",
+        "no ellipsis rule on a name element without a title attribute",
+        ("design", "build", "review", "qa"),
+    ),
 )
 
 AUTH_RE = re.compile(
