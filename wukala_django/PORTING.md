@@ -1903,3 +1903,58 @@ the common shape.
 
 Idea record now four reels: 7lol.online (ten AI-team projects), Magnitude
 (batch 62), EGM + Superpowers (batch 63), this dashboard one (batch 64).
+
+### Batch 65 - the designer, the models screen, and a one-click start
+
+His answer to the company reel was one word: "اعمل المصمم بس" - the designer
+only - plus two questions that turn out to be the real delivery problem: how
+he changes the models, and how he starts the thing. He does not use a terminal,
+so both are clicks now.
+
+**The designer (04e)**
+- `wk_teams/roles.py` gains a tenth role, `designer` / المصمم, with an output
+  contract of its own: screens, layout per screen, states (loading, empty,
+  error, success, with the exact text), the component inventory, the type and
+  spacing scale with real values, colour tokens with hex, and Arabic/RTL.
+- `wk_runs/gates/ui_spec.py`: on the design stage the designer reads the
+  technical design plus the Dashboard rules block and writes 04e-ui-spec.md,
+  then one critic pass over that spec records numbered findings. Both calls
+  use the normal fallback chain (designer role, reviewer role), so a small
+  model that fails falls through like every other stage.
+- Skipped when the build has no interface: no frontend stack and no UI words in
+  the design. The word list is deliberately narrow - "Data & interfaces" in a
+  CLI design must not count, which a test pins.
+- The build hook hands the spec to the developer, so the interface is decided
+  once instead of silently by the dev. The technical design (04-design.md) is
+  untouched: a test asserts the spec text never appears in it, and parity still
+  reports the core artifacts identical.
+- Advisory: never blocks, and an unnumbered critique is recorded as
+  "unnumbered answer", not as a clean review (same rule as 04d).
+- `pipeline.ui_spec` (default true). `tests/test_ui_spec.py` (9).
+
+**The models screen (`/app/models/`)**
+- One row per role (including the new designer), a list of the models the
+  server actually offers, the current model, a save button and a test button
+  that sends one small prompt and reports the reply time.
+- Superuser only, and the middleware now treats the path like `/app/doctor/`.
+- Saving writes only `models` and `roles`, merged into the file's own JSON (not
+  into load_config's defaults, which would have materialised every default into
+  his file), atomically, and records a ConfigChange with who did it. The
+  execution switches are unreachable from this page and a test proves a POST
+  that names them changes nothing.
+- `tests/test_models_page.py` (10).
+
+**`wukala.bat` - double-click start**
+- Finds `py -3` or `python`, says so and opens the download page when neither
+  exists, creates `.venv` on first run, installs Django from requirements.txt,
+  opens the browser, and runs `manage.py wukala_serve` with stdin from `nul` so
+  the first-user step never asks a question: it creates `admin` and prints a
+  one-time password into the window instead.
+- `.venv/` added to .gitignore.
+- Verified here as far as a Linux box allows: the exact command it ends with
+  (`manage.py wukala_serve < /dev/null`) migrates, starts, and serves the login
+  page on the port. The batch file itself is unrun - no Windows in this
+  sandbox - so its quoting and the `chcp 65001` Arabic output are the parts to
+  watch on his machine.
+
+README: a Windows section and a models-screen section, both click-only.

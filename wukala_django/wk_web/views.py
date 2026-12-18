@@ -8,6 +8,9 @@ unless the viewer is a superuser (see wk_web.middleware.AccessMiddleware).
 """
 from __future__ import annotations
 
+import re
+import time
+
 from django.contrib import messages
 from django.db.models import Count, Q
 from django.http import FileResponse, Http404, HttpResponseNotAllowed
@@ -396,6 +399,137 @@ def onboarding_page(request):
     from .api import _onboarding_payload
 
     return render(request, "wk_web/onboarding.html", {"data": _onboarding_payload()})
+
+
+def models_page(request):
+    """Choose the model each role uses, from the models on this machine.
+
+    He asked to change models without a terminal, so this is the screen: one
+    row per role, a list of what the model server actually offers, a save
+    button, and a test button that sends one small prompt to the chosen model
+    and says what came back.
+
+    Superuser only, because it writes the config file - the same rule the
+    webhook follows. Only `models` and `roles` are writable here; the pipeline
+    switches (run_tests, test_runner, host execution) are not reachable from
+    this page at all.
+    """
+    from wk_teams.roles import ROLES
+
+    from .api import _config, _health_payload, _write_models_and_roles
+
+    if not request.user.is_superuser:
+        messages.error(request, "الشاشة دي للأدمن بس.")
+        return redirect("wk_web:run_list")
+
+    cfg = _config()
+    health = _health_payload()
+    available = list(health.get("models") or [])
+
+    if request.method == "POST":
+        action = (request.POST.get("action") or "save").strip()
+        if action == "test":
+            model = (request.POST.get("model") or "").strip()
+            ok, text = _test_model(cfg, model)
+            (messages.success if ok else messages.error)(request, text)
+            return redirect("wk_web:models")
+        if action == "save":
+            roles, models_map, error = _clean_model_choices(request.POST, available)
+            if error:
+                messages.error(request, error)
+            else:
+                from wk_runs.models import ConfigChange
+
+                _write_models_and_roles(models_map, roles)
+                summary = "، ".join(f"{k} → {v.get('model')}" for k, v in roles.items()) or "من غير تغيير"
+                ConfigChange.objects.create(
+                    user=request.user, key="models", summary=summary[:400]
+                )
+                messages.success(request, "اتحفظ. التشغيلات الجديدة هتستخدم الموديلات دي.")
+            return redirect("wk_web:models")
+
+    rows = []
+    for role in ROLES:
+        current = cfg.model_for(role.key)
+        choices = list(dict.fromkeys([current, *available]))
+        rows.append(
+            {
+                "key": role.key,
+                "title_ar": role.title_ar,
+                "title": role.title,
+                "current": current,
+                "choices": choices,
+                "missing": bool(available) and current not in available,
+            }
+        )
+    return render(
+        request,
+        "wk_web/models.html",
+        {
+            "rows": rows,
+            "available": available,
+            "reachable": bool(health.get("reachable")),
+            "endpoint": health.get("endpoint") or "",
+            "default_model": (cfg.raw.get("models") or {}).get("default", ""),
+        },
+    )
+
+
+MODEL_NAME_RE = re.compile(r"^[\w][\w.:/@+\-]{0,119}$")
+
+
+def _clean_model_choices(post, available):
+    """Validate what the form sent. Returns (roles, models, error)."""
+    from wk_teams.roles import ROLE_BY_KEY
+
+    roles = {}
+    for field, value in post.items():
+        if not field.startswith("role_"):
+            continue
+        key = field[len("role_"):]
+        if key not in ROLE_BY_KEY:
+            return {}, {}, f"دور مش معروف: {key[:40]}"
+        name = (value or "").strip()
+        if name == "default":
+            roles[key] = {"model": "default"}
+            continue
+        if not name:
+            return {}, {}, "اختار موديل لكل دور."
+        if not MODEL_NAME_RE.match(name):
+            return {}, {}, f"اسم الموديل «{name[:40]}» مش صالح (مسافات أو رموز غريبة)."
+        roles[key] = {"model": name}
+    models_map = {}
+    default = (post.get("models_default") or "").strip()
+    if default:
+        if not MODEL_NAME_RE.match(default):
+            return {}, {}, "اسم الموديل الافتراضي مش صالح."
+        models_map["default"] = default
+    if not roles and not models_map:
+        return {}, {}, "مفيش حاجة تتغير."
+    return roles, models_map, ""
+
+
+def _test_model(cfg, model):
+    """One small prompt to one model. Returns (ok, arabic message)."""
+    from wk_core.llm import OpenAICompatibleClient
+
+    if not model or not MODEL_NAME_RE.match(model):
+        return False, "اسم الموديل مش صالح."
+    base_url = getattr(cfg, "base_url", "") or ""
+    if not base_url:
+        return False, "مفيش سيرفر موديلات مضبوط."
+    client = OpenAICompatibleClient(
+        base_url, api_key=getattr(cfg, "api_key", "") or "", timeout=30
+    )
+    started = time.time()
+    try:
+        answer = client.chat(
+            model, [{"role": "user", "content": "اكتب كلمة واحدة: تمام"}], temperature=0
+        )
+    except Exception as exc:  # noqa: BLE001 - the answer is the message, not a crash
+        return False, f"«{model}» مردش: {str(exc)[:160]}"
+    seconds = time.time() - started
+    return True, f"«{model}» شغال، رد في {seconds:.1f} ثانية: {answer.strip()[:60]}"
 
 
 def cleanup_page(request):

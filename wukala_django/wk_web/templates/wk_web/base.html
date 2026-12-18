@@ -48,7 +48,8 @@
   <a href="{% url 'wk_web:ideas' %}">الأفكار</a>
   <a href="{% url 'wk_web:clients' %}">العملاء</a>
   <a href="{% url 'wk_web:onboarding' %}">البداية</a>
-  {% if user.is_superuser %}<a href="{% url 'wk_web:doctor' %}">الفحص</a>
+  {% if user.is_superuser %}<a href="{% url 'wk_web:models' %}">الموديلات</a>
+  <a href="{% url 'wk_web:doctor' %}">الفحص</a>
   <a href="{% url 'wk_web:cleanup' %}">التنضيف</a>{% endif %}
   {% if user.is_staff %}<a href="/admin/">الأدمن</a>{% endif %}
   {% if user.is_authenticated %}

@@ -657,6 +657,44 @@ def _write_notifications(clean: dict) -> None:
     replace_with_retry(tmp, path)
 
 
+def _write_models_and_roles(models: dict, roles: dict) -> None:
+    """Merge the models block and the given role entries into the config.
+
+    The same rule as the webhook: only these two blocks are touched, everything
+    else in the file stays byte for byte, and the file is replaced by a rename
+    so a crash cannot leave half a config behind. Nothing here can change how
+    code gets executed (`run_tests`, `test_runner`, host execution stay out of
+    reach), which is why the writer lives here and not in a generic endpoint.
+    """
+    path = _config_path()
+    try:
+        # the file's own JSON, not load_config's defaults: writing the merged
+        # view back would materialise every default into his file and change
+        # keys this page never touched
+        raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        if not isinstance(raw, dict):
+            raw = {}
+    except (OSError, ValueError):
+        raw = {}
+    if models:
+        block = dict(raw.get("models") or {})
+        block.update(models)
+        raw["models"] = block
+    if roles:
+        block = dict(raw.get("roles") or {})
+        for key, value in roles.items():
+            entry = dict(block.get(key) or {})
+            entry.update(value)
+            block[key] = entry
+        raw["roles"] = block
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    from wk_core.fsutil import replace_with_retry
+
+    replace_with_retry(tmp, path)
+
+
 def config_write(request):
     """The one writable field: the notification webhook."""
     from urllib.parse import urlparse

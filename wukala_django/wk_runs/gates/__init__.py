@@ -48,6 +48,7 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         verdict_votes,
         design_debate,
         design_review,
+        ui_spec,
         api_contract,
         memory,
         ui_rules,
@@ -96,8 +97,10 @@ def register_all(gates: dict, hooks: dict, post_gates: dict) -> None:
         design_debate,
         design_traceability,
         design_review,
+        ui_spec,
         api_contract,
         memory,
         ui_rules,
+        ui_spec,
     ):
         module.register(gates, hooks, post_gates)

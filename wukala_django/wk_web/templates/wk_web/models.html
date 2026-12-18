@@ -1,0 +1,53 @@
+{% extends "wk_web/base.html" %}
+{% block title %}الموديلات - وكالة{% endblock %}
+{% block content %}
+<div class="card">
+  <h2 style="margin-top:0">الموديلات</h2>
+  <p class="muted">
+    كل دور في الوكالة بيشتغل بموديل. اللي في القايمة دي هو اللي على جهازك فعلاً.
+    سيرفر الموديلات: <span class="fname">{{ endpoint|default:"-" }}</span>
+    <span class="pill {% if reachable %}done{% else %}failed{% endif %}">{% if reachable %}متوصل{% else %}مش متوصل{% endif %}</span>
+  </p>
+  {% if not available %}
+  <p class="muted">مفيش موديلات ظاهرة. شغّل Ollama (أو أي سيرفر متوافق) وحدّث الصفحة.</p>
+  {% endif %}
+</div>
+
+<form method="post">{% csrf_token %}
+  <input type="hidden" name="action" value="save">
+  <div class="card">
+    <table>
+      <tr><th>الدور</th><th>الموديل الحالي</th><th>غيّره لـ</th><th></th></tr>
+      {% for row in rows %}
+      <tr>
+        <td>{{ row.title_ar }} <span class="muted fname">{{ row.key }}</span></td>
+        <td><span class="fname">{{ row.current }}</span>{% if row.missing %} <span class="pill failed">مش موجود على السيرفر</span>{% endif %}</td>
+        <td>
+          <select name="role_{{ row.key }}">
+            {% for choice in row.choices %}
+            <option value="{{ choice }}" {% if choice == row.current %}selected{% endif %}>{{ choice }}</option>
+            {% endfor %}
+            <option value="default">الافتراضي</option>
+          </select>
+        </td>
+        <td><button class="btn" type="submit" form="test-{{ row.key }}">اختبره</button></td>
+      </tr>
+      {% endfor %}
+    </table>
+    <label for="models_default">الموديل الافتراضي (اللي الأدوار اللي مش متحددة بتستخدمه)</label>
+    <input id="models_default" type="text" name="models_default" value="{{ default_model }}">
+    <p><button class="primary" type="submit">احفظ</button></p>
+  </div>
+</form>
+
+{% for row in rows %}
+<form id="test-{{ row.key }}" method="post">{% csrf_token %}
+  <input type="hidden" name="action" value="test">
+  <input type="hidden" name="model" value="{{ row.current }}">
+</form>
+{% endfor %}
+
+<div class="card">
+  <p class="muted">«اختبره» بيبعت سؤال صغير للموديل الحالي وبيقولك رد في كام ثانية. الحفظ بيمس الإعدادات القديمة اللي مش في الصفحة زي ما هي.</p>
+</div>
+{% endblock %}

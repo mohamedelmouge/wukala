@@ -65,6 +65,9 @@ DEFAULTS: Dict[str, Any] = {
         # The finished design is read once by an agent that never saw the brief
         # (EGM fresh-eyes review, 04d). One extra call; never blocks the run.
         "design_review": True,
+        # The designer writes a UI spec (04e) and a critic reviews it before
+        # any code. Two extra calls, skipped when the build has no interface.
+        "ui_spec": True,
         # The reviewer verifies its own factual claims against the code
         # before the verdict (4 review calls instead of 1 per round).
         "review_verification": True,
