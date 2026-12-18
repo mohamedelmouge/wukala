@@ -2,6 +2,13 @@
 chcp 65001 >nul
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
+rem the launcher sits at the top of the download; the app is one folder in
+if exist "wukala_django\manage.py" cd /d "%~dp0wukala_django"
+if not exist "manage.py" (
+  echo   الملف ده لازم يكون جوه مجلد المشروع، جنب مجلد wukala_django.
+  pause
+  exit /b 1
+)
 title وكالة
 
 echo.

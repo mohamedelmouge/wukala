@@ -1950,6 +1950,9 @@ so both are clicks now.
   opens the browser, and runs `manage.py wukala_serve` with stdin from `nul` so
   the first-user step never asks a question: it creates `admin` and prints a
   one-time password into the window instead.
+- The launcher sits at the top of the download, not inside `wukala_django/`: it
+  steps into that folder itself, so after unzipping the ZIP he double-clicks
+  one file in the folder he lands in.
 - `.venv/` added to .gitignore.
 - Verified here as far as a Linux box allows: the exact command it ends with
   (`manage.py wukala_serve < /dev/null`) migrates, starts, and serves the login
